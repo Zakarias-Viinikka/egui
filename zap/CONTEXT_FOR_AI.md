@@ -9,7 +9,7 @@ Read in this order; don't read the whole repo, most of it is noise.
 README.md first - architecture, wire protocol, egui patch.
 Then CHAIN_CHEATSHEET.md for the grammar and escape rule.
 Then CHAIN_REVIEW_UI.md, FILE_TRUST.md, RETRY.md as needed.
-Then 31_implementation_plan.md for the current batch's spec.
+Then artifacts/32_implementation_plan.md (the most recent batch, done).
 
 ## 2. Shared parser
 
@@ -24,11 +24,24 @@ zap_wire/src/hidden.rs holds the HiddenSet matcher.
 ## 3. zapgui
 
 zapgui/app_core/src/chain/ - play.rs (play forward + move detection +
-steps_that_need_eyes + the edit-title pen's replan_with_target),
-writer.rs (the one write routine, apply and apply_detailed), report.rs
-(capped build, build_capped), whitelist.rs, popup.rs (notify_copied),
-astgrep.rs (the ast-grep subprocess and its per-file output), plus
-step / parser re-exports.
+steps_that_need_eyes + edit-title pen's replan_with_target +
+delete-then-create merge + play_forward_with_hidden /
+play_forward_detailed_with_hidden), overlay.rs (chain-state path-shape
+overlay used by every play precondition), writer.rs (the one write
+routine; runs live now, not from the pre-chain snapshot),
+report.rs (capped build, build_capped), whitelist.rs, popup.rs
+(notify_copied), astgrep.rs (the ast-grep subprocess and its per-file
+output), plus step / parser re-exports.
+
+zap_wire/src/fix_offer.rs - structured fix offers. `trailer(n)`,
+`split_reply(reply)`, `overwrite_to_create(input, n, config)`. Shared
+by zapgui (which appends the trailer) and zapcli (which splits it and
+rebuilds the chain with the overwrite swapped to a create, verifying
+by re-parsing and comparing step-by-step).
+
+zap_wire::chain::parse_with_lines - like `parse_with` but each step
+carries its 1-based header line. Used by fix_offer; existing callers
+go through `parse_with` unchanged.
 
 zapgui/fading_popup/ - the popup binary, its own cargo workspace. Not
 touched by c t; build_both.sh builds it. Font copied in by

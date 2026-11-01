@@ -1,6 +1,6 @@
 # zap cheat sheet
 
-Last updated: 2026-10-25
+Last updated: 2026-11-01
 
 Paste into any AI chat so it emits commands zapcli accepts.
 
@@ -112,6 +112,18 @@ delete works on text files only (undo copy kept); refuses directories.
 zapmv never overwrites. mkdir accepts -p and always creates parents.
 rmdir removes an empty folder only.
 
+A chain's step checks look at the chain's own state, not at the disk.
+Moving files out and then rmdir-ing the folder in the same paste works.
+Same for zapmv then overwrite at the new path, and delete then create at
+the same path. Reverse cases (create a file an earlier step made,
+rmdir a folder that still holds an unmoved file, overwrite a path an
+earlier step deleted) still fail.
+
+A delete followed by a create on the same path, with no other step
+touching that path, shows in the review window as one block: old
+content on the left, new content on the right. Step numbering does not
+change; both real steps stay in the chain and in the retry payload.
+
 Quoted paths with spaces work for delete, zapmv, mkdir, rmdir, chmod and
 rename: write the whole path in quotes. They do not work for create,
 replace, overwrite or append, which take everything after the verb as
@@ -201,6 +213,15 @@ When the reviewer used the edit-title pen (create, mkdir, zapmv,
 rename steps only), the report also carries one clause per edited
 target: the old path, the new one, and how many later steps were
 updated to match.
+
+A failure that is a single overwrite on a missing file ends with:
+`Type y to resend the whole chain with that step as create; anything
+else drops the offer.` Type `y` and zapcli rebuilds the chain with that
+one step's verb swapped to create. The corrected chain is verified
+step-by-step before y is accepted, so it differs from what you sent by
+that one verb and nothing else. Any other input drops the offer. If the
+swap can't be made cleanly (multiple failures, a non-overwrite step,
+a body that would change), the offer is not shown at all.
 
 ## astgrep rename
 

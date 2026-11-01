@@ -307,8 +307,18 @@ fn note_after_run(
 }
 
 pub fn parse_with(input: &str, config: &ParseConfig) -> Result<Vec<Step>, ParseFailure> {
+    parse_with_lines(input, config).map(|v| v.into_iter().map(|(s, _)| s).collect())
+}
+
+/// Like `parse_with`, but each step carries the 1-based line number of
+/// the header that produced it. Used by `fix_offer` to find the header
+/// line of a specific step without a second parser.
+pub fn parse_with_lines(
+    input: &str,
+    config: &ParseConfig,
+) -> Result<Vec<(Step, usize)>, ParseFailure> {
     let lines: Vec<&str> = input.lines().collect();
-    let mut steps: Vec<Step> = Vec::new();
+    let mut steps: Vec<(Step, usize)> = Vec::new();
     let mut errors: Vec<ParseError> = Vec::new();
     let mut i = 0;
     // (folder, cd line, already reported). A cd that failed its own checks
@@ -400,7 +410,7 @@ pub fn parse_with(input: &str, config: &ParseConfig) -> Result<Vec<Step>, ParseF
                             }
                         }
                         if !after_run {
-                            steps.extend(new_steps);
+                            steps.extend(new_steps.into_iter().map(|s| (s, header_no)));
                         }
                     }
                     Err(e) => errors.push(e),
@@ -452,17 +462,20 @@ pub fn parse_with(input: &str, config: &ParseConfig) -> Result<Vec<Step>, ParseF
                 };
 
                 if !after_run {
-                    steps.push(Step {
-                        verb,
-                        path,
-                        dest: None,
-                        old_text,
-                        new_text,
-                        count,
-                        no_newline,
-                        args: Vec::new(),
-                        cwd: None,
-                    });
+                    steps.push((
+                        Step {
+                            verb,
+                            path,
+                            dest: None,
+                            old_text,
+                            new_text,
+                            count,
+                            no_newline,
+                            args: Vec::new(),
+                            cwd: None,
+                        },
+                        header_no,
+                    ));
                 }
             }
             Verb::Cargo | Verb::Run => {
@@ -522,17 +535,20 @@ pub fn parse_with(input: &str, config: &ParseConfig) -> Result<Vec<Step>, ParseF
                     }
                 }
                 if ok && !after_run {
-                    steps.push(Step {
-                        verb,
-                        path: folder.clone(),
-                        dest: None,
-                        old_text: String::new(),
-                        new_text: String::new(),
-                        count: None,
-                        no_newline: false,
-                        args,
-                        cwd: Some(folder),
-                    });
+                    steps.push((
+                        Step {
+                            verb,
+                            path: folder.clone(),
+                            dest: None,
+                            old_text: String::new(),
+                            new_text: String::new(),
+                            count: None,
+                            no_newline: false,
+                            args,
+                            cwd: Some(folder),
+                        },
+                        header_no,
+                    ));
                 }
             }
         }
@@ -1908,6 +1924,61 @@ mod tests {
                 v.name()
             );
         }
+    }
+
+    #[test]
+    fn parse_with_lines_matches_parse_with() {
+        let cases: &[&str] = &[
+            "create /tmp/a.rs\n@new\nx\n@end\n",
+            "delete /tmp/a.rs\n",
+            "delete /a /b /c\n",
+            "zapmv /tmp/a.rs /tmp/b.rs\n",
+            "mkdir /tmp/x\n",
+            "rmdir /tmp/x\n",
+            "chmod +x /tmp/x.sh\n",
+            "cd /tmp\ncargo test\n",
+            "overwrite /tmp/a.rs\n@new\ncontent\n@end\n",
+            "rename /tmp/a.rs b.rs\n",
+            "astgrep rename /tmp/p Old New\n",
+            "create relative/path\n@new\nx\n@end\n",
+            "rm /tmp/a.rs\n",
+        ];
+        for case in cases {
+            let with_lines = parse_with_lines(case, &ParseConfig::empty());
+            let without_lines = parse_with(case, &ParseConfig::empty());
+            match (with_lines, without_lines) {
+                (Ok(a), Ok(b)) => {
+                    let a_stripped: Vec<Step> = a.into_iter().map(|(s, _)| s).collect();
+                    assert_eq!(a_stripped, b, "case: {case:?}");
+                }
+                (Err(a), Err(b)) => assert_eq!(a, b, "case: {case:?}"),
+                _ => panic!("case: {case:?} — one parsed, one did not"),
+            }
+        }
+    }
+
+    #[test]
+    fn parse_with_lines_tags_multi_path_delete_with_one_line() {
+        let steps = parse_with_lines(
+            "delete /tmp/a /tmp/b\noverwrite /tmp/c\n@new\nx\n@end\n",
+            &ParseConfig::empty(),
+        )
+        .expect("parse");
+        assert_eq!(steps.len(), 3);
+        assert_eq!(steps[0].1, 1);
+        assert_eq!(steps[1].1, 1);
+        assert_eq!(steps[2].1, 2);
+    }
+
+    #[test]
+    fn parse_with_lines_tags_create_after_blank_lines() {
+        let steps = parse_with_lines(
+            "\n\ncreate /tmp/a.rs\n@new\nx\n@end\n",
+            &ParseConfig::empty(),
+        )
+        .expect("parse");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].1, 3);
     }
 
     #[test]

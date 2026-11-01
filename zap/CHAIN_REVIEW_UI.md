@@ -1,6 +1,6 @@
 # CHAIN REVIEW UI
 
-Last updated: 2026-10-25
+Last updated: 2026-11-01
 
 Drawn by zapgui/app/src/egui_setup/drawing_requirements.rs. Reads the
 pending Arc<Chain> from terminal_router every frame.
@@ -26,6 +26,11 @@ left of the full-file pill: green normally, amber at two components or
 fewer, red-orange `edits span the whole disk` for `/`, ellipsis-truncated
 above 45% of the caption area. Accent bar at the caption's left in the
 shown step's verb colour.
+
+A delete-then-create pair (same path, no other step touching it) reads
+`steps n and m of T - delete then create <path>`. The accent and glyph
+are the edit accent and glyph; the banner is hidden (delete's own banner
+does not fire for a merged pair).
 
 ## Viewer
 
@@ -63,6 +68,20 @@ CLICK_GUARD (150 ms). The wide Allow button uses SPECIAL_CLICK_GUARD
 (600 ms) so a miscued click after a step change can't approve a special
 request by accident. Every button, the pill, the close button and the
 step blocks have tooltips; delay 0.15 s.
+
+Enter on the keyboard acts as a click of the approve slot: confirm on
+an ordinary step, allow on a special one. A fresh press only (repeat
+events are consumed and ignored); skipped while the edit-title field
+is open and on the first frame after a new chain arrives. The surface
+review is untouched; it still has no Enter shortcut.
+
+Up and Down arrows cycle the shown block through the same folder-
+grouped order the blocks column draws. Neither key wraps. If the
+shown step is not in the list, either key selects the first. A
+selection by arrow scrolls the block into view. Same keys work on the
+surface review. The surface review has no Enter, on purpose: it is a
+trust decision on the execution surface, and it stays a deliberate
+click.
 
 ## Right-click menu
 
@@ -117,8 +136,14 @@ One block per step on the right, border tinted by verb. Marked amber,
 denied red, selected brighter. Click jumps to that step. Each block
 shows the step's two-letter verb glyph in the accent colour inside it:
 cr create, ed replace / overwrite / append, dl delete, mv move, mk
-mkdir, rd rmdir, cg cargo, rn run, cx chmod, nm rename. Surface
-reviews draw no glyph.
+mkdir, rd rmdir, cg cargo, rn run, cx chmod, nm rename, ag astgrep.
+Surface reviews draw no glyph.
+
+A merged delete-then-create pair draws as one block, keyed by the
+delete's index and labelled `ed`. Mark toggles both members together,
+so a marked pair is skipped entirely on confirm. A failure on either
+half reveals the merged block and jumps to its delete. An absorbed
+create is never drawn on its own.
 
 ## State
 

@@ -37,7 +37,8 @@ fn banner_title(kind: BannerKind) -> &'static str {
         BannerKind::Execute => "EXECUTE REQUEST",
         BannerKind::Delete => "DELETE REQUEST",
         BannerKind::Rename => "RENAME REQUEST",
-        BannerKind::Exec => "EXEC REQUEST",
+        BannerKind::Move => "MOVE REQUEST",
+        BannerKind::Exec => "CHMOD REQUEST",
     }
 }
 
@@ -59,6 +60,11 @@ fn banner_colors(kind: BannerKind) -> (egui::Color32, egui::Color32, egui::Color
             egui::Color32::from_rgb(70, 190, 190),
             egui::Color32::from_rgb(180, 240, 240),
         ),
+        BannerKind::Move => (
+            egui::Color32::from_rgb(14, 48, 48),
+            egui::Color32::from_rgb(70, 190, 190),
+            egui::Color32::from_rgb(180, 240, 240),
+        ),
         BannerKind::Exec => (
             egui::Color32::from_rgb(60, 30, 12),
             egui::Color32::from_rgb(240, 110, 40),
@@ -73,6 +79,7 @@ fn banner_hint(kind: BannerKind) -> &'static str {
         BannerKind::Execute => "confirm = run it, deny = don't",
         BannerKind::Delete => "confirm = delete it, deny = don't",
         BannerKind::Rename => "confirm = rename it, deny = don't",
+        BannerKind::Move => "confirm = move it, deny = don't",
         BannerKind::Exec => "confirm = make it executable, deny = don't",
     }
 }
@@ -184,7 +191,7 @@ fn verb_word(v: Verb) -> &'static str {
         Verb::RemoveDir => "rmdir",
         Verb::Cargo => "cargo",
         Verb::Run => "run",
-        Verb::Move => "zapmv",
+        Verb::Move => "move",
         Verb::Mkdir => "mkdir",
         Verb::Chmod => "chmod",
         Verb::Rename => "rename",
@@ -218,6 +225,37 @@ fn verb_glyph(v: Verb) -> &'static str {
         Verb::Chmod => "cx",
         Verb::Rename => "nm",
         Verb::AstGrep => "ag",
+    }
+}
+
+/// A merged delete-then-create pair reads like an edit. Otherwise
+/// accent/glyph/word come from the step's own verb.
+fn block_accent(chain: Option<&Arc<Chain>>, idx: usize) -> Option<egui::Color32> {
+    let c = chain?;
+    let step = c.steps.get(idx)?;
+    if c.merged_partner(idx).is_some() {
+        Some(egui::Color32::from_rgb(100, 160, 220))
+    } else {
+        Some(verb_accent(step.step.verb))
+    }
+}
+
+fn block_glyph(chain: Option<&Arc<Chain>>, idx: usize) -> &'static str {
+    let Some(c) = chain else { return "" };
+    let Some(step) = c.steps.get(idx) else { return "" };
+    if c.merged_partner(idx).is_some() {
+        "ed"
+    } else {
+        verb_glyph(step.step.verb)
+    }
+}
+
+fn block_word(chain: Option<&Arc<Chain>>, idx: usize) -> &'static str {
+    let Some(c) = chain else { return "step" };
+    if c.merged_partner(idx).is_some() {
+        "delete then create"
+    } else {
+        c.steps.get(idx).map(|s| verb_word(s.step.verb)).unwrap_or("step")
     }
 }
 
@@ -415,6 +453,13 @@ pub struct NecessaryStructForEgui {
     /// Open edit-title field: (step index, draft). None means the pen is
     /// not in use.
     title_edit: Option<(usize, String)>,
+    /// Set when a new chain arrives; cleared after the first chain-review
+    /// frame draws. Prevents a stray Enter from approving anything on
+    /// the very first frame.
+    skip_enter_once: bool,
+    /// Set when an arrow key moves the selection. The blocks column
+    /// scrolls the shown block into view that frame, then clears it.
+    scroll_block_into_view: bool,
 }
 
 impl Default for NecessaryStructForEgui {
@@ -450,6 +495,8 @@ impl Default for NecessaryStructForEgui {
             surface_full: Vec::new(),
             revealed_all: false,
             title_edit: None,
+            skip_enter_once: false,
+            scroll_block_into_view: false,
         }
     }
 }
@@ -565,6 +612,7 @@ impl eframe::App for NecessaryStructForEgui {
                 .unwrap_or_default();
             self.revealed_all = false;
             self.title_edit = None;
+            self.skip_enter_once = true;
             if let Some(c) = self.shown.as_ref() {
                 // Jump to the first visible step, not step 0. A partial
                 // review can hide step 0 entirely.
@@ -605,6 +653,7 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
     fn literally_draw_the_page(&mut self, ctx: CtxForActuallyDrawing) {
         let ui = ctx.ui;
         let screen = ui.available_rect_before_wrap();
+        let title_edit_was_open = self.title_edit.is_some();
 
         if self.shown_surface.is_some() {
             self.draw_surface_review(ui, screen);
@@ -623,25 +672,44 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
             .unwrap_or_default();
         let visible_count = visible.len();
         let show_blocks = visible_count > 1;
+        let ordered = blocks_ordered_by_folder(chain.as_ref(), &visible);
+
+        if !title_edit_was_open {
+            let up = ui.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)
+            });
+            let down = ui.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)
+            });
+            if up || down {
+                let next = step_after_arrow(&ordered, self.shown_step, up);
+                if next != self.shown_step {
+                    self.shown_step = next;
+                    self.scroll_block_into_view = true;
+                }
+            }
+        }
 
         let banner_kind = chain
             .as_ref()
-            .and_then(|c| c.steps.get(self.shown_step))
-            .and_then(|s| match s.step.verb {
-                Verb::Remove => Some(BannerKind::Delete),
-                Verb::RemoveDir => Some(BannerKind::Delete),
-                Verb::Move | Verb::Rename | Verb::AstGrep => Some(BannerKind::Rename),
-                Verb::Cargo => Some(BannerKind::CargoRun),
-                Verb::Run => Some(BannerKind::Execute),
-                Verb::Chmod => Some(BannerKind::Exec),
-                _ => None,
+            .and_then(|c| {
+                let display_idx = c.display_index(self.shown_step);
+                let step = c.steps.get(display_idx)?;
+                if c.merged_partner(display_idx).is_some() {
+                    return None;
+                }
+                match step.step.verb {
+                    Verb::Remove => Some(BannerKind::Delete),
+                    Verb::RemoveDir => Some(BannerKind::Delete),
+                    Verb::Move => Some(BannerKind::Move),
+                    Verb::Rename | Verb::AstGrep => Some(BannerKind::Rename),
+                    Verb::Cargo => Some(BannerKind::CargoRun),
+                    Verb::Run => Some(BannerKind::Execute),
+                    Verb::Chmod => Some(BannerKind::Exec),
+                    _ => None,
+                }
             });
         let has_banner = banner_kind.is_some();
-        let shown_is_special_verb = chain
-            .as_ref()
-            .and_then(|c| c.steps.get(self.shown_step))
-            .map(|s| s.step.verb.is_special())
-            .unwrap_or(false);
 
         let pill_label = if self.full_file {
             "changes only"
@@ -672,38 +740,48 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
         };
 
         let (caption_galley, caption_color) = if let Some(c) = chain.as_ref() {
-            if let Some(step) = c.steps.get(self.shown_step) {
-                let marked = self.marked.get(self.shown_step).copied().unwrap_or(false);
-                let verified = self.verified.get(self.shown_step).copied().unwrap_or(false);
-                let verb = match step.step.verb {
-                    Verb::Create => "create".to_string(),
-                    Verb::Replace => "replace".to_string(),
-                    Verb::Overwrite => "overwrite".to_string(),
-                    Verb::Append => "append".to_string(),
-                    Verb::Remove => "delete".to_string(),
-                    Verb::RemoveDir => "rmdir".to_string(),
-                    Verb::Cargo => "cargo".to_string(),
-                    Verb::Run => "run".to_string(),
-                    Verb::Move | Verb::Rename => {
-                        let dest = step
-                            .dest
-                            .as_ref()
-                            .map(|d| d.display().to_string())
-                            .unwrap_or_default();
-                        let base = format!("\u{2192} {dest}");
-                        match app_core::run_trust::trust_note(&step.path) {
-                            Some(note) => format!("{base} \u{00b7} {note}"),
-                            None => base,
+            let display_idx = c.display_index(self.shown_step);
+            if let Some(step) = c.steps.get(display_idx) {
+                let merged_partner = c.merged_partner(display_idx);
+                let marked = self.marked.get(display_idx).copied().unwrap_or(false);
+                let verified = self.verified.get(display_idx).copied().unwrap_or(false);
+                let verb = if merged_partner.is_some() {
+                    "delete then create".to_string()
+                } else {
+                    match step.step.verb {
+                        Verb::Create => "create".to_string(),
+                        Verb::Replace => "replace".to_string(),
+                        Verb::Overwrite => "overwrite".to_string(),
+                        Verb::Append => "append".to_string(),
+                        Verb::Remove => "delete".to_string(),
+                        Verb::RemoveDir => "rmdir".to_string(),
+                        Verb::Cargo => "cargo".to_string(),
+                        Verb::Run => "run".to_string(),
+                        Verb::Move | Verb::Rename => {
+                            let dest = step
+                                .dest
+                                .as_ref()
+                                .map(|d| d.display().to_string())
+                                .unwrap_or_default();
+                            let base = format!("\u{2192} {dest}");
+                            match app_core::run_trust::trust_note(&step.path) {
+                                Some(note) => format!("{base} \u{00b7} {note}"),
+                                None => base,
+                            }
                         }
+                        Verb::Mkdir => "mkdir".to_string(),
+                        Verb::Chmod => format!("chmod +x {}", step.path.display()),
+                        Verb::AstGrep => format!(
+                            "rename identifier {} -> {} in",
+                            step.step.old_text, step.step.new_text
+                        ),
                     }
-                    Verb::Mkdir => "mkdir".to_string(),
-                    Verb::Chmod => format!("chmod +x {}", step.path.display()),
-                    Verb::AstGrep => format!(
-                        "rename identifier {} -> {} in",
-                        step.step.old_text, step.step.new_text
-                    ),
                 };
-                let n = self.shown_step + 1;
+                let n_label = if let Some(partner) = merged_partner {
+                    format!("steps {} and {}", display_idx + 1, partner + 1)
+                } else {
+                    format!("step {}", display_idx + 1)
+                };
                 let m = step_count;
                 let suffix = if marked {
                     " \u{00b7} marked for retry"
@@ -715,21 +793,22 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                 let override_note = if c
                     .overrides
                     .iter()
-                    .any(|o| o.step == self.shown_step)
+                    .any(|o| o.step == display_idx)
                 {
                     " \u{00b7} target edited"
                 } else {
                     ""
                 };
-                let hidden_note = if visible_count < step_count {
+                let effective_count = step_count - c.merges.len();
+                let hidden_note = if visible_count < effective_count {
                     format!(
                         " \u{00b7} {} more step(s) in whitelisted folders are written with this one",
-                        step_count - visible_count
+                        effective_count - visible_count
                     )
                 } else {
                     String::new()
                 };
-                let astgrep_tail = if step.step.verb == Verb::AstGrep {
+                let astgrep_tail = if merged_partner.is_none() && step.step.verb == Verb::AstGrep {
                     let occurrences: usize = step.files.iter().map(|f| f.occurrences).sum();
                     format!(
                         " \u{00b7} {occurrences} occurrences in {} files",
@@ -739,7 +818,7 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                     String::new()
                 };
                 let text = format!(
-                    "step {n} of {m} \u{00b7} {verb} {}{astgrep_tail}{suffix}{override_note}{hidden_note}",
+                    "{n_label} of {m} \u{00b7} {verb} {}{astgrep_tail}{suffix}{override_note}{hidden_note}",
                     step.path.display()
                 );
                 let color = if marked {
@@ -764,28 +843,21 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
 
         let layout = PageLayout::new(screen, has_banner, show_blocks, measured_caption_h);
 
-        if shown_is_special_verb {
-            if let Some(kind) = banner_kind {
-                let (_, border, _) = banner_colors(kind);
-                let inner = screen.shrink(20.0);
-                ui.painter().rect(
-                    inner,
-                    12.0,
-                    egui::Color32::TRANSPARENT,
-                    egui::Stroke::new(6.0, border),
-                    egui::StrokeKind::Inside,
-                );
-            }
-        }
-
         if let (Some(kind), Some(banner_rect)) = (banner_kind, layout.banner) {
             draw_banner(ui, banner_rect, kind);
         }
 
         let caption_accent = chain
             .as_ref()
-            .and_then(|c| c.steps.get(self.shown_step))
-            .map(|s| verb_accent(s.step.verb));
+            .and_then(|c| {
+                let display_idx = c.display_index(self.shown_step);
+                let step = c.steps.get(display_idx)?;
+                if c.merged_partner(display_idx).is_some() {
+                    Some(egui::Color32::from_rgb(100, 160, 220))
+                } else {
+                    Some(verb_accent(step.step.verb))
+                }
+            });
 
         if let Some(accent) = caption_accent {
             let bar = egui::Rect::from_min_size(
@@ -984,7 +1056,6 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                 egui::pos2(col_left, layout.viewer.top()),
                 egui::pos2(col_left + 56.0, layout.viewer.bottom()),
             );
-            let ordered = blocks_ordered_by_folder(chain.as_ref(), &visible);
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(col_rect)
@@ -1011,26 +1082,24 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                             (false, true) => BlockState::Selected,
                             (false, false) => BlockState::Normal,
                         };
-                        let accent = chain
-                            .as_ref()
-                            .and_then(|c| c.steps.get(real_i))
-                            .map(|s| verb_accent(s.step.verb));
+                        let accent = block_accent(chain.as_ref(), real_i);
                         let step_ref = chain.as_ref().and_then(|c| c.steps.get(real_i));
+                        let word = block_word(chain.as_ref(), real_i);
+                        let partner = chain.as_ref().and_then(|c| c.merged_partner(real_i));
+                        let label = if let Some(p) = partner {
+                            format!("Steps {} and {}", real_i + 1, p + 1)
+                        } else {
+                            format!("Step {}", real_i + 1)
+                        };
                         let mut tip = if let Some(s) = step_ref {
                             let file_name = s
                                 .path
                                 .file_name()
                                 .map(|n| n.to_string_lossy().into_owned())
                                 .unwrap_or_else(|| s.path.display().to_string());
-                            format!(
-                                "Step {} of {}: {} {}",
-                                real_i + 1,
-                                step_count,
-                                verb_word(s.step.verb),
-                                file_name
-                            )
+                            format!("{} of {}: {} {}", label, step_count, word, file_name)
                         } else {
-                            format!("Step {} of {}", real_i + 1, step_count)
+                            format!("{} of {}", label, step_count)
                         };
                         if marked {
                             tip.push_str(", marked");
@@ -1042,13 +1111,16 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                             egui::vec2(col_rect.width(), layout.block_size + 12.0),
                             egui::Sense::hover(),
                         );
+                        if self.scroll_block_into_view && real_i == self.shown_step {
+                            ui.scroll_to_rect(row_rect, None);
+                        }
                         if glass_button::glass_step_block_ui(
                             ui,
                             egui::pos2(block_center_x, row_rect.center().y),
                             real_i,
                             state,
                             accent,
-                            step_ref.map(|s| verb_glyph(s.step.verb)).unwrap_or(""),
+                            block_glyph(chain.as_ref(), real_i),
                             &tip,
                         ) {
                             clicked_step = Some(real_i);
@@ -1086,6 +1158,7 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
         if let Some(slot) = self.visited.get_mut(self.shown_step) {
             *slot = true;
         }
+        self.scroll_block_into_view = false;
 
         if close_button::close_button_ui(ui, layout.close_center, CLOSE_TIP) {
             ui.ctx()
@@ -1108,7 +1181,9 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
         let mut confirmed = false;
         let mut allow_clicked = false;
         let mut mark_clicked = false;
-        let mut deny_all_clicked = false;
+        let esc_deny = !title_edit_was_open
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let mut deny_all_clicked = esc_deny;
         let mut verify_clicked = false;
         if chain.is_some() {
             let approve_w: f32 = 168.0;
@@ -1158,7 +1233,7 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                     ),
                     Some(Verb::Chmod) => (
                         "SPECIAL REQUEST",
-                        "ALLOW EXEC",
+                        "ALLOW CHMOD",
                         egui::Color32::from_rgb(240, 110, 40),
                         "Write the steps, then make the file in this step executable.",
                     ),
@@ -1206,6 +1281,42 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
             }
         }
 
+        // Enter on the keyboard does what clicking the approve slot does:
+        // allow on a special step, confirm otherwise. A fresh press only;
+        // repeat events are consumed and ignored. Skipped while the
+        // edit-title field is (or was, this frame) open, and on the first
+        // chain-review frame after a new chain arrives.
+        if !title_edit_was_open
+            && !self.skip_enter_once
+            && !confirmed
+            && !allow_clicked
+            && !mark_clicked
+            && !deny_all_clicked
+            && !verify_clicked
+        {
+            let enter_fresh = ui.input_mut(|i| {
+                let has_fresh = i.events.iter().any(|e| matches!(e,
+                    egui::Event::Key {
+                        key: egui::Key::Enter,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                        ..
+                    } if *modifiers == egui::Modifiers::NONE
+                ));
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+                has_fresh
+            });
+            if enter_fresh {
+                if shown_is_special {
+                    allow_clicked = true;
+                } else {
+                    confirmed = true;
+                }
+            }
+        }
+        self.skip_enter_once = false;
+
         if title_edit_open {
             self.error_line = Some("Enter applies the new name, Esc cancels".to_string());
         } else if verify_clicked {
@@ -1215,8 +1326,19 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
         }
 
         if !title_edit_open && mark_clicked {
+            // A merged block marks its partner too, so a marked pair is
+            // skipped entirely.
+            let partner = chain
+                .as_ref()
+                .and_then(|c| c.merged_partner(self.shown_step));
+            let new_val = !self.marked.get(self.shown_step).copied().unwrap_or(false);
             if let Some(slot) = self.marked.get_mut(self.shown_step) {
-                *slot = !*slot;
+                *slot = new_val;
+            }
+            if let Some(p) = partner {
+                if let Some(slot) = self.marked.get_mut(p) {
+                    *slot = new_val;
+                }
             }
         }
 
@@ -1317,15 +1439,46 @@ pub struct GateStop {
 /// are treated as wanted=false for gating purposes only if the caller
 /// means so — this function treats a missing entry as wanted (matching
 /// `writer::apply`).
+/// Which block an arrow key selects. No wrap: stays put at either end.
+/// If `current` is not in `ordered`, both keys select the first block.
+pub fn step_after_arrow(ordered: &[usize], current: usize, up: bool) -> usize {
+    let Some(pos) = ordered.iter().position(|&i| i == current) else {
+        return ordered.first().copied().unwrap_or(current);
+    };
+    if up {
+        ordered[pos.saturating_sub(1)]
+    } else {
+        ordered[(pos + 1).min(ordered.len() - 1)]
+    }
+}
+
 /// The step numbers the review window shows. Empty `review_indices`
 /// means every step; `revealed_all` forces every step even when the
 /// chain asked to hide some.
 pub fn visible_steps(chain: &Chain, revealed_all: bool) -> Vec<usize> {
-    if revealed_all || chain.review_indices.is_empty() {
+    let mut base: Vec<usize> = if revealed_all || chain.review_indices.is_empty() {
         (0..chain.steps.len()).collect()
     } else {
         chain.review_indices.clone()
+    };
+    // Never show an absorbed create. If its delete wasn't listed, add it
+    // so the merged block is always visible when either member would be.
+    let mut rescued: Vec<usize> = Vec::new();
+    base.retain(|&i| {
+        if let Some(parent) = chain.absorbed_by(i) {
+            rescued.push(parent);
+            false
+        } else {
+            true
+        }
+    });
+    for d in rescued {
+        if !base.contains(&d) {
+            base.push(d);
+        }
     }
+    base.sort_unstable();
+    base
 }
 
 pub fn confirm_gate(
@@ -1372,8 +1525,9 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
         &this.verified,
         &this.allowed,
     ) {
-        this.shown_step = stop.index;
-        this.error_line = Some(format!("step {}: {}", stop.index + 1, stop.reason));
+        let display = c.display_index(stop.index);
+        this.shown_step = display;
+        this.error_line = Some(format!("step {}: {}", display + 1, stop.reason));
         return;
     }
     match writer::apply_detailed(c, &wanted) {
@@ -1427,13 +1581,15 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
             this.error_line = Some(rep.clone());
             popup::show("Edit failed");
             let _ = app_core::clipboard::copy_to_clipboard(&rep);
-            // If the step that failed is not on screen, reveal every step
-            // and jump to it so the user can see what went stale.
+            // Jump to the failing block so the user can see what went
+            // stale. A merged pair shows as its delete, so map the failed
+            // index through display_index.
+            let display_idx = c.display_index(failed_idx);
             let visible = visible_steps(c, this.revealed_all);
-            if !visible.contains(&failed_idx) {
+            if !visible.contains(&display_idx) {
                 this.revealed_all = true;
-                this.shown_step = failed_idx;
             }
+            this.shown_step = display_idx;
         }
     }
 }
@@ -1477,8 +1633,8 @@ impl NecessaryStructForEgui {
         let Some(s) = chain.steps.get(step) else {
             return;
         };
-        let before = s.before.as_deref().unwrap_or("");
-        let tables = self.build_tables(&s.path, before, &s.after);
+        let (before, after) = chain.display_texts(step);
+        let tables = self.build_tables(&s.path, &before, &after);
         if let Some(slot) = self.step_tables.get_mut(step) {
             *slot = Some(tables);
         }
@@ -1496,12 +1652,12 @@ impl NecessaryStructForEgui {
         if built {
             return;
         }
-        let Some(s) = chain.steps.get(step) else {
+        let Some(_s) = chain.steps.get(step) else {
             return;
         };
-        let before = s.before.as_deref().unwrap_or("");
+        let (before, after) = chain.display_texts(step);
         let blocks = app_core::text_diff::process(&app_core::text_diff::pair_lines_full(
-            before, &s.after,
+            &before, &after,
         ));
         if let Some(slot) = self.step_full.get_mut(step) {
             *slot = Some(blocks);
@@ -1560,6 +1716,23 @@ impl NecessaryStructForEgui {
 
         let file_count = review.files.len();
         let show_blocks = file_count > 1;
+
+        {
+            let ordered: Vec<usize> = (0..file_count).collect();
+            let up = ui.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)
+            });
+            let down = ui.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)
+            });
+            if up || down {
+                let next = step_after_arrow(&ordered, self.surface_step, up);
+                if next != self.surface_step {
+                    self.surface_step = next;
+                    self.scroll_block_into_view = true;
+                }
+            }
+        }
 
         let wrap_width = caption_wrap_width(screen, show_blocks);
 
@@ -1698,6 +1871,9 @@ impl NecessaryStructForEgui {
                             egui::vec2(col_rect.width(), layout.block_size + 12.0),
                             egui::Sense::hover(),
                         );
+                        if self.scroll_block_into_view && i == self.surface_step {
+                            ui.scroll_to_rect(row_rect, None);
+                        }
                         if glass_button::glass_step_block_ui(
                             ui,
                             egui::pos2(block_center_x, row_rect.center().y),
@@ -1714,11 +1890,14 @@ impl NecessaryStructForEgui {
                 });
         }
 
+        self.scroll_block_into_view = false;
+
         if close_button::close_button_ui(ui, layout.close_center, CLOSE_TIP) {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
 
+        let esc_deny = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let total_w = 2.0 * layout.button_size + layout.gap;
         let start_x = layout.viewer.center().x - total_w / 2.0 + layout.button_size / 2.0;
         let mut confirm_clicked = false;
@@ -1738,7 +1917,8 @@ impl NecessaryStructForEgui {
             1,
             GlassIcon::Deny,
             "Write nothing. All steps stay available for retry.",
-        ) {
+        ) || esc_deny
+        {
             deny_clicked = true;
         }
 
@@ -1758,6 +1938,10 @@ impl NecessaryStructForEgui {
     }
 
     fn draw_menu(&mut self, ui: &mut egui::Ui, screen: egui::Rect) {
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.menu_open = false;
+            return;
+        }
         let close_margin = 20.0;
         let close_center = egui::pos2(screen.right() - close_margin, screen.top() + close_margin);
         if close_button::close_button_ui(ui, close_center, CLOSE_TIP) {
@@ -2126,8 +2310,13 @@ mod tests {
     }
 
     #[test]
-    fn banner_title_gives_exec_for_chmod() {
-        assert_eq!(banner_title(BannerKind::Exec), "EXEC REQUEST");
+    fn banner_title_gives_chmod_for_chmod() {
+        assert_eq!(banner_title(BannerKind::Exec), "CHMOD REQUEST");
+    }
+
+    #[test]
+    fn banner_title_gives_move_for_move() {
+        assert_eq!(banner_title(BannerKind::Move), "MOVE REQUEST");
     }
 
     #[test]
@@ -2231,5 +2420,43 @@ mod tests {
         chain.review_indices = vec![0, 2];
         assert_eq!(visible_steps(&chain, false), vec![0, 2]);
         assert_eq!(visible_steps(&chain, true), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn step_after_arrow_stops_at_ends() {
+        let ordered = vec![0, 1, 2, 3];
+        assert_eq!(step_after_arrow(&ordered, 0, true), 0);
+        assert_eq!(step_after_arrow(&ordered, 3, false), 3);
+    }
+
+    #[test]
+    fn step_after_arrow_walks_middle() {
+        let ordered = vec![0, 1, 2, 3];
+        assert_eq!(step_after_arrow(&ordered, 1, true), 0);
+        assert_eq!(step_after_arrow(&ordered, 1, false), 2);
+        assert_eq!(step_after_arrow(&ordered, 2, true), 1);
+        assert_eq!(step_after_arrow(&ordered, 2, false), 3);
+    }
+
+    #[test]
+    fn step_after_arrow_selects_first_when_current_not_in_ordered() {
+        let ordered = vec![3, 5, 7];
+        assert_eq!(step_after_arrow(&ordered, 0, true), 3);
+        assert_eq!(step_after_arrow(&ordered, 0, false), 3);
+        assert_eq!(step_after_arrow(&ordered, 100, true), 3);
+        assert_eq!(step_after_arrow(&ordered, 100, false), 3);
+    }
+
+    #[test]
+    fn step_after_arrow_single_block_never_moves() {
+        let ordered = vec![5];
+        assert_eq!(step_after_arrow(&ordered, 5, true), 5);
+        assert_eq!(step_after_arrow(&ordered, 5, false), 5);
+    }
+
+    #[test]
+    fn step_after_arrow_empty_returns_current() {
+        assert_eq!(step_after_arrow(&[], 2, true), 2);
+        assert_eq!(step_after_arrow(&[], 2, false), 2);
     }
 }

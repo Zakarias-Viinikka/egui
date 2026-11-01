@@ -15,6 +15,7 @@ pub mod cargo_gate;
 pub mod chain;
 pub mod config;
 pub mod extensions;
+pub mod fix_offer;
 pub mod hidden;
 pub mod linefold;
 

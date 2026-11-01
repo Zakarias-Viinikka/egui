@@ -423,6 +423,41 @@ across all three workspaces.
 zapgui/app_core/src/terminal_router/mod.rs (SOCKET_PATH) and
 zapcli/app_core/src/general_util/socket.rs (SOCKET).
 
+## Changes 2026-11-01
+
+- Chain step preconditions read a chain-state overlay, not the disk.
+  The three named cases now work in one paste: `zapmv` files out then
+  `rmdir` the folder, `zapmv` then `overwrite` at the new path, and
+  `delete` then `create` at the same path (including identical text).
+  Reverse cases still fail. Hidden is refused at the top of every arm.
+- `play_forward` uses an empty hidden set so unit tests never read
+  `hidden.txt`. Production callers use `play_forward_with_hidden`.
+- The writer runs live: content steps read the disk at their turn
+  instead of precomputing from the pre-chain snapshot. Fixes
+  overwrite-after-zapmv and create-after-delete at write time.
+- Delete-then-create on the same path (and no other step touching it)
+  shows as one block in the review window. Both real steps stay in
+  the chain; Mark, Verify and Deny still work on the pair.
+- Enter acts as a click of the approve slot: Confirm on ordinary
+  steps, Allow on cargo / run / chmod / rename. Fresh press only; not
+  on the surface review.
+- Up and Down arrows cycle the shown block in chain and surface
+  reviews. Same folder-grouped order the blocks column uses.
+- A chain that fails with one overwrite on a missing file offers
+  "Type y to resend with that step as create." zapcli re-parses and
+  verifies the swap before sending.
+- `Verb::Move` has its own `BannerKind::Move` with "MOVE REQUEST".
+- chmod banner reads "CHMOD REQUEST"; wide button reads "ALLOW CHMOD".
+- The 6 pt special-verb edge frame and the glow rings on
+  `paint_right_accent` / the wide button are gone. Flat 1.5 px border
+  in the verb's accent.
+- `ls` copies to the clipboard (scrollback shows the listing with
+  folder colours, skip_copy so a later `copy` doesn't repeat it).
+- Escape closes the whitelist menu.
+- New files: `chain/overlay.rs`, `zap_wire/src/fix_offer.rs`. New
+  `zap_wire::chain::parse_with_lines`, `play_forward_with_hidden`,
+  `play_forward_detailed_with_hidden`.
+
 ## Changes 2026-10-27
 
 - `zaprm` is now `delete`. The old name is gone, no alias.

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use zap_wire::{read_frame, write_frame, Frame, FrameKind};
 
-use crate::chain::{play_forward, Step, Verb};
+use crate::chain::{Step, Verb};
 use crate::text_diff::{pair_lines, process};
 
 /// Streaming requests write their own frames and return true. A false
@@ -112,7 +112,12 @@ pub fn handle_chain_run(stream: &mut UnixStream, text: &str) {
         return;
     }
 
-    let mut chain = match play_forward(steps.clone(), std::path::Path::new(cwd)) {
+    let hidden = zap_wire::hidden::HiddenSet::load();
+    let mut chain = match crate::chain::play_forward_with_hidden(
+        steps.clone(),
+        std::path::Path::new(cwd),
+        &hidden,
+    ) {
         Ok(c) => c,
         Err(e) => {
             let sentence = format!("zap: nothing was written. {}.", e);
@@ -503,15 +508,25 @@ fn handle_chain(rest: &str) -> String {
         return "zapgui: this chain has a run step; send it as a ChainRun frame".to_string();
     }
 
-    let mut chain = match play_forward(steps.clone(), std::path::Path::new(cwd)) {
+    let hidden = zap_wire::hidden::HiddenSet::load();
+    let mut chain = match crate::chain::play_forward_detailed_with_hidden(
+        steps.clone(),
+        std::path::Path::new(cwd),
+        &hidden,
+    ) {
         Ok(c) => c,
-        Err(e) => {
-            let sentence = format!("zap: nothing was written. {}.", e);
+        Err(f) => {
+            let sentence = format!("zap: nothing was written. {}.", f.text);
+            let reply = if let Some(idx) = f.fix_step() {
+                format!("{}\n{}", sentence, zap_wire::fix_offer::trailer(idx + 1))
+            } else {
+                sentence.clone()
+            };
             let statuses = vec![crate::chain::StepStatus::Failed; steps.len()];
             crate::terminal_router::retry::save_from_steps(steps, statuses);
             crate::chain::popup::show("Edit failed");
             let _ = crate::clipboard::copy_to_clipboard(&sentence);
-            return sentence;
+            return reply;
         }
     };
 
@@ -614,7 +629,12 @@ fn handle_overwrite(rest: &str) -> String {
         cwd: None,
     };
 
-    let mut chain = match play_forward(vec![step], std::path::Path::new("/")) {
+    let hidden = zap_wire::hidden::HiddenSet::load();
+    let mut chain = match crate::chain::play_forward_with_hidden(
+        vec![step],
+        std::path::Path::new("/"),
+        &hidden,
+    ) {
         Ok(c) => c,
         Err(e) => {
             let sentence = format!("zap: nothing was written. {}.", e);

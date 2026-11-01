@@ -248,19 +248,10 @@ fn span_starting_at<'a>(
 }
 
 fn paint_right_accent(ui: &egui::Ui, rect: egui::Rect, color: egui::Color32) {
-    for (w, a) in [(14.0f32, 16u8), (8.0, 40), (3.0, 90)] {
-        let c = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a);
-        ui.painter().rect_stroke(
-            rect,
-            CORNER + 2.0,
-            egui::Stroke::new(w, c),
-            egui::StrokeKind::Outside,
-        );
-    }
     ui.painter().rect_stroke(
         rect,
         CORNER,
-        egui::Stroke::new(2.0, color),
+        egui::Stroke::new(1.5, color),
         egui::StrokeKind::Inside,
     );
 }
@@ -700,7 +691,7 @@ fn draw_row_menu(
         }
         return;
     }
-    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let esc = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     let clicked_outside = ui.input(|i| {
         if i.pointer.primary_clicked() || i.pointer.secondary_clicked() {
             match i.pointer.interact_pos() {

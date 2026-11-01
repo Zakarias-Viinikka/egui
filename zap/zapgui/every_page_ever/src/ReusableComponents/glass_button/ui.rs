@@ -227,16 +227,20 @@ pub fn wide_allow_button_ui(
     let id = egui::Id::new("glass_wide_allow").with(id_salt);
     let response = ui.interact(rect, id, egui::Sense::click());
 
-    let (fill, border) = if response.hovered() {
-        (FILL_HOVER, accent)
+    let border = if response.hovered() {
+        egui::Color32::from_rgb(
+            accent.r().saturating_add(60),
+            accent.g().saturating_add(60),
+            accent.b().saturating_add(60),
+        )
     } else {
-        (FILL, accent)
+        accent
     };
     ui.painter().rect(
         rect,
         CORNER,
-        fill,
-        egui::Stroke::new(3.0, border),
+        FILL,
+        egui::Stroke::new(1.5, border),
         egui::StrokeKind::Inside,
     );
 

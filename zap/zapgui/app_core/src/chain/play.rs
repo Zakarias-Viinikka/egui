@@ -15,8 +15,10 @@ use crate::text_diff::similarity::{
 };
 
 use super::astgrep;
+use super::overlay::Overlay;
 use super::report::truncate;
 use super::step::{Step, Verb};
+use zap_wire::hidden::HiddenSet;
 
 /// rm refuses to keep an undo copy of a file larger than this.
 const RM_MAX_BYTES: u64 = 1024 * 1024;
@@ -78,6 +80,10 @@ pub struct Chain {
     pub review_indices: Vec<usize>,
     /// Targets the reviewer changed with the pen, oldest first.
     pub overrides: Vec<Override>,
+    /// Delete-then-create pairs: (0-based delete index, 0-based create
+    /// index). The UI treats the pair as one block; the writer, retry
+    /// and marks keep using the real step indices.
+    pub merges: Vec<(usize, usize)>,
 }
 
 /// An Arc<Chain> in a shape that can derive Debug without Chain having
@@ -146,10 +152,85 @@ impl Chain {
         }
         out
     }
+
+    /// If `first` is a delete merged with a create, the create's index.
+    pub fn merged_partner(&self, first: usize) -> Option<usize> {
+        self.merges.iter().find(|(n, _)| *n == first).map(|(_, m)| *m)
+    }
+
+    /// If `idx` is an absorbed create, the delete's index.
+    pub fn absorbed_by(&self, idx: usize) -> Option<usize> {
+        self.merges.iter().find(|(_, m)| *m == idx).map(|(n, _)| *n)
+    }
+
+    /// The block this step belongs to: itself, or the delete for an
+    /// absorbed create.
+    pub fn display_index(&self, idx: usize) -> usize {
+        self.absorbed_by(idx).unwrap_or(idx)
+    }
+
+    /// The (before, after) text to display for a step's block.
+    pub fn display_texts(&self, idx: usize) -> (String, String) {
+        display_texts_for_merges(&self.steps, &self.merges, idx)
+    }
 }
 
+/// Why a step failed, for `fix_step` to decide whether to offer a fix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailKind {
+    /// An overwrite step whose target file does not exist. `fix_step`
+    /// turns this into an offer to resend as create.
+    OverwriteMissing,
+    /// Any other failure. No fix offer.
+    Other,
+}
+
+pub struct PlayFailure {
+    /// The failure sentence. Same shape `play_forward` returned before.
+    pub text: String,
+    /// One entry per failed step: (0-based step index, kind). Empty for
+    /// an exclusivity failure, which is not attributable to one step.
+    pub failed: Vec<(usize, FailKind)>,
+}
+
+impl PlayFailure {
+    /// Some(0-based index) when the only failure is an overwrite whose
+    /// target is missing. None otherwise.
+    pub fn fix_step(&self) -> Option<usize> {
+        if self.failed.len() == 1 && self.failed[0].1 == FailKind::OverwriteMissing {
+            Some(self.failed[0].0)
+        } else {
+            None
+        }
+    }
+}
+
+/// Plays a chain forward. Uses an empty hidden set so unit tests never
+/// read the user's config. Production code (route_requests) calls
+/// `play_forward_with_hidden(&HiddenSet::load())` explicitly.
 pub fn play_forward(steps: Vec<Step>, cwd: &Path) -> Result<Chain, String> {
+    play_forward_with_hidden(steps, cwd, &HiddenSet::empty())
+}
+
+pub fn play_forward_with_hidden(
+    steps: Vec<Step>,
+    cwd: &Path,
+    hidden: &HiddenSet,
+) -> Result<Chain, String> {
+    play_forward_detailed_with_hidden(steps, cwd, hidden).map_err(|f| f.text)
+}
+
+pub fn play_forward_detailed(steps: Vec<Step>, cwd: &Path) -> Result<Chain, PlayFailure> {
+    play_forward_detailed_with_hidden(steps, cwd, &HiddenSet::empty())
+}
+
+pub fn play_forward_detailed_with_hidden(
+    steps: Vec<Step>,
+    cwd: &Path,
+    hidden: &HiddenSet,
+) -> Result<Chain, PlayFailure> {
     let mut files: HashMap<PathBuf, Option<String>> = HashMap::new();
+    let mut overlay: Overlay = Overlay::new();
     let mut snapshots: HashMap<PathBuf, Option<String>> = HashMap::new();
     let mut order: Vec<PathBuf> = Vec::new();
     let mut dirs: HashSet<PathBuf> = HashSet::new();
@@ -157,60 +238,96 @@ pub fn play_forward(steps: Vec<Step>, cwd: &Path) -> Result<Chain, String> {
 
     let total = steps.len();
     let mut failures: Vec<String> = Vec::new();
+    let mut failed_steps: Vec<(usize, FailKind)> = Vec::new();
     for (idx, step) in steps.into_iter().enumerate() {
         let step_no = idx + 1;
         let verb = verb_name(step.verb);
         let step_path = step.path.clone();
+        let step_verb = step.verb;
+        let resolved = resolve(&step_path, cwd);
 
         let result = play_one(
             step,
             cwd,
+            hidden,
             &mut files,
             &mut snapshots,
             &mut order,
             &mut dirs,
             &mut applied,
+            &mut overlay,
         );
         if let Err(reason) = result {
             failures.push(format!(
                 "step {} of {} ({} {}) failed: {}",
                 step_no, total, verb, step_path, reason
             ));
+            let was_missing = files.get(&resolved).map_or(false, |v| v.is_none());
+            let kind = if step_verb == Verb::Overwrite && was_missing {
+                FailKind::OverwriteMissing
+            } else {
+                FailKind::Other
+            };
+            failed_steps.push((idx, kind));
         }
     }
     if !failures.is_empty() {
-        return Err(failures.join("; "));
+        return Err(PlayFailure {
+            text: failures.join("; "),
+            failed: failed_steps,
+        });
     }
     let clashes = exclusivity_failures(&applied);
     if !clashes.is_empty() {
-        return Err(clashes.join("; "));
+        return Err(PlayFailure {
+            text: clashes.join("; "),
+            failed: Vec::new(),
+        });
     }
 
-    // Move detection across all steps at once. Each step's rows plus its
-    // display path go in; the returned per-step spans get stored on the
-    // AppliedSteps.
-    let step_inputs: Vec<(Vec<crate::text_diff::DiffRow>, String)> = applied
+    // Delete-then-create pairs: one block, one diff, both real steps
+    // stay in the chain. Computed before move detection so the merged
+    // texts feed it.
+    let merges = detect_delete_create_pairs(&applied);
+
+    // Move detection across all steps at once. Merged deletes use their
+    // display texts (old file body -> new create body); absorbed creates
+    // contribute nothing.
+    let step_inputs: Vec<(Vec<DiffRow>, String)> = applied
         .iter()
-        .map(|s| {
-            // An astgrep step keeps its slot so indices stay aligned, but
-            // gives move detection nothing to look at.
-            let rows = if s.step.verb == Verb::AstGrep {
-                Vec::new()
-            } else {
-                let before = s.before.as_deref().unwrap_or("");
-                pair_lines_full(before, &s.after)
-            };
-            (rows, s.path.display().to_string())
+        .enumerate()
+        .map(|(i, s)| {
+            if merges.iter().any(|(_, m)| *m == i) {
+                return (Vec::new(), s.path.display().to_string());
+            }
+            if s.step.verb == Verb::AstGrep {
+                return (Vec::new(), s.path.display().to_string());
+            }
+            let (before, after) = display_texts_for_merges(&applied, &merges, i);
+            (pair_lines_full(&before, &after), s.path.display().to_string())
         })
         .collect();
     let all_spans = move_detect::detect(&step_inputs);
     for (i, spans) in all_spans.into_iter().enumerate() {
+        let is_absorbed = merges.iter().any(|(_, m)| *m == i);
+        let is_merged_delete = merges.iter().any(|(n, _)| *n == i);
+        let new_rows: Option<Vec<DiffRowProcessedForUi>> = if is_absorbed {
+            Some(Vec::new())
+        } else if is_merged_delete || !spans.is_empty() {
+            let (before, after) = display_texts_for_merges(&applied, &merges, i);
+            let flat = pair_lines(&before, &after);
+            let final_rows = if !spans.is_empty() {
+                crate::text_diff::move_display::apply(flat, &spans)
+            } else {
+                flat
+            };
+            Some(process(&final_rows))
+        } else {
+            None
+        };
         if let Some(slot) = applied.get_mut(i) {
-            if !spans.is_empty() {
-                let before = slot.before.as_deref().unwrap_or("");
-                let flat = pair_lines(before, &slot.after);
-                let new_rows = crate::text_diff::move_display::apply(flat, &spans);
-                slot.rows = process(&new_rows);
+            if let Some(rows) = new_rows {
+                slot.rows = rows;
             }
             slot.move_spans = spans;
         }
@@ -243,6 +360,7 @@ pub fn play_forward(steps: Vec<Step>, cwd: &Path) -> Result<Chain, String> {
         boundary,
         review_indices: Vec::new(),
         overrides: Vec::new(),
+        merges,
     })
 }
 
@@ -677,6 +795,82 @@ where
     out
 }
 
+/// True if a step references `path` in any position that matters for
+/// exclusivity: its own path, its destination, an astgrep file, or a
+/// run file's first arg.
+fn touches_path(step: &AppliedStep, path: &Path) -> bool {
+    if step.path == path || step.dest.as_deref() == Some(path) {
+        return true;
+    }
+    if step.files.iter().any(|f| f.path == path) {
+        return true;
+    }
+    if step.step.verb.is_run() {
+        if let Some(first) = step.step.args.first() {
+            let resolved = resolve(first, Path::new("/"));
+            if resolved == path {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Delete-then-create pairs that show as one edit. A pair is a Remove at
+/// N and a Create at M > N with the same path, no other step referencing
+/// that path anywhere in the chain, and different before/after texts.
+/// An unrelated step between N and M does not block the merge.
+fn detect_delete_create_pairs(applied: &[AppliedStep]) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for i in 0..applied.len() {
+        let s = &applied[i];
+        if s.step.verb != Verb::Remove || s.no_op || s.before.is_none() {
+            continue;
+        }
+        let path = &s.path;
+        let refs: Vec<usize> = applied
+            .iter()
+            .enumerate()
+            .filter(|(_, step)| touches_path(step, path))
+            .map(|(k, _)| k)
+            .collect();
+        if refs.len() != 2 || refs[0] != i {
+            continue;
+        }
+        let j = refs[1];
+        if j <= i {
+            continue;
+        }
+        let t = &applied[j];
+        if t.step.verb != Verb::Create {
+            continue;
+        }
+        let old_text: &str = s.before.as_deref().unwrap_or("");
+        let new_text: &str = &t.after;
+        if old_text == new_text {
+            continue;
+        }
+        out.push((i, j));
+    }
+    out
+}
+
+fn display_texts_for_merges(
+    applied: &[AppliedStep],
+    merges: &[(usize, usize)],
+    idx: usize,
+) -> (String, String) {
+    if let Some((_, create_idx)) = merges.iter().find(|(n, _)| *n == idx) {
+        let before = applied[idx].before.clone().unwrap_or_default();
+        let after = applied[*create_idx].after.clone();
+        (before, after)
+    } else {
+        let before = applied[idx].before.clone().unwrap_or_default();
+        let after = applied[idx].after.clone();
+        (before, after)
+    }
+}
+
 fn verb_name(v: Verb) -> &'static str {
     match v {
         Verb::Create => "create",
@@ -699,23 +893,34 @@ fn verb_name(v: Verb) -> &'static str {
 fn play_one(
     step: Step,
     cwd: &Path,
+    hidden: &HiddenSet,
     files: &mut HashMap<PathBuf, Option<String>>,
     snapshots: &mut HashMap<PathBuf, Option<String>>,
     order: &mut Vec<PathBuf>,
     dirs: &mut HashSet<PathBuf>,
     applied: &mut Vec<AppliedStep>,
+    overlay: &mut Overlay,
 ) -> Result<(), String> {
     let path = resolve(&step.path, cwd);
 
+    // Hidden wins before anything else, in every arm.
+    if let Some(msg) = hidden.refusal(&path) {
+        return Err(msg);
+    }
+    if let Some(dest) = &step.dest {
+        let dest = resolve(dest, cwd);
+        if let Some(msg) = hidden.refusal(&dest) {
+            return Err(msg);
+        }
+    }
+
     match step.verb {
         Verb::Mkdir => {
-            if path.exists()
-                || files.get(&path).cloned().flatten().is_some()
-                || dirs.contains(&path)
-            {
+            if overlay.exists(&path) {
                 return Err(format!("{} already exists", path.display()));
             }
             dirs.insert(path.clone());
+            overlay.add_dir(&path);
             let after = format!("(new folder) {}/", path.display());
             let rows = process(&pair_lines("", &after));
             applied.push(AppliedStep {
@@ -731,23 +936,17 @@ fn play_one(
             });
         }
         Verb::RemoveDir => {
-            // If an earlier step in this chain made the folder, its real
-            // path may not exist yet. Trust the in-memory dir set then.
-            if dirs.contains(&path) {
-                dirs.remove(&path);
-            } else {
-                if !path.is_dir() {
-                    return Err(format!(
-                        "{} does not exist or is not a folder",
-                        path.display()
-                    ));
-                }
-                let mut entries = std::fs::read_dir(&path)
-                    .map_err(|e| format!("read_dir {}: {}", path.display(), e))?;
-                if entries.next().is_some() {
-                    return Err(format!("{} is not empty", path.display()));
-                }
+            if !overlay.is_dir(&path) {
+                return Err(format!(
+                    "{} does not exist or is not a folder",
+                    path.display()
+                ));
             }
+            if !overlay.dir_is_empty(&path) {
+                return Err(format!("{} is not empty", path.display()));
+            }
+            dirs.remove(&path);
+            overlay.remove_dir(&path);
             let after = format!("(removed folder) {}/", path.display());
             let rows = process(&pair_lines(&after, ""));
             applied.push(AppliedStep {
@@ -763,17 +962,10 @@ fn play_one(
             });
         }
         Verb::Remove => {
-            if let Ok(meta) = std::fs::metadata(&path) {
-                if meta.is_dir() {
-                    return Err(format!("{}: is a directory", path.display()));
-                }
-                if meta.len() > RM_MAX_BYTES {
-                    return Err(
-                        "can't keep an undo copy of this file; delete it by hand".to_string()
-                    );
-                }
+            if overlay.is_dir(&path) {
+                return Err(format!("{}: is a directory", path.display()));
             }
-            load_once(&path, files, snapshots, order)?;
+            load_once(&path, files, snapshots, order, overlay)?;
             let before = files.get(&path).cloned().flatten();
             let Some(content) = before.clone() else {
                 return Err(with_hint(
@@ -781,8 +973,14 @@ fn play_one(
                     missing_file_hint(&path, files, dirs),
                 ));
             };
+            if content.len() as u64 > RM_MAX_BYTES {
+                return Err(
+                    "can't keep an undo copy of this file; delete it by hand".to_string()
+                );
+            }
             let rows = process(&pair_lines(&content, ""));
             files.insert(path.clone(), None);
+            overlay.remove_file(&path);
             applied.push(AppliedStep {
                 step,
                 path,
@@ -796,7 +994,10 @@ fn play_one(
             });
         }
         Verb::Move | Verb::Rename => {
-            load_once(&path, files, snapshots, order)?;
+            if overlay.is_dir(&path) {
+                return Err(format!("{}: is a directory", path.display()));
+            }
+            load_once(&path, files, snapshots, order, overlay)?;
             let dest_str = step
                 .dest
                 .as_ref()
@@ -812,12 +1013,7 @@ fn play_one(
                     missing_file_hint(&path, files, dirs),
                 ));
             };
-            if let Ok(meta) = std::fs::metadata(&path) {
-                if meta.is_dir() {
-                    return Err(format!("{}: is a directory", path.display()));
-                }
-            }
-            if files.get(&dest).cloned().flatten().is_some() || dest.exists() {
+            if overlay.exists(&dest) {
                 return Err(format!("{} already exists", dest.display()));
             }
             if !files.contains_key(&dest) {
@@ -826,6 +1022,7 @@ fn play_one(
                 order.push(dest.clone());
             }
             files.insert(dest.clone(), Some(content.clone()));
+            overlay.move_file(&path, &dest);
             let line_count = content.lines().count();
             let rows = process(&path_change_rows(&path, &dest, line_count));
             files.insert(path.clone(), None);
@@ -842,7 +1039,7 @@ fn play_one(
             });
         }
         Verb::Create | Verb::Replace | Verb::Overwrite | Verb::Append => {
-            load_once(&path, files, snapshots, order)?;
+            load_once(&path, files, snapshots, order, overlay)?;
             let current = files.get(&path).cloned().flatten();
             let (after, no_op) = match apply_step(&step, current.as_deref(), &path) {
                 Ok(v) => v,
@@ -857,6 +1054,9 @@ fn play_one(
                 None => process(&pair_lines("", &after)),
             };
             files.insert(path.clone(), Some(after.clone()));
+            if step.verb == Verb::Create {
+                overlay.add_file(&path);
+            }
             applied.push(AppliedStep {
                 step,
                 path,
@@ -870,7 +1070,10 @@ fn play_one(
             });
         }
         Verb::Chmod => {
-            load_once(&path, files, snapshots, order)?;
+            if overlay.is_dir(&path) {
+                return Err(format!("{}: is a directory", path.display()));
+            }
+            load_once(&path, files, snapshots, order, overlay)?;
             let content = files.get(&path).cloned().flatten();
             let Some(content) = content else {
                 return Err(with_hint(
@@ -878,11 +1081,6 @@ fn play_one(
                     missing_file_hint(&path, files, dirs),
                 ));
             };
-            if let Ok(meta) = std::fs::metadata(&path) {
-                if meta.is_dir() {
-                    return Err(format!("{}: is a directory", path.display()));
-                }
-            }
             let rows = process(&pair_lines_full(&content, &content));
             applied.push(AppliedStep {
                 step,
@@ -920,7 +1118,7 @@ fn play_one(
             });
         }
         Verb::AstGrep => {
-            if !path.is_dir() {
+            if !overlay.is_dir(&path) {
                 return Err(format!(
                     "{} does not exist or is not a folder",
                     path.display()
@@ -931,7 +1129,7 @@ fn play_one(
             let hidden = zap_wire::hidden::HiddenSet::load();
             let edits = {
                 let mut read = |p: &Path| -> Result<Option<String>, String> {
-                    load_once(p, files, snapshots, order)?;
+                    load_once(p, files, snapshots, order, overlay)?;
                     Ok(files.get(p).cloned().flatten())
                 };
                 astgrep::plan(&path, &old_name, &new_name, &hidden, &mut read)?
@@ -1218,8 +1416,18 @@ fn load_once(
     files: &mut HashMap<PathBuf, Option<String>>,
     snapshots: &mut HashMap<PathBuf, Option<String>>,
     order: &mut Vec<PathBuf>,
+    overlay: &Overlay,
 ) -> Result<(), String> {
     if files.contains_key(path) {
+        return Ok(());
+    }
+    // If the overlay says this path is absent right now (a parent was
+    // removed, or a prior step sealed it off), never read the disk: the
+    // disk still has the pre-chain content, but the chain says gone.
+    if overlay.kind(path).is_none() {
+        files.insert(path.to_path_buf(), None);
+        snapshots.insert(path.to_path_buf(), None);
+        order.push(path.to_path_buf());
         return Ok(());
     }
     let content = read_or_none(path)?;
@@ -2384,6 +2592,251 @@ mod tests {
         ];
         let chain = play_forward(steps, &dir).expect("play");
         assert_eq!(chain.steps.len(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ---- overlay-backed chain state (step 4) ----
+
+    #[test]
+    fn mv_out_of_folder_then_rmdir_plans_as_one_chain() {
+        let dir = tmp();
+        let sub = dir.join("sub");
+        fs::create_dir_all(&sub).expect("mkdir");
+        let a = sub.join("a.txt");
+        let b = sub.join("b.txt");
+        fs::write(&a, "x\n").expect("write");
+        fs::write(&b, "y\n").expect("write");
+        let out_a = dir.join("a.txt");
+        let out_b = dir.join("b.txt");
+        let steps = vec![
+            mv_step(&a, &out_a),
+            mv_step(&b, &out_b),
+            rmdir_step(&sub),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        assert_eq!(chain.steps.len(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mv_then_overwrite_at_the_new_path_plans_as_one_chain() {
+        let dir = tmp();
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        fs::write(&a, "old\n").expect("write");
+        let steps = vec![
+            mv_step(&a, &b),
+            text_step(Verb::Overwrite, &b, "", "new\n"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        assert_eq!(chain.steps.len(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_then_create_at_the_same_path_plans_as_one_chain() {
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        fs::write(&f, "old\n").expect("write");
+        let steps = vec![
+            rm_step(&f),
+            text_step(Verb::Create, &f, "", "new\n"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        assert_eq!(chain.steps.len(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_then_create_with_identical_text_still_plans() {
+        // Before the overlay, this would have been treated as a no-op at
+        // write time and left the file gone. Play must accept it now.
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        fs::write(&f, "same\n").expect("write");
+        let steps = vec![
+            rm_step(&f),
+            text_step(Verb::Create, &f, "", "same\n"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        assert_eq!(chain.steps.len(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_of_a_path_an_earlier_step_created_is_refused() {
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        let steps = vec![
+            text_step(Verb::Create, &f, "", "one\n"),
+            text_step(Verb::Create, &f, "", "two\n"),
+        ];
+        let err = match play_forward(steps, &dir) {
+            Ok(_) => panic!("should fail"),
+            Err(e) => e,
+        };
+        assert!(err.contains("already exists"), "got: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rmdir_of_a_folder_that_still_holds_an_unmoved_file_is_refused() {
+        let dir = tmp();
+        let sub = dir.join("sub");
+        fs::create_dir_all(&sub).expect("mkdir");
+        let a = sub.join("a.txt");
+        let b = sub.join("b.txt");
+        fs::write(&a, "x\n").expect("write");
+        fs::write(&b, "y\n").expect("write");
+        let out_a = dir.join("a.txt");
+        let steps = vec![
+            mv_step(&a, &out_a),
+            // b stays put, so the folder isn't empty.
+            rmdir_step(&sub),
+        ];
+        let err = match play_forward(steps, &dir) {
+            Ok(_) => panic!("should fail"),
+            Err(e) => e,
+        };
+        assert!(err.contains("not empty"), "got: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn overwrite_of_a_path_an_earlier_step_deleted_is_refused() {
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        fs::write(&f, "old\n").expect("write");
+        let steps = vec![
+            rm_step(&f),
+            text_step(Verb::Overwrite, &f, "", "new\n"),
+        ];
+        let err = match play_forward(steps, &dir) {
+            Ok(_) => panic!("should fail"),
+            Err(e) => e,
+        };
+        assert!(err.contains("does not exist"), "got: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn play_refuses_hidden_paths_at_every_arm() {
+        use zap_wire::hidden::HiddenSet;
+        let hidden = HiddenSet::from_lines(&["/srv/secret".to_string()]);
+        let dir = tmp();
+        let cases: Vec<Vec<Step>> = vec![
+            vec![text_step(Verb::Create, Path::new("/srv/secret/a.txt"), "", "x\n")],
+            vec![rm_step(Path::new("/srv/secret/a.txt"))],
+            vec![mv_step(Path::new("/srv/secret/a.txt"), &dir.join("a.txt"))],
+            vec![mkdir_step(Path::new("/srv/secret/sub"))],
+            vec![rmdir_step(Path::new("/srv/secret"))],
+        ];
+        for steps in cases {
+            let err = match play_forward_with_hidden(steps, &dir, &hidden) {
+                Ok(_) => panic!("should fail"),
+                Err(e) => e,
+            };
+            assert!(
+                err.starts_with("deliberately hidden by the user"),
+                "got: {err}"
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ---- delete-then-create merge (step 5) ----
+
+    #[test]
+    fn delete_then_create_becomes_one_merged_pair() {
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        fs::write(&f, "old\n").expect("write");
+        let steps = vec![
+            rm_step(&f),
+            text_step(Verb::Create, &f, "", "new\n"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        assert_eq!(chain.merges.len(), 1);
+        assert_eq!(chain.merges[0], (0, 1));
+        assert_eq!(chain.merged_partner(0), Some(1));
+        assert_eq!(chain.absorbed_by(1), Some(0));
+        assert_eq!(chain.display_index(0), 0);
+        assert_eq!(chain.display_index(1), 0);
+        let (b, a) = chain.display_texts(0);
+        assert_eq!(b, "old\n");
+        assert_eq!(a, "new\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_unrelated_step_create_still_merges() {
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        let g = dir.join("b.txt");
+        fs::write(&f, "old\n").expect("write");
+        fs::write(&g, "g\n").expect("write");
+        let steps = vec![
+            rm_step(&f),
+            text_step(Verb::Replace, &g, "g", "G"),
+            text_step(Verb::Create, &f, "", "new\n"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        assert_eq!(chain.merges.len(), 1);
+        assert_eq!(chain.merges[0], (0, 2));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn three_references_to_the_path_block_the_merge() {
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        fs::write(&f, "old\n").expect("write");
+        let steps = vec![
+            rm_step(&f),
+            text_step(Verb::Create, &f, "", "new\n"),
+            text_step(Verb::Replace, &f, "new", "newer"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        assert!(chain.merges.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn identical_text_blocks_the_merge() {
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        fs::write(&f, "same\n").expect("write");
+        let steps = vec![
+            rm_step(&f),
+            text_step(Verb::Create, &f, "", "same\n"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        assert!(chain.merges.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn single_delete_alone_does_not_merge() {
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        fs::write(&f, "old\n").expect("write");
+        let chain = play_forward(vec![rm_step(&f)], &dir).expect("play");
+        assert!(chain.merges.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn absorbed_create_has_empty_rows() {
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        fs::write(&f, "old\n").expect("write");
+        let steps = vec![
+            rm_step(&f),
+            text_step(Verb::Create, &f, "", "new\n"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        assert!(chain.steps[1].rows.is_empty());
+        assert!(!chain.steps[0].rows.is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 

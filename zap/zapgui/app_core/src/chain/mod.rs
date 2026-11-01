@@ -6,6 +6,7 @@
 //! module is wired into the rest of app_core yet.
 
 pub mod astgrep;
+pub mod overlay;
 pub mod parser;
 pub mod play;
 pub mod popup;
@@ -16,7 +17,9 @@ pub mod writer;
 
 pub use parser::{parse, ParseError, ParseFailure};
 pub use play::{
-    play_forward, AppliedStep, Chain, ChainOutcome, Override, Snapshot, SupersededChain,
+    play_forward, play_forward_detailed, play_forward_detailed_with_hidden,
+    play_forward_with_hidden, AppliedStep, Chain, ChainOutcome, FailKind, Override,
+    PlayFailure, Snapshot, SupersededChain,
 };
 pub use report::StepStatus;
 pub use step::{Step, Verb};

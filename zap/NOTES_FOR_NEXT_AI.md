@@ -242,12 +242,25 @@ items that todo.md still duplicates; step 18 deletes them.
 
 ## Where the pending decisions live
 
-31_implementation_plan.md is the source of truth for the current batch.
-Its header is the session contract; the numbered steps are the settled
-designs. When a step's design turns out wrong at implementation time,
-amend the step in the plan; do not restate it here.
+artifacts/32_implementation_plan.md is the current batch, and it is done. The
+short summary of what landed is in that file; the detailed batch
+record is in "Batch 2026-11-01" below.
 
-implementation_plan_2026-10-16.md is complete (all 18 steps green); its
+artifacts/31_implementation_plan.md's steps that landed as part of this batch:
+- Step 1 (`ls` copies): `ls` returns PeekAndCopy with a 1000-entry cap
+  and skip_copy so scrollback `copy` skips it.
+- Step 3 (zapmv says "move"): `BannerKind::Move` with "MOVE REQUEST",
+  `verb_word(Verb::Move)` reads "move".
+- Step 5 (visuals): chmod banner reads "CHMOD REQUEST", wide button
+  "ALLOW CHMOD". The 6 pt special-verb edge frame is gone. Glow rings
+  on `paint_right_accent` and the 3 px accent on the wide button are
+  gone.
+- Step 8 (menu Esc): Escape closes the whitelist menu.
+
+The rest of 31 was either superseded by 32's design (overlay, merge)
+or deferred (rg, duplicate-paste prompt, retry whitelist).
+
+artifacts/implementation_plan_2026-10-16.md is complete (all 18 steps green); its
 notes below stay as history.
 
 - Step 17: docs sweep (README, CHAIN_CHEATSHEET, CHAIN_REVIEW_UI,
@@ -272,9 +285,9 @@ notes below stay as history.
 
 ## Plan status
 
-The 18-step plan (implementation_plan_2026-10-16.md) is complete. All
+The 18-step plan (artifacts/implementation_plan_2026-10-16.md) is complete. All
 steps 1-18 are implemented and green. The current batch is
-31_implementation_plan.md.
+artifacts/32_implementation_plan.md, also done.
 
 ## What's not built
 
@@ -289,9 +302,52 @@ still including a marked earlier step's edit on the same file
 (writes are correct; only the preview is cumulative). Rename `zaprm`
 to `delete` is in todo_later. The astgrep verb is .rs only.
 
+## Batch 2026-11-01
+
+See `artifacts/32_implementation_plan.md`. Delivered:
+
+- Chain-state overlay (`chain/overlay.rs`) and live writer. Step
+  preconditions read the overlay; the writer reads disk at each step's
+  turn instead of precomputing from the pre-chain snapshot. `zapmv`
+  out then `rmdir` in one chain works; `zapmv` then `overwrite` works;
+  `delete` then `create` works; `delete`-then-`create` with identical
+  text leaves the file present.
+- `play_forward` (unit tests) uses an empty hidden set.
+  `play_forward_with_hidden` (production) loads the real one. Same
+  for `play_forward_detailed_with_hidden`.
+- Enter in the chain review acts as Confirm / Allow. Fresh press only.
+  Skipped on the first frame after a new chain and while the
+  edit-title field is open. Not on the surface review.
+- Up/Down cycle the shown block in chain and surface reviews. Same
+  folder-grouped order the blocks column draws. No wrap. Selected
+  block scrolls into view.
+- Overwrite-missing offers `create` on `y`. Implemented as:
+  `play_forward_detailed` returns a `PlayFailure` with a list of
+  failed steps and kinds; only `OverwriteMissing` alone triggers the
+  offer. zapgui appends a `zap-fix:overwrite-to-create:<n>` trailer to
+  its reply; zapcli splits it and calls `overwrite_to_create` in
+  `zap_wire::fix_offer` to verify the swap. `parse_with_lines` in
+  `zap_wire::chain` gives each step's 1-based header line without a
+  second parser.
+- Delete-then-create merge (`Chain.merges`). Both real steps stay in
+  the chain; the display shows one block. Not merged when an unrelated
+  step also touches the path, when the texts match, or when the
+  delete is of a folder.
+
+Adaptations from the plan:
+- The hidden-set load lives in `route_requests.rs` callers, not in
+  `play_forward`, so existing tests don't read `hidden.txt`. The
+  guarantee is the same: hidden is refused at the top of every arm.
+- `outcome_for_reply` in zapcli takes the plan's 3 args, but its
+  tests use paths unlikely to be in `hidden.txt`. A future refactor
+  could take a `ParseConfig` and use `ParseConfig::empty()` in tests.
+- The hint functions (`missing_file_hint`, `suggest_name`) still read
+  disk. A hidden sibling could theoretically be suggested. Tracked,
+  low priority.
+
 ## Batch 2026-10-27
 
-See `stale_artifacts/27_oct_preplan.md` for the pre-plan. Done in this
+See `artifacts/27_oct_preplan.md` for the pre-plan. Done in this
 batch:
 
 - `zaprm` renamed to `delete` everywhere; `Verb::Remove` already named

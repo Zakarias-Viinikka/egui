@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::last_change::{self, Before, Kind};
@@ -58,11 +58,8 @@ pub fn apply_detailed(chain: &Chain, wanted: &[bool]) -> Result<(), (usize, Stri
     }
 
     // A marked step on the same file as a wanted step must not be
-    // silently included. Every content step's `after` text was built on
-    // top of all the earlier steps on that path, so writing a later
-    // step's `after` would write the skipped one's edit too. Instead,
-    // compute the final content per path from the wanted steps alone,
-    // then write once per path.
+    // silently included. If the wanted step fails because the disk still
+    // has the pre-chain text, name the earlier marked step.
     let mut per_path_steps: HashMap<PathBuf, Vec<usize>> = HashMap::new();
     for (i, applied) in chain.steps.iter().enumerate() {
         if matches!(
@@ -75,56 +72,15 @@ pub fn apply_detailed(chain: &Chain, wanted: &[bool]) -> Result<(), (usize, Stri
                 .push(i);
         }
     }
-    let mut final_content: HashMap<PathBuf, Option<String>> = HashMap::new();
-    for (path, indices) in &per_path_steps {
-        let before = chain
-            .snapshots
-            .iter()
-            .find(|s| s.path == *path)
-            .and_then(|s| s.content.clone());
-        let mut current = before;
-        for &i in indices {
-            if !wanted.get(i).copied().unwrap_or(true) {
-                continue;
-            }
-            let applied = &chain.steps[i];
-            match apply_step(&applied.step, current.as_deref(), path) {
-                Ok((new_text, _)) => current = Some(new_text),
-                Err(reason) => {
-                    // The latest earlier skipped step on this path is the
-                    // most likely cause of the missing text.
-                    let mut skipped: Option<usize> = None;
-                    for &j in indices {
-                        if j < i && !wanted.get(j).copied().unwrap_or(true) {
-                            skipped = Some(j);
-                        }
-                    }
-                    let detail = match skipped {
-                        Some(j) => format!(
-                            "step {} can't be applied without step {} (same file, step {} is marked): {}",
-                            i + 1,
-                            j + 1,
-                            j + 1,
-                            reason
-                        ),
-                        None => reason,
-                    };
-                    return Err((i, format!(
-                        "step {} of {} ({} {}) failed: {}",
-                        i + 1,
-                        total,
-                        verb_name(applied.step.verb),
-                        path.display(),
-                        detail
-                    )));
-                }
-            }
-        }
-        final_content.insert(path.clone(), current);
-    }
 
     let mut undos: Vec<Undo> = Vec::new();
-    let mut paths_done: HashSet<PathBuf> = HashSet::new();
+    // Pre-chain content per path, for last_change. A delete-then-create
+    // records "old -> new" and not "removed".
+    let mut first_seen: HashMap<PathBuf, Option<String>> = HashMap::new();
+    for snap in &chain.snapshots {
+        first_seen.insert(snap.path.clone(), snap.content.clone());
+    }
+    let mut last_written: HashMap<PathBuf, Option<String>> = HashMap::new();
 
     for (i, applied) in chain.steps.iter().enumerate() {
         if !wanted.get(i).copied().unwrap_or(true) {
@@ -132,23 +88,48 @@ pub fn apply_detailed(chain: &Chain, wanted: &[bool]) -> Result<(), (usize, Stri
         }
         let result = match applied.step.verb {
             Verb::Create | Verb::Replace | Verb::Overwrite | Verb::Append => {
-                if !paths_done.insert(applied.path.clone()) {
-                    // Already written as the final content for this path.
-                    Ok(())
-                } else {
-                    let final_text = final_content.get(&applied.path).cloned().flatten();
-                    let before = chain
-                        .snapshots
-                        .iter()
-                        .find(|s| s.path == applied.path)
-                        .and_then(|s| s.content.clone());
-                    if final_text == before {
-                        // Every wanted step on this path was a no-op.
-                        Ok(())
-                    } else if let Some(new) = final_text {
-                        write_text(&applied.path, &new, &before, &mut undos)
-                    } else {
-                        Ok(())
+                match read_or_none(&applied.path) {
+                    Err(e) => Err(e),
+                    Ok(current) => {
+                        match apply_step(&applied.step, current.as_deref(), &applied.path) {
+                            Ok((new_text, _no_op)) => {
+                                if Some(&new_text) == current.as_ref() {
+                                    Ok(())
+                                } else {
+                                    let w = write_text(
+                                        &applied.path, &new_text, &current, &mut undos,
+                                    );
+                                    if w.is_ok() {
+                                        last_written
+                                            .insert(applied.path.clone(), Some(new_text));
+                                    }
+                                    w
+                                }
+                            }
+                            Err(reason) => {
+                                let mut skipped: Option<usize> = None;
+                                if let Some(indices) = per_path_steps.get(&applied.path) {
+                                    for &j in indices {
+                                        if j < i
+                                            && !wanted.get(j).copied().unwrap_or(true)
+                                        {
+                                            skipped = Some(j);
+                                        }
+                                    }
+                                }
+                                let detail = match skipped {
+                                    Some(j) => format!(
+                                        "step {} can't be applied without step {} (same file, step {} is marked): {}",
+                                        i + 1,
+                                        j + 1,
+                                        j + 1,
+                                        reason
+                                    ),
+                                    None => reason,
+                                };
+                                Err(detail)
+                            }
+                        }
                     }
                 }
             }
@@ -175,23 +156,22 @@ pub fn apply_detailed(chain: &Chain, wanted: &[bool]) -> Result<(), (usize, Stri
         }
     }
 
-    // record_last_change once per content path, with the final content,
-    // so a marked earlier step does not appear in last_change.
-    for (path, final_opt) in &final_content {
-        let Some(new) = final_opt else { continue };
-        let before = chain
-            .snapshots
-            .iter()
-            .find(|s| s.path == *path)
-            .and_then(|s| s.content.clone());
-        if before.as_ref() == Some(new) {
+    // record_last_change once per content path, from pre-chain content
+    // to the final disk state. This also handles a path a later step
+    // removed: it records "removed" with the pre-chain text as before.
+    for path in last_written.keys() {
+        let final_on_disk = read_or_none(path).ok().flatten();
+        let before = first_seen.get(path).cloned().flatten();
+        if before == final_on_disk {
             continue;
         }
-        let (before_v, kind) = match &before {
-            Some(s) => (last_change::classify_content(s), Kind::Edited),
-            None => (Before::Missing, Kind::Created),
+        let (before_v, kind) = match (&before, &final_on_disk) {
+            (None, Some(_)) => (Before::Missing, Kind::Created),
+            (Some(s), Some(_)) => (last_change::classify_content(s), Kind::Edited),
+            (Some(s), None) => (last_change::classify_content(s), Kind::Removed),
+            (None, None) => continue,
         };
-        last_change::record(path, before_v, kind, Some(new));
+        last_change::record(path, before_v, kind, final_on_disk.as_deref());
     }
 
     Ok(())
@@ -911,6 +891,99 @@ mod tests {
         );
         assert!(err.contains("step 1 is marked"), "got: {err}");
         assert_eq!(fs::read_to_string(&file).expect("read"), "one\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ---- live interpreter (step 4) ----
+
+    #[test]
+    fn mv_out_of_folder_then_rmdir_writes_as_one_chain() {
+        let dir = tmp();
+        let sub = dir.join("sub");
+        fs::create_dir_all(&sub).expect("mkdir");
+        let a = sub.join("a.txt");
+        let b = sub.join("b.txt");
+        fs::write(&a, "x\n").expect("write");
+        fs::write(&b, "y\n").expect("write");
+        let out_a = dir.join("a.txt");
+        let out_b = dir.join("b.txt");
+        let steps = vec![
+            mv_step(&a, &out_a),
+            mv_step(&b, &out_b),
+            rmdir_step(&sub),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        apply(&chain, &[true, true, true]).expect("apply");
+        assert!(!sub.exists());
+        assert_eq!(fs::read_to_string(&out_a).expect("read"), "x\n");
+        assert_eq!(fs::read_to_string(&out_b).expect("read"), "y\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mv_then_overwrite_at_the_new_path_writes_as_one_chain() {
+        let dir = tmp();
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        fs::write(&a, "old\n").expect("write");
+        let steps = vec![
+            mv_step(&a, &b),
+            text_step(Verb::Overwrite, &b, "", "new\n"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        apply(&chain, &[true, true]).expect("apply");
+        assert!(!a.exists());
+        assert_eq!(fs::read_to_string(&b).expect("read"), "new\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_then_create_with_identical_text_leaves_the_file_present() {
+        // Regression: the old pre-pass would have skipped the create as
+        // a no-op and left the file gone.
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        fs::write(&f, "same\n").expect("write");
+        let steps = vec![
+            rm_step(&f),
+            text_step(Verb::Create, &f, "", "same\n"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        apply(&chain, &[true, true]).expect("apply");
+        assert!(f.exists(), "file should be present");
+        assert_eq!(fs::read_to_string(&f).expect("read"), "same\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_then_create_with_new_text_writes_the_new_text() {
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        fs::write(&f, "old\n").expect("write");
+        let steps = vec![
+            rm_step(&f),
+            text_step(Verb::Create, &f, "", "new\n"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        apply(&chain, &[true, true]).expect("apply");
+        assert_eq!(fs::read_to_string(&f).expect("read"), "new\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn marked_delete_followed_by_create_fails_with_the_detailed_message() {
+        let dir = tmp();
+        let f = dir.join("a.txt");
+        fs::write(&f, "old\n").expect("write");
+        let steps = vec![
+            rm_step(&f),
+            text_step(Verb::Create, &f, "", "new\n"),
+        ];
+        let chain = play_forward(steps, &dir).expect("play");
+        let err = apply(&chain, &[false, true]).expect_err("should fail");
+        assert!(err.contains("can't be applied without step 1"), "got: {err}");
+        assert!(err.contains("step 1 is marked"), "got: {err}");
+        assert_eq!(fs::read_to_string(&f).expect("read"), "old\n");
         let _ = fs::remove_dir_all(&dir);
     }
 
