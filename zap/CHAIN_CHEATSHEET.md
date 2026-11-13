@@ -1,6 +1,6 @@
 # zap cheat sheet
 
-Last updated: 2026-11-01
+Last updated: 2026-11-12
 
 Paste into any AI chat so it emits commands zapcli accepts.
 
@@ -40,6 +40,21 @@ Hidden paths in ~/.config/zap/hidden.txt are refused everywhere: any
 chain step that touches one, cd into a hidden folder, run on a hidden
 file, and every read built-in (cat, head, tail, wc, ls, cd, last). The
 refusal line is "deliberately hidden by the user: <path>".
+
+## Protected files
+
+~/.config/zap/protected.txt lists files the human wants to see every
+edit to. A protected file is always reviewed, even inside a whitelisted
+folder, and a chain that touches one may only touch protected files. Send
+an edit to a protected file in a paste of its own. If a chain mixes
+them, nothing is written and the failure reads: `step 2 of 2 (replace
+/x/b.md) touches /x/b.md, but this chain also edits the protected file
+/x/HUMAN_DECISIONS.md; send protected files in a paste of their own`.
+`retry -2` resends the chain without the offending step.
+
+An entry is an absolute path, a ~/path or a bare name. A bare name like
+HUMAN_DECISIONS matches HUMAN_DECISIONS.md, human_decisions.txt and so
+on at any depth, ignoring case. See PROTECTED_FILES.md.
 
 ## Allowed extensions
 
@@ -209,6 +224,14 @@ found is listed in one sentence, in line order, each clause ending with
 "at line N" (at most 20, then "(+ N more)"):
 zap: nothing was sent. use delete at line 2; create: path must be absolute or start with ~/ (got src/a.rs) at line 5; cd: folder must be absolute or start with ~/ (got tmp) at line 9.
 
+A failure that names specific steps in a chain of more than three steps
+ends with a "To fix:" paragraph. It lists the failed step numbers as a
+ready `retry` line and says what retry does: `retry 2 5 6` plus one
+corrected body per number re-runs the ENTIRE chain from step 1, the
+numbered slots with the new bodies and every other step with its
+original body. `retry -N` re-runs the entire chain and skips only step
+N. Parse errors and chains of three steps or fewer don't get it.
+
 When the reviewer used the edit-title pen (create, mkdir, zapmv,
 rename steps only), the report also carries one clause per edited
 target: the old path, the new one, and how many later steps were
@@ -243,7 +266,11 @@ used verbatim as before, so an unquoted path with spaces still works.
 
 `retry` re-sends every unapplied step. `retry 2 5` re-sends exactly
 steps 2 and 5 (1-based, from the original chain). `retry -2` re-sends
-every unapplied step except step 2. Can't mix `retry 2 -5` in one
-line. A `retry -N` line doesn't take a replacement body. `retry 2 5`
-with a body after it substitutes the numbered steps with the bodies
-you paste.
+every unapplied step except step 2. `retry 2 -5` with a body after it works: slot 2 takes the body, slot 5
+is dropped, every other unapplied step is resent as it was. Without a
+body the included numbers change nothing and the dropped ones leave. A
+step named as both included and dropped is refused. Old note, now
+wrong: can't mix `retry 2 -5` in one
+line. A `retry -N` line on its own doesn't take a replacement body.
+`retry 2 5` with a body after it substitutes the numbered steps with
+the bodies you paste.

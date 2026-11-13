@@ -120,7 +120,10 @@ pub fn handle_chain_run(stream: &mut UnixStream, text: &str) {
     ) {
         Ok(c) => c,
         Err(e) => {
-            let sentence = format!("zap: nothing was written. {}.", e);
+            let sentence = crate::chain::report::with_retry_hint(format!(
+                "zap: nothing was written. {}.",
+                e
+            ));
             let statuses = vec![crate::chain::StepStatus::Failed; steps.len()];
             crate::terminal_router::retry::save_from_steps(steps, statuses);
             crate::chain::popup::show("Edit failed");
@@ -130,12 +133,30 @@ pub fn handle_chain_run(stream: &mut UnixStream, text: &str) {
         }
     };
 
+    {
+        let protected = crate::chain::protected::ProtectedSet::load();
+        let clashes = crate::chain::protected::isolation_failures(&chain, &protected);
+        if !clashes.is_empty() {
+            let sentence = crate::chain::report::with_retry_hint(format!(
+                "zap: nothing was written. {}.",
+                clashes.join("; ")
+            ));
+            let statuses = vec![crate::chain::StepStatus::Failed; chain.steps.len()];
+            crate::terminal_router::retry::save_from_chain(&chain, &statuses);
+            crate::chain::popup::show("Edit failed");
+            let _ = crate::clipboard::copy_to_clipboard(&sentence);
+            let _ = write_frame(stream, &Frame::reply(&sentence));
+            return;
+        }
+    }
+
     // Partial approval: only the steps that need eyes are shown. A run
     // chain always has at least the run step in the shown set.
     let folders = crate::chain::whitelist::load();
-    let needing = crate::chain::play::steps_that_need_eyes(
+    let needing = crate::chain::play::steps_that_need_eyes_protected(
         &chain,
         &folders,
+        &crate::chain::protected::ProtectedSet::load(),
         |p, text| {
             crate::terminal_router::file_trust::is_sensitive(p)
                 && !crate::terminal_router::file_trust::is_approved(p, text)
@@ -426,6 +447,11 @@ pub fn route(request: &str) -> String {
         if tokens.is_empty() {
             return retry_arg_error("zapgui: retry takes step numbers or nothing".to_string());
         }
+        if tokens.iter().any(|t| t.starts_with('-'))
+            && tokens.iter().any(|t| !t.starts_with('-'))
+        {
+            return retry_mixed(&tokens, body);
+        }
         let is_exclude = tokens[0].starts_with('-');
         let mut idx: Vec<usize> = Vec::new();
         for tok in &tokens {
@@ -516,7 +542,10 @@ fn handle_chain(rest: &str) -> String {
     ) {
         Ok(c) => c,
         Err(f) => {
-            let sentence = format!("zap: nothing was written. {}.", f.text);
+            let sentence = crate::chain::report::with_retry_hint(format!(
+                "zap: nothing was written. {}.",
+                f.text
+            ));
             let reply = if let Some(idx) = f.fix_step() {
                 format!("{}\n{}", sentence, zap_wire::fix_offer::trailer(idx + 1))
             } else {
@@ -530,6 +559,22 @@ fn handle_chain(rest: &str) -> String {
         }
     };
 
+    {
+        let protected = crate::chain::protected::ProtectedSet::load();
+        let clashes = crate::chain::protected::isolation_failures(&chain, &protected);
+        if !clashes.is_empty() {
+            let sentence = crate::chain::report::with_retry_hint(format!(
+                "zap: nothing was written. {}.",
+                clashes.join("; ")
+            ));
+            let statuses = vec![crate::chain::StepStatus::Failed; chain.steps.len()];
+            crate::terminal_router::retry::save_from_chain(&chain, &statuses);
+            crate::chain::popup::show("Edit failed");
+            let _ = crate::clipboard::copy_to_clipboard(&sentence);
+            return sentence;
+        }
+    }
+
     // Partial approval: split the chain into "needs eyes" and "does not".
     // An empty result means nothing needs eyes and the chain auto-applies;
     // a result that holds every step means everything needs eyes and the
@@ -537,9 +582,10 @@ fn handle_chain(rest: &str) -> String {
     // the shown subset. Hidden steps still get written with the ones the
     // user confirms.
     let folders = crate::chain::whitelist::load();
-    let needing = crate::chain::play::steps_that_need_eyes(
+    let needing = crate::chain::play::steps_that_need_eyes_protected(
         &chain,
         &folders,
+        &crate::chain::protected::ProtectedSet::load(),
         |p, text| {
             crate::terminal_router::file_trust::is_sensitive(p)
                 && !crate::terminal_router::file_trust::is_approved(p, text)
@@ -556,7 +602,10 @@ fn handle_chain(rest: &str) -> String {
                 String::new()
             }
             Err(e) => {
-                let sentence = format!("zap: nothing was written. {}.", e);
+                let sentence = crate::chain::report::with_retry_hint(format!(
+                    "zap: nothing was written. {}.",
+                    e
+                ));
                 let statuses =
                     vec![crate::chain::StepStatus::Failed; chain.steps.len()];
                 crate::terminal_router::retry::save_from_chain(&chain, &statuses);
@@ -647,9 +696,10 @@ fn handle_overwrite(rest: &str) -> String {
     // The bare overwrite form is a one-step chain, so it goes through the
     // same "steps that need eyes" test as a full chain.
     let folders = crate::chain::whitelist::load();
-    let needing = crate::chain::play::steps_that_need_eyes(
+    let needing = crate::chain::play::steps_that_need_eyes_protected(
         &chain,
         &folders,
+        &crate::chain::protected::ProtectedSet::load(),
         |p, text| {
             crate::terminal_router::file_trust::is_sensitive(p)
                 && !crate::terminal_router::file_trust::is_approved(p, text)
@@ -738,6 +788,37 @@ fn retry_arg_error(msg: String) -> String {
     msg
 }
 
+/// `retry 2 -5 <body>`: slot 2 takes the body, slot 5 is dropped, every
+/// other unapplied step is resent unchanged.
+fn retry_mixed(tokens: &[&str], body: Option<&str>) -> String {
+    let mut keeps: Vec<usize> = Vec::new();
+    let mut drops: Vec<usize> = Vec::new();
+    for tok in tokens {
+        let (dropping, digits) = match tok.strip_prefix('-') {
+            Some(d) => (true, d),
+            None => (false, *tok),
+        };
+        match digits.parse::<usize>() {
+            Ok(n) if n >= 1 => {
+                if dropping {
+                    drops.push(n - 1);
+                } else {
+                    keeps.push(n - 1);
+                }
+            }
+            Ok(_) => {
+                return retry_arg_error(format!(
+                    "zapgui: step numbers are 1-based (got {tok})"
+                ));
+            }
+            Err(_) => {
+                return retry_arg_error(format!("zapgui: bad step number {tok}"));
+            }
+        }
+    }
+    handle_retry(Some(keeps), Some(drops), body)
+}
+
 fn handle_retry(
     only: Option<Vec<usize>>,
     exclude: Option<Vec<usize>>,
@@ -818,6 +899,16 @@ fn handle_retry(
             );
         }
     };
+    {
+        let protected = crate::chain::protected::ProtectedSet::load();
+        let clashes = crate::chain::protected::isolation_failures(&chain, &protected);
+        if !clashes.is_empty() {
+            return retry_failure(
+                format!("zap: nothing was written. {}.", clashes.join("; ")),
+                had_body,
+            );
+        }
+    }
     let drop_note = if let Some(ex) = &exclude {
         let mut nums: Vec<usize> = ex.iter().copied().collect();
         nums.sort_unstable();

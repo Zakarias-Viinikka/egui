@@ -34,6 +34,10 @@ pub struct NecessaryStructForEgui {
     submit_requested: bool,
     pending_action: Option<app_core::shortcuts::Action>,
     stream: Option<StreamState>,
+    /// Frames left in which the history is forced to the bottom. Set on
+    /// submit and on stream notices; stick_to_bottom alone loses the
+    /// bottom after a big paste grows the input in one frame.
+    scroll_frames: u8,
 }
 
 struct StreamState {
@@ -61,6 +65,7 @@ impl Default for NecessaryStructForEgui {
             submit_requested: false,
             pending_action: None,
             stream: None,
+            scroll_frames: 0,
         }
     }
 }
@@ -246,6 +251,9 @@ impl NecessaryStructForEgui {
             }
             repaint = !stream.done;
         }
+        if !notices.is_empty() {
+            self.scroll_frames = 3;
+        }
         for n in notices {
             self.history.push(Line::cli(n));
         }
@@ -255,6 +263,7 @@ impl NecessaryStructForEgui {
     }
 
     fn submit(&mut self, ctx: &egui::Context) {
+        self.scroll_frames = 3;
         if let Some(s) = &self.stream {
             if !s.done {
                 self.history
@@ -508,6 +517,15 @@ impl NecessaryStructForEgui {
                 if ui.memory(|m| m.focused().is_none()) {
                     out.response.request_focus();
                 }
+                // Force the input row to the bottom of the view after a
+                // submit, a stream notice, or any edit (a paste grows the
+                // input many rows in one frame, which unsticks
+                // stick_to_bottom).
+                if self.scroll_frames > 0 || out.response.changed() {
+                    ui.scroll_to_rect(out.response.rect, Some(egui::Align::BOTTOM));
+                    ui.ctx().request_repaint();
+                }
+                self.scroll_frames = self.scroll_frames.saturating_sub(1);
             });
     }
 

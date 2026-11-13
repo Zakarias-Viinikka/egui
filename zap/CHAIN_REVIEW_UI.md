@@ -1,6 +1,6 @@
 # CHAIN REVIEW UI
 
-Last updated: 2026-11-01
+Last updated: 2026-11-12
 
 Drawn by zapgui/app/src/egui_setup/drawing_requirements.rs. Reads the
 pending Arc<Chain> from terminal_router every frame.
@@ -59,9 +59,11 @@ change when the shown step changes:
 
 `confirm_gate` is the pure gate behind Confirm and the wide button. It
 stops on the first wanted step that fails its gate: cargo, run, chmod
-and rename need verified AND allowed; zaprm, zapmv and rmdir need
+and rename need allowed (verify is optional); delete, zapmv and rmdir need
 visited. Marked steps are not gated. A stopped press jumps to that step
-with an error line naming the missing flag.
+with an error line naming the missing flag, and scrolls its block into
+view in the column. The same scroll happens when a confirm fails and
+the window jumps to the failing step.
 
 Verify and Mark have no click guard. Confirm and Deny All use
 CLICK_GUARD (150 ms). The wide Allow button uses SPECIAL_CLICK_GUARD
@@ -138,6 +140,11 @@ shows the step's two-letter verb glyph in the accent colour inside it:
 cr create, ed replace / overwrite / append, dl delete, mv move, mk
 mkdir, rd rmdir, cg cargo, rn run, cx chmod, nm rename, ag astgrep.
 Surface reviews draw no glyph.
+
+When a chain arrives, the top block of the column (the first block of
+the first folder group) is selected and scrolled into view. That is not
+always step 1, because the column is grouped by folder. A partial
+review that hides step 1 still starts on the top visible block.
 
 A merged delete-then-create pair draws as one block, keyed by the
 delete's index and labelled `ed`. Mark toggles both members together,

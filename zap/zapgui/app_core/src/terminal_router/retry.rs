@@ -84,13 +84,15 @@ pub fn build_retry_chain(
     exclude: Option<&[usize]>,
     replacements: Option<&[Step]>,
 ) -> Result<Chain, String> {
-    if only.is_some() && exclude.is_some() {
-        return Err(
-            "retry: can't combine include step numbers and drop step numbers"
-                .to_string(),
-        );
+    if let (Some(inc), Some(exc)) = (only, exclude) {
+        if let Some(i) = inc.iter().find(|i| exc.contains(i)) {
+            return Err(format!(
+                "retry: step {} can't be both included and dropped",
+                i + 1
+            ));
+        }
     }
-    if exclude.is_some() && replacements.is_some() {
+    if only.is_none() && exclude.is_some() && replacements.is_some() {
         return Err(
             "retry: retry -N doesn't take replacement bodies".to_string()
         );
@@ -99,6 +101,11 @@ pub fn build_retry_chain(
         // Bare retry, or bare retry with explicit step numbers. The
         // listed steps are the ones resubmitted, unchanged.
         (None, None) if exclude.is_some() => {
+            payload_dropping(rec, exclude.unwrap())
+        }
+        // Included and dropped numbers together, no bodies: the included
+        // numbers change nothing, the dropped ones leave.
+        (Some(_), None) if exclude.is_some() => {
             payload_dropping(rec, exclude.unwrap())
         }
         (None, None) | (Some(_), None) => payload(rec, only),
@@ -137,6 +144,9 @@ pub fn build_retry_chain(
             let mut out: Vec<Step> = Vec::new();
             for (i, step) in rec.steps.iter().enumerate() {
                 if rec.statuses.get(i) == Some(&StepStatus::Applied) {
+                    continue;
+                }
+                if exclude.map_or(false, |ex| ex.contains(&i)) {
                     continue;
                 }
                 match repl_by_index.remove(&i) {
@@ -289,6 +299,36 @@ mod tests {
         )
         .expect_err("exclude+body");
         assert!(err.contains("doesn't take replacement bodies"), "got: {err}");
+    }
+
+    #[test]
+    fn build_retry_chain_mixes_replace_and_drop() {
+        let dir = tmp();
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        let c = dir.join("c.txt");
+        fs::write(&a, "one\n").expect("write");
+        fs::write(&b, "two\n").expect("write");
+        fs::write(&c, "three\n").expect("write");
+        let rec = RetryRecord {
+            steps: vec![
+                replace_step(&a, "one", "ONE"),
+                replace_step(&b, "wrong", "TWO"),
+                replace_step(&c, "three", "THREE"),
+            ],
+            statuses: vec![
+                StepStatus::Failed,
+                StepStatus::Failed,
+                StepStatus::Failed,
+            ],
+        };
+        let fixed = replace_step(&b, "two", "TWO");
+        let chain = build_retry_chain(&rec, Some(&[1]), Some(&[2]), Some(&[fixed]))
+            .expect("build");
+        assert_eq!(chain.steps.len(), 2);
+        assert_eq!(chain.steps[0].after, "ONE\n");
+        assert_eq!(chain.steps[1].after, "TWO\n");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

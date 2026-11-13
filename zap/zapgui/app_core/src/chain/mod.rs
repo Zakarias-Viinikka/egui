@@ -10,6 +10,7 @@ pub mod overlay;
 pub mod parser;
 pub mod play;
 pub mod popup;
+pub mod protected;
 pub mod report;
 pub mod step;
 pub mod whitelist;

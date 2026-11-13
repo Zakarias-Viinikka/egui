@@ -1,6 +1,6 @@
 # Context for a fresh AI
 
-Last updated: 2026-10-25
+Last updated: 2026-11-12
 
 Read in this order; don't read the whole repo, most of it is noise.
 
@@ -8,7 +8,7 @@ Read in this order; don't read the whole repo, most of it is noise.
 
 README.md first - architecture, wire protocol, egui patch.
 Then CHAIN_CHEATSHEET.md for the grammar and escape rule.
-Then CHAIN_REVIEW_UI.md, FILE_TRUST.md, RETRY.md as needed.
+Then CHAIN_REVIEW_UI.md, FILE_TRUST.md, RETRY.md, PROTECTED_FILES.md as needed.
 Then artifacts/32_implementation_plan.md (the most recent batch, done).
 
 ## 2. Shared parser
@@ -29,7 +29,8 @@ delete-then-create merge + play_forward_with_hidden /
 play_forward_detailed_with_hidden), overlay.rs (chain-state path-shape
 overlay used by every play precondition), writer.rs (the one write
 routine; runs live now, not from the pre-chain snapshot),
-report.rs (capped build, build_capped), whitelist.rs, popup.rs
+report.rs (capped build, build_capped), whitelist.rs, protected.rs
+(the protected-file set and the isolation check), popup.rs
 (notify_copied), astgrep.rs (the ast-grep subprocess and its per-file
 output), plus step / parser re-exports.
 
@@ -122,6 +123,12 @@ Don't skip the hidden check. Any verb whose path argument can be the
 one the user cares about must call `config.hidden.refusal(path)` (or
 `zap_wire::hidden::HiddenSet::check` on the zapcli and zapgui sides).
 Hidden always wins over the whitelist.
+
+Don't let a protected file auto-apply or ride along with other edits.
+Any entry point that builds a chain must call
+`protected::isolation_failures` and use `steps_that_need_eyes_protected`
+with `ProtectedSet::load()`, as `handle_chain`, `handle_chain_run` and
+`handle_retry` do. The edit-title pen does not re-check on purpose.
 
 Don't assume zapcli can reach a shell.
 

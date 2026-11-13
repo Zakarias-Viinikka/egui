@@ -1,6 +1,6 @@
 # zap
 
-Last updated: 2026-10-25
+Last updated: 2026-11-12
 
 Two binaries, one workspace. zapgui is a diff viewer, hidden at startup.
 zapcli is a fake terminal - parses or forwards, never executes. They talk
@@ -57,7 +57,7 @@ takes one. zapcli parses first so a bad path or unknown verb never
 reaches the socket; zapgui parses again. The chain tests use
 `parse_with` with an empty config so they never read the user's files.
 zapgui/app_core/src/chain/{parser,step}.rs are re-exports. The `Verb`
-enum has twelve variants, including `Rename` and `AstGrep`; `Verb::ALL`
+enum has thirteen variants, including `Rename` and `AstGrep`; `Verb::ALL`
 is the array of every variant and a table-driven test pins name
 round-trip, `is_special`, `always_reviewed` and `has_editable_target`
 for each one. The parser collects every error it can find into one
@@ -303,7 +303,7 @@ top margin so both can be on screen together.
 
 ## Whitelist, hidden paths and extensions
 
-Three files in ~/.config/zap (honours XDG_CONFIG_HOME), all editable
+Four files in ~/.config/zap (honours XDG_CONFIG_HOME), all editable
 from the whitelist menu (`whitelist` in zapcli):
 
 - whitelist.txt - one absolute path per line. A regular file matches
@@ -316,9 +316,11 @@ from the whitelist menu (`whitelist` in zapcli):
 - extensions.txt - optional extension allowlist for create, replace,
   overwrite and append. Empty or missing allows every extension. See
   "Allowed extensions".
+- protected.txt - paths and bare names the AI may edit only in a paste
+  of its own, always with review. See PROTECTED_FILES.md.
 
-The menu has three sections, in order: Whitelisted folders, Hidden
-files, Allowed extensions. Each is a list with a remove button per
+The menu has four sections, in order: Whitelisted folders, Hidden
+files, Allowed extensions, Protected files. Each is a list with a remove button per
 entry and an add field. Entries are saved the moment they are added or
 removed.
 
@@ -342,6 +344,17 @@ a leading dot is stripped and the rest lowercased. A broken file (has
 tokens, none valid) fails closed and refuses every checked verb. The
 parser reads the file fresh on every parse, so a change applies to the
 next chain.
+
+## Protected files
+
+protected.txt in the config folder. An entry is an absolute path, a
+~/path or a bare name. A bare name matches any file called that, or that
+name followed by a dot and an extension, at any depth, ignoring case.
+A step on a protected path always goes to review, even inside a
+whitelisted folder, and a chain that touches a protected file may only
+touch protected files. `chain/protected.rs` holds `ProtectedSet`,
+`isolation_failures` and the menu helpers; `steps_that_need_eyes_protected`
+in play.rs takes the set. See PROTECTED_FILES.md.
 
 ## Line styles
 
@@ -422,6 +435,18 @@ across all three workspaces.
 /run/user/1000/zap.sock. Hardcoded in
 zapgui/app_core/src/terminal_router/mod.rs (SOCKET_PATH) and
 zapcli/app_core/src/general_util/socket.rs (SOCKET).
+
+## Changes 2026-11-12
+
+- Protected files: `protected.txt`, a "Protected files" menu section,
+  `chain/protected.rs`. See PROTECTED_FILES.md.
+- `retry 2 -5 <body>` works: slot 2 takes the body, slot 5 is dropped,
+  every other unapplied step is resent. A step both included and
+  dropped is refused. `retry -N` alone still takes no body.
+- The review window selects the top block of the column when a chain
+  arrives (the first block of the first folder group, not always step
+  1). A gate stop and a confirm failure scroll the block into view.
+- Up and Down wrap at the ends of the column in both reviews.
 
 ## Changes 2026-11-01
 

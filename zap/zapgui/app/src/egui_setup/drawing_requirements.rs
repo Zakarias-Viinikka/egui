@@ -430,6 +430,9 @@ pub struct NecessaryStructForEgui {
     menu_extensions: Vec<String>,
     menu_extensions_draft: String,
     menu_extensions_error: Option<String>,
+    menu_protected: Vec<String>,
+    menu_protected_draft: String,
+    menu_protected_error: Option<String>,
     /// When true, the viewer shows every line of the step instead of the
     /// snippet around the change.
     full_file: bool,
@@ -485,6 +488,9 @@ impl Default for NecessaryStructForEgui {
             menu_extensions: Vec::new(),
             menu_extensions_draft: String::new(),
             menu_extensions_error: None,
+            menu_protected: Vec::new(),
+            menu_protected_draft: String::new(),
+            menu_protected_error: None,
             full_file: false,
             scroll_to_change_pending: false,
             did_init_style: false,
@@ -513,6 +519,9 @@ impl NecessaryStructForEgui {
         self.menu_extensions = app_core::chain::whitelist::load_extensions();
         self.menu_extensions_draft.clear();
         self.menu_extensions_error = None;
+        self.menu_protected = app_core::chain::protected::load_lines();
+        self.menu_protected_draft.clear();
+        self.menu_protected_error = None;
     }
 }
 
@@ -613,10 +622,14 @@ impl eframe::App for NecessaryStructForEgui {
             self.revealed_all = false;
             self.title_edit = None;
             self.skip_enter_once = true;
-            if let Some(c) = self.shown.as_ref() {
-                // Jump to the first visible step, not step 0. A partial
-                // review can hide step 0 entirely.
-                self.shown_step = visible_steps(c, false).first().copied().unwrap_or(0);
+            if let Some(c) = self.shown.clone() {
+                // Select the first block in the column. The column is
+                // grouped by folder, so that is not always the lowest step
+                // number, and a partial review can hide step 0 entirely.
+                let visible = visible_steps(&c, false);
+                let ordered = blocks_ordered_by_folder(Some(&c), &visible);
+                self.shown_step = ordered.first().copied().unwrap_or(0);
+                self.scroll_block_into_view = true;
             }
             if self.shown.is_some() {
                 self.menu_open = false;
@@ -1527,6 +1540,7 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
     ) {
         let display = c.display_index(stop.index);
         this.shown_step = display;
+        this.scroll_block_into_view = true;
         this.error_line = Some(format!("step {}: {}", display + 1, stop.reason));
         return;
     }
@@ -1578,7 +1592,11 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
                 })
                 .collect();
             let rep = report::build(c, &statuses, Some(reason.as_str()));
-            this.error_line = Some(rep.clone());
+            this.error_line = Some(report::build_without_hint(
+                c,
+                &statuses,
+                Some(reason.as_str()),
+            ));
             popup::show("Edit failed");
             let _ = app_core::clipboard::copy_to_clipboard(&rep);
             // Jump to the failing block so the user can see what went
@@ -1590,6 +1608,7 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
                 this.revealed_all = true;
             }
             this.shown_step = display_idx;
+            this.scroll_block_into_view = true;
         }
     }
 }
@@ -1974,6 +1993,8 @@ impl NecessaryStructForEgui {
         let mut hidden_to_add: Option<String> = None;
         let mut ext_to_remove: Option<usize> = None;
         let mut ext_to_add: Option<String> = None;
+        let mut protected_to_remove: Option<usize> = None;
+        let mut protected_to_add: Option<String> = None;
 
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
@@ -2106,6 +2127,49 @@ impl NecessaryStructForEgui {
                     ui.add_space(10.0);
                     ui.colored_label(ERROR_COLOR, err);
                 }
+
+                ui.add_space(20.0);
+                ui.separator();
+                ui.add_space(10.0);
+                ui.heading("Protected files");
+                ui.add_space(6.0);
+                ui.label("A protected file is always reviewed, even inside a whitelisted folder, and can only be edited in a paste of its own. A bare name like HUMAN_DECISIONS protects every file with that name, whatever its extension.");
+                ui.add_space(14.0);
+
+                if self.menu_protected.is_empty() {
+                    ui.label(egui::RichText::new("(none)").italics());
+                }
+                for (i, entry) in self.menu_protected.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(entry.clone());
+                        if ui.button("remove").clicked() {
+                            protected_to_remove = Some(i);
+                        }
+                    });
+                }
+
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    ui.label("add:");
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.menu_protected_draft)
+                            .desired_width(500.0)
+                            .hint_text("absolute path, ~/path or a bare name"),
+                    );
+                    let submitted =
+                        resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if ui.button("add").clicked() || submitted {
+                        let raw = self.menu_protected_draft.trim().to_string();
+                        if !raw.is_empty() {
+                            protected_to_add = Some(raw);
+                        }
+                    }
+                });
+
+                if let Some(err) = &self.menu_protected_error {
+                    ui.add_space(10.0);
+                    ui.colored_label(ERROR_COLOR, err);
+                }
             });
 
         if let Some(i) = to_remove {
@@ -2161,6 +2225,34 @@ impl NecessaryStructForEgui {
                     }
                 }
                 Err(e) => self.menu_hidden_error = Some(e),
+            }
+        }
+
+        if let Some(i) = protected_to_remove {
+            self.menu_protected.remove(i);
+            match app_core::chain::protected::save(&self.menu_protected) {
+                Ok(()) => self.menu_protected_error = None,
+                Err(e) => self.menu_protected_error = Some(e),
+            }
+        }
+
+        if let Some(raw) = protected_to_add {
+            match app_core::chain::protected::validate_entry(&raw) {
+                Ok(entry) => {
+                    if self.menu_protected.contains(&entry) {
+                        self.menu_protected_error = Some("already in the list".to_string());
+                    } else {
+                        self.menu_protected.push(entry);
+                        match app_core::chain::protected::save(&self.menu_protected) {
+                            Ok(()) => {
+                                self.menu_protected_error = None;
+                                self.menu_protected_draft.clear();
+                            }
+                            Err(e) => self.menu_protected_error = Some(e),
+                        }
+                    }
+                }
+                Err(e) => self.menu_protected_error = Some(e),
             }
         }
 

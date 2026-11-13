@@ -754,6 +754,25 @@ pub fn steps_that_need_eyes<F>(chain: &Chain, whitelist: &[PathBuf], is_unapprov
 where
     F: Fn(&Path, &str) -> bool,
 {
+    steps_that_need_eyes_protected(
+        chain,
+        whitelist,
+        &super::protected::ProtectedSet::empty(),
+        is_unapproved,
+    )
+}
+
+/// Same as `steps_that_need_eyes`, but a path the protected set names
+/// always needs eyes, whitelist or not.
+pub fn steps_that_need_eyes_protected<F>(
+    chain: &Chain,
+    whitelist: &[PathBuf],
+    protected: &super::protected::ProtectedSet,
+    is_unapproved: F,
+) -> Vec<usize>
+where
+    F: Fn(&Path, &str) -> bool,
+{
     let mut marked: HashSet<usize> = HashSet::new();
     for (i, s) in chain.steps.iter().enumerate() {
         if s.step.verb.always_reviewed() {
@@ -768,8 +787,9 @@ where
     let mut path_needs_eyes: HashSet<PathBuf> = HashSet::new();
     for s in chain.steps.iter() {
         for p in std::iter::once(&s.path).chain(s.dest.as_ref()) {
-            let whitelist_ok =
-                !whitelist.is_empty() && crate::chain::whitelist::is_whitelisted(p, whitelist);
+            let whitelist_ok = !whitelist.is_empty()
+                && !protected.is_protected(p)
+                && crate::chain::whitelist::is_whitelisted(p, whitelist);
             if !whitelist_ok {
                 path_needs_eyes.insert(p.clone());
                 continue;

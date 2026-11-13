@@ -1,6 +1,6 @@
 # Notes for the next AI
 
-Last updated: 2026-10-25
+Last updated: 2026-11-12
 
 ## How the user works
 
@@ -302,6 +302,30 @@ still including a marked earlier step's edit on the same file
 (writes are correct; only the preview is cumulative). Rename `zaprm`
 to `delete` is in todo_later. The astgrep verb is .rs only.
 
+## Batch 2026-11-12
+
+Delivered from todo.md:
+
+- Protected files (`chain/protected.rs`, `protected.txt`, menu section,
+  PROTECTED_FILES.md). `steps_that_need_eyes` now calls
+  `steps_that_need_eyes_protected` with an empty set, so old callers and
+  tests are unchanged; the three production call sites in
+  route_requests.rs pass `ProtectedSet::load()`. `isolation_failures`
+  runs in handle_chain, handle_chain_run and handle_retry.
+- `retry 2 -5 <body>`: `build_retry_chain` accepts `only` and `exclude`
+  together (refuses an overlap) and `retry_mixed` in route_requests.rs
+  parses the line.
+- Window selects the top block of the column on a new chain; arrow
+  keys wrap; gate stops and confirm failures scroll the block into
+  view.
+
+Not done: the Zed staleness item, still in todo.md.
+
+Lessons: a chain `replace` must match the hard-wrapped lines of a doc
+exactly, so anchor on a single line. In drawing_requirements.rs
+`self.menu_extensions_error = None;` appears twice, so anchor on the
+`self.menu_extensions = ...load_extensions()` line instead.
+
 ## Batch 2026-11-01
 
 See `artifacts/32_implementation_plan.md`. Delivered:
@@ -319,7 +343,7 @@ See `artifacts/32_implementation_plan.md`. Delivered:
   Skipped on the first frame after a new chain and while the
   edit-title field is open. Not on the surface review.
 - Up/Down cycle the shown block in chain and surface reviews. Same
-  folder-grouped order the blocks column draws. No wrap. Selected
+  folder-grouped order the blocks column draws. Wraps (since 2026-11-12). Selected
   block scrolls into view.
 - Overwrite-missing offers `create` on `y`. Implemented as:
   `play_forward_detailed` returns a `PlayFailure` with a list of

@@ -56,10 +56,25 @@ should be left out for any other reason. The reply says which steps were
 dropped. The dropped steps aren't in the new chain at all — they aren't
 reported as failed, denied, or marked.
 
-`retry -N` doesn't take a replacement body: a body replaces a step you
-are retrying, and a dropped step is not retried. Mixing included and
-dropped step numbers in one line (`retry 2 -3`) is refused with a single
-message.
+`retry -N` on its own doesn't take a replacement body: a body replaces a
+step you are retrying, and a dropped step is not retried.
+
+Included and dropped numbers can be mixed on one line:
+`retry 2 -5 <body>` resends every unapplied step, slot 2 with the new
+body, slot 5 left out. Without a body the included numbers change
+nothing and the dropped ones leave. A step named as both included and
+dropped is refused.
+
+## The failure hint
+
+A failure sentence that names specific steps ("step 2 of 8 (...)") in a
+chain of more than three steps ends with a "To fix:" paragraph telling
+the AI what retry does, with the failed numbers filled in. It is added
+by `report::with_retry_hint` in handle_chain, handle_chain_run and the
+protected-file check, and by `report::build` for a failure after
+Confirm. The review window's red line uses `build_without_hint`, and a
+failed retry gets no hint because its steps are renumbered. The step
+numbers are read from the sentence by `report::retry_hint`.
 
 ## Limits
 

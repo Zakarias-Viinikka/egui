@@ -51,6 +51,75 @@ fn build_capped(
     failure: Option<&str>,
     cap: usize,
 ) -> String {
+    build_inner(chain, statuses, failure, cap, true)
+}
+
+/// The report without the retry explainer. The review window's red
+/// line uses this so it stays short; the clipboard copy has the hint.
+pub fn build_without_hint(
+    chain: &Chain,
+    statuses: &[StepStatus],
+    failure: Option<&str>,
+) -> String {
+    build_inner(chain, statuses, failure, REPORT_MAX_BYTES, false)
+}
+
+/// Chains with this many steps or fewer get no retry explainer.
+const HINT_MIN_STEPS: usize = 3;
+
+/// For a failure sentence that names specific steps ("step 2 of 8 (...)")
+/// in a chain of more than three steps, the paragraph that explains what
+/// `retry` does, with the failed step numbers filled in. None otherwise,
+/// so a parse error or a short chain gets nothing extra.
+pub fn retry_hint(sentence: &str) -> Option<String> {
+    let mut failed: Vec<usize> = Vec::new();
+    let mut total = 0usize;
+    let mut rest = sentence;
+    while let Some(p) = rest.find("step ") {
+        rest = &rest[p + 5..];
+        let n: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if n.is_empty() {
+            continue;
+        }
+        let Some(after) = rest[n.len()..].strip_prefix(" of ") else {
+            continue;
+        };
+        let m: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if m.is_empty() || !after[m.len()..].starts_with(" (") {
+            continue;
+        }
+        if let (Ok(n), Ok(m)) = (n.parse::<usize>(), m.parse::<usize>()) {
+            failed.push(n);
+            total = total.max(m);
+        }
+    }
+    if total <= HINT_MIN_STEPS || failed.is_empty() {
+        return None;
+    }
+    failed.sort_unstable();
+    failed.dedup();
+    let nums: Vec<String> = failed.iter().map(|n| n.to_string()).collect();
+    Some(format!(
+        "To fix: send `retry {}` followed by one corrected step body per number, in that order, written like a normal chain step. retry re-runs the ENTIRE chain from step 1, not just the failed steps: the numbered slots use your new bodies and every other step runs again with its original body, so do not resend the steps that were fine. If a step is already done elsewhere and must not run again, `retry -N` re-runs the entire chain and skips only step N (no body, and several allowed: `retry -2 -5`).",
+        nums.join(" ")
+    ))
+}
+
+/// `sentence` with the retry explainer appended when it applies.
+pub fn with_retry_hint(sentence: String) -> String {
+    match retry_hint(&sentence) {
+        Some(h) => format!("{sentence} {h}"),
+        None => sentence,
+    }
+}
+
+fn build_inner(
+    chain: &Chain,
+    statuses: &[StepStatus],
+    failure: Option<&str>,
+    cap: usize,
+    hint: bool,
+) -> String {
     let total = chain.steps.len();
     let applied = statuses.iter().filter(|s| **s == StepStatus::Applied).count();
     let denied = statuses.iter().filter(|s| **s == StepStatus::Denied).count();
@@ -59,6 +128,12 @@ fn build_capped(
     let mut out = String::from("zap: ");
     if let Some(f) = failure {
         out.push_str(&format!("nothing was written. {}.", f));
+        if hint {
+            if let Some(h) = retry_hint(f) {
+                out.push(' ');
+                out.push_str(&h);
+            }
+        }
     } else if total > 0 && applied == total {
         out.push_str(&format!("applied {} step(s).", total));
     } else if total > 0 && denied == total {
@@ -346,6 +421,44 @@ mod tests {
         }
         let chain = play_forward(steps, &dir).expect("play");
         (dir, chain)
+    }
+
+    #[test]
+    fn retry_hint_names_the_failed_steps_in_a_long_chain() {
+        let s = "step 2 of 8 (replace /a) failed: x; step 5 of 8 (replace /b) failed: y; step 6 of 8 (create /c) failed: z";
+        let h = retry_hint(s).expect("hint");
+        assert!(h.contains("`retry 2 5 6`"), "got: {h}");
+        assert!(h.contains("ENTIRE chain"), "got: {h}");
+        assert!(h.contains("`retry -N`"), "got: {h}");
+        assert!(!h.contains('\n'));
+    }
+
+    #[test]
+    fn retry_hint_skips_short_chains_and_parse_errors() {
+        assert!(retry_hint("step 2 of 3 (replace /a) failed: x").is_none());
+        assert!(retry_hint("use delete at line 2; missing @end at line 9").is_none());
+        assert!(retry_hint("").is_none());
+    }
+
+    #[test]
+    fn with_retry_hint_appends_only_when_it_applies() {
+        let plain = "zap: nothing was written. use delete at line 1.".to_string();
+        assert_eq!(with_retry_hint(plain.clone()), plain);
+        let long = "zap: nothing was written. step 4 of 9 (replace /a) failed: x.".to_string();
+        let out = with_retry_hint(long.clone());
+        assert!(out.starts_with(&long));
+        assert!(out.contains("`retry 4`"), "got: {out}");
+    }
+
+    #[test]
+    fn failure_report_carries_the_hint_unless_asked_not_to() {
+        let (dir, chain) = small_chain(5);
+        let failure = "step 2 of 5 (replace /a) failed: x";
+        let with = build(&chain, &[StepStatus::Pending; 5], Some(failure));
+        assert!(with.contains("To fix:"), "got: {with}");
+        let without = build_without_hint(&chain, &[StepStatus::Pending; 5], Some(failure));
+        assert!(!without.contains("To fix:"), "got: {without}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
