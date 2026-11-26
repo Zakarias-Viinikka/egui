@@ -1,0 +1,483 @@
+//! Owns the tokio runtime and the state the UI reads. No drawing here.
+use std::sync::{Arc, mpsc};
+use crate::chat::{Chat, ChatSummary, DEFAULT_NAME, Turn};
+use crate::deepseek::{self, ApiMessage, StreamEvent};
+use crate::reply::{self, Reply};
+
+const FORMAT_ERROR_CAP: u32 = 3;
+use crate::{settings, storage};
+#[derive(Debug, Clone, PartialEq)]
+pub enum Status {
+    Idle,
+    Streaming,
+    Failed(String),
+}
+/// One row of the sidebar.
+#[derive(Debug, Clone)]
+pub struct SidebarEntry {
+    pub id: String,
+    pub name: String,
+    pub is_current: bool,
+}
+pub struct Controller {
+    runtime: tokio::runtime::Runtime,
+    tx: mpsc::Sender<StreamEvent>,
+    rx: mpsc::Receiver<StreamEvent>,
+    repaint: Arc<dyn Fn() + Send + Sync>,
+    api_key: Option<String>,
+    /// The chat shown in the main pane. None means no chat is open.
+    current: Option<Chat>,
+    /// Whether `current` has a file on disk. Always false when `current` is None.
+    current_saved: bool,
+    /// Saved chats, newest first.
+    chats: Vec<ChatSummary>,
+    /// True while a request is in flight.
+    streaming: bool,
+    /// Handle to the spawned request, so Stop can abort it.
+    stream_handle: Option<tokio::task::JoinHandle<()>>,
+    pub status: Status,
+    pub storage_error: Option<String>,
+    pub last_user_message: String,
+    pub reply: String,
+    /// A parsed Zap or Shell block waiting for Approve/Deny.
+    pending: Option<Reply>,
+    /// True while a zap chain is running on the socket.
+    pub zap_running: bool,
+    /// The report from the last zap chain, shown in the main pane until
+    /// the next message is sent.
+    pub zap_result: Option<String>,
+    zap_tx: mpsc::Sender<Result<String, String>>,
+    zap_rx: mpsc::Receiver<Result<String, String>>,
+    pub shell_running: bool,
+    pub shell_output: Option<String>,
+    shell_tx: mpsc::Sender<Result<String, String>>,
+    shell_rx: mpsc::Receiver<Result<String, String>>,
+    format_error_count: u32,
+}
+impl Controller {
+    pub fn new(repaint: Arc<dyn Fn() + Send + Sync>) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let (zap_tx, zap_rx) = mpsc::channel();
+        let (shell_tx, shell_rx) = mpsc::channel();
+        Self {
+            runtime: tokio::runtime::Runtime::new().expect("failed to start tokio runtime"),
+            tx,
+            rx,
+            repaint,
+            api_key: settings::load_api_key(),
+            current: None,
+            current_saved: false,
+            chats: storage::list(),
+            streaming: false,
+            stream_handle: None,
+            status: Status::Idle,
+            storage_error: None,
+            last_user_message: String::new(),
+            reply: String::new(),
+            pending: None,
+            zap_running: false,
+            zap_result: None,
+            zap_tx,
+            zap_rx,
+            shell_running: false,
+            shell_output: None,
+            shell_tx,
+            shell_rx,
+            format_error_count: 0,
+        }
+    }
+    /// The parsed action waiting for Approve/Deny, if any.
+    pub fn pending(&self) -> Option<&Reply> {
+        self.pending.as_ref()
+    }
+    /// Approve the pending action. A Zap block runs through zapgui's
+    /// socket; a Shell block still uses a stub for now.
+    pub fn approve_pending(&mut self) {
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        match pending {
+            Reply::Zap(block) => {
+                if self.zap_running {
+                    return;
+                }
+                self.zap_running = true;
+                self.zap_result = None;
+                let tx = self.zap_tx.clone();
+                let repaint = self.repaint.clone();
+                self.runtime.spawn_blocking(move || {
+                    let res = crate::zap_client::run_chain(&block);
+                    let _ = tx.send(res);
+                    (*repaint)();
+                });
+            }
+            Reply::Shell(block) => {
+                if self.shell_running {
+                    return;
+                }
+                self.shell_running = true;
+                self.shell_output = None;
+                let tx = self.shell_tx.clone();
+                let repaint = self.repaint.clone();
+                self.runtime.spawn_blocking(move || {
+                    let res = crate::shell::run_block(&block);
+                    let _ = tx.send(res);
+                    (*repaint)();
+                });
+            }
+            _ => {}
+        }
+    }
+    /// Deny the pending action. Sends the bare denial sentence.
+    pub fn deny_pending(&mut self) {
+        if self.pending.take().is_some() {
+            self.send("denied, not run".to_string());
+        }
+    }
+
+    pub fn dismiss_shell_output(&mut self) {
+        self.shell_output = None;
+    }
+
+    pub fn send_shell_output(&mut self) {
+        if let Some(text) = self.shell_output.take() {
+            self.send(text);
+        }
+    }
+    pub fn is_busy(&self) -> bool {
+        self.streaming || self.shell_running
+    }
+
+    fn build_api_messages(&self) -> Vec<ApiMessage> {
+        let Some(current) = &self.current else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(current.turns.len() * 2);
+        for turn in &current.turns {
+            out.push(ApiMessage::user(turn.user.clone()));
+            if !turn.reply.is_empty() {
+                out.push(ApiMessage::assistant(turn.reply.clone()));
+            }
+        }
+        out
+    }
+    /// Whether there is a chat open in the main pane.
+    pub fn has_chat(&self) -> bool {
+        self.current.is_some()
+    }
+    /// The current chat's turns, oldest first. Empty when no chat is open.
+    pub fn turns(&self) -> &[Turn] {
+        self.current
+            .as_ref()
+            .map(|chat| chat.turns.as_slice())
+            .unwrap_or(&[])
+    }
+    // ---- chats ----
+    /// The rows to draw. The current chat appears on top if it's never been
+    /// saved; saved chats follow, newest first.
+    pub fn sidebar(&self) -> Vec<SidebarEntry> {
+        let mut entries: Vec<SidebarEntry> = Vec::new();
+        if let Some(current) = &self.current {
+            if !self.current_saved {
+                entries.push(SidebarEntry {
+                    id: current.id.clone(),
+                    name: current.name.clone(),
+                    is_current: true,
+                });
+            }
+        }
+        for chat in &self.chats {
+            entries.push(SidebarEntry {
+                id: chat.id.clone(),
+                name: chat.name.clone(),
+                is_current: self.current_saved
+                    && self.current.as_ref().is_some_and(|c| c.id == chat.id),
+            });
+        }
+        entries
+    }
+    /// Creates a new unsaved chat and opens it.
+    pub fn new_chat(&mut self) {
+        if self.is_busy() {
+            return;
+        }
+        self.current = Some(Chat::new());
+        self.current_saved = false;
+        self.status = Status::Idle;
+        self.storage_error = None;
+        self.last_user_message.clear();
+        self.reply.clear();
+        self.pending = None;
+        self.shell_output = None;
+        self.format_error_count = 0;
+    }
+    pub fn select_chat(&mut self, id: &str) {
+        if self.is_busy() {
+            return;
+        }
+        if self.current.as_ref().is_some_and(|c| c.id == id) {
+            return;
+        }
+        match storage::load(id) {
+            Ok(chat) => {
+                self.current = Some(chat);
+                self.current_saved = true;
+                self.storage_error = None;
+                self.status = Status::Idle;
+                self.format_error_count = 0;
+                self.show_latest_turn();
+            }
+            Err(error) => self.storage_error = Some(error),
+        }
+    }
+    pub fn rename_chat(&mut self, id: &str, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        if self.current.as_ref().is_some_and(|c| c.id == id) {
+            if let Some(current) = &mut self.current {
+                current.name = name.to_string();
+            }
+            if self.current_saved {
+                self.save_current();
+            }
+            return;
+        }
+        match storage::rename(id, name) {
+            Ok(()) => {
+                if let Some(summary) = self.chats.iter_mut().find(|c| c.id == id) {
+                    summary.name = name.to_string();
+                }
+                self.storage_error = None;
+            }
+            Err(error) => self.storage_error = Some(error),
+        }
+    }
+    pub fn delete_chat(&mut self, id: &str) {
+        let is_current = self.current.as_ref().is_some_and(|c| c.id == id);
+        if is_current && self.is_busy() {
+            return;
+        }
+        if is_current && !self.current_saved {
+            // Nothing on disk yet: just close it.
+            self.clear_current();
+            return;
+        }
+        match storage::delete(id) {
+            Ok(()) => {
+                self.chats.retain(|c| c.id != id);
+                self.storage_error = None;
+                if is_current {
+                    self.clear_current();
+                }
+            }
+            Err(error) => self.storage_error = Some(error),
+        }
+    }
+    fn clear_current(&mut self) {
+        self.current = None;
+        self.current_saved = false;
+        self.status = Status::Idle;
+        self.storage_error = None;
+        self.last_user_message.clear();
+        self.reply.clear();
+        self.pending = None;
+        self.format_error_count = 0;
+    }
+    /// The main pane shows only the latest turn.
+    fn show_latest_turn(&mut self) {
+        let latest = self.current.as_ref().and_then(|chat| chat.turns.last());
+        self.last_user_message = latest.map(|turn| turn.user.clone()).unwrap_or_default();
+        self.reply = latest.map(|turn| turn.reply.clone()).unwrap_or_default();
+    }
+    fn save_current(&mut self) {
+        let Some(current) = &self.current else {
+            return;
+        };
+        match storage::save(current) {
+            Ok(()) => {
+                self.current_saved = true;
+                self.storage_error = None;
+                let summary = ChatSummary {
+                    id: current.id.clone(),
+                    name: current.name.clone(),
+                    created_ms: current.created_ms,
+                };
+                match self.chats.iter_mut().find(|c| c.id == summary.id) {
+                    Some(existing) => *existing = summary,
+                    None => self.chats.insert(0, summary),
+                }
+            }
+            Err(error) => self.storage_error = Some(error),
+        }
+    }
+    // ---- talking to the model ----
+    /// Starts a request for `text`. Ignored while a reply is still streaming,
+    /// or when no chat is open.
+    pub fn send(&mut self, text: String) {
+        self.format_error_count = 0;
+        self.send_internal(text);
+    }
+
+    fn send_internal(&mut self, text: String) {
+        if self.streaming {
+            return;
+        }
+        self.pending = None;
+        self.zap_result = None;
+        self.shell_output = None;
+        if !deepseek::USE_FAKE_RESPONSES && self.api_key.is_none() {
+            self.status = Status::Failed(
+                "No API key set. Open settings (the cogwheel) and enter it.".to_string(),
+            );
+            return;
+        }
+        let api_key = self.api_key.clone().unwrap_or_default();
+        let Some(current) = &mut self.current else {
+            return;
+        };
+        if current.turns.is_empty() && current.name == DEFAULT_NAME {
+            current.name = title_from(&text);
+        }
+        current.turns.push(Turn {
+            user: text.clone(),
+            reply: String::new(),
+        });
+        self.save_current();
+        self.last_user_message = text.clone();
+        self.reply.clear();
+        self.status = Status::Streaming;
+        self.streaming = true;
+        let messages = self.build_api_messages();
+        self.stream_handle = Some(self.runtime.spawn(deepseek::stream_chat(
+            api_key,
+            messages,
+            self.tx.clone(),
+            self.repaint.clone(),
+        )));
+    }
+    // ---- settings ----
+    pub fn has_api_key(&self) -> bool {
+        self.api_key.is_some()
+    }
+    /// Where the key is stored, for display in the settings window.
+    pub fn api_key_location(&self) -> String {
+        settings::api_key_path()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "(unknown)".to_string())
+    }
+    /// Saves the key to the config folder and starts using it right away.
+    pub fn save_api_key(&mut self, key: &str) -> Result<(), String> {
+        settings::save_api_key(key)?;
+        self.api_key = Some(key.trim().to_string());
+        if matches!(self.status, Status::Failed(_)) {
+            self.status = Status::Idle;
+        }
+        Ok(())
+    }
+    /// Call once per frame: drains events from the worker into state.
+    pub fn poll(&mut self) {
+        while let Ok(event) = self.rx.try_recv() {
+            if !self.streaming {
+                continue;
+            }
+            match event {
+                // Shown in step 3.
+                StreamEvent::Reasoning(_) => {}
+                StreamEvent::Content(text) => self.reply.push_str(&text),
+                StreamEvent::Done => {
+                    self.streaming = false;
+                    self.stream_handle = None;
+                    if let Some(current) = &mut self.current {
+                        if let Some(turn) = current.turns.last_mut() {
+                            turn.reply = self.reply.clone();
+                        }
+                    }
+                    self.save_current();
+                    self.status = Status::Idle;
+                    let parsed = reply::parse(&self.reply);
+                    match &parsed {
+                        Reply::Zap(_) | Reply::Shell(_) => {
+                            self.pending = Some(parsed);
+                            self.format_error_count = 0;
+                        }
+                        Reply::Text(_) => {
+                            self.pending = None;
+                            self.format_error_count = 0;
+                        }
+                        Reply::FormatError(e) => {
+                            self.pending = None;
+                            self.format_error_count += 1;
+                            if self.format_error_count < FORMAT_ERROR_CAP {
+                                let correction = format!(
+                                    "Format error: {e}. One block per message, and no text alongside a block. Resend."
+                                );
+                                self.send_internal(correction);
+                            } else {
+                                self.status = Status::Failed(format!(
+                                    "{FORMAT_ERROR_CAP} format errors in a row. Waiting for you."
+                                ));
+                            }
+                        }
+                    }
+                }
+                StreamEvent::Failed(message) => {
+                    self.streaming = false;
+                    self.stream_handle = None;
+                    self.status = Status::Failed(message);
+                }
+            }
+        }
+        while let Ok(res) = self.zap_rx.try_recv() {
+            self.zap_running = false;
+            let text = match res {
+                Ok(s) => s,
+                Err(e) => format!("zap error: {e}"),
+            };
+            self.send(text);
+        }
+        while let Ok(res) = self.shell_rx.try_recv() {
+            self.shell_running = false;
+            self.shell_output = Some(match res {
+                Ok(s) => s,
+                Err(e) => format!("shell error: {e}"),
+            });
+        }
+    }
+
+    /// Aborts the in-flight request, if there is one. A partial reply stays
+    /// visible in the main pane but is not added to the turn history.
+    pub fn stop(&mut self) {
+        if !self.streaming {
+            return;
+        }
+        if let Some(handle) = self.stream_handle.take() {
+            handle.abort();
+        }
+        while self.rx.try_recv().is_ok() {}
+        self.streaming = false;
+        if matches!(self.status, Status::Streaming) {
+            self.status = Status::Idle;
+        }
+    }
+
+}
+/// A chat's first name: the first line of its first message, cut to 40 characters.
+fn title_from(text: &str) -> String {
+    const MAX: usize = 40;
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    let mut title: String = line.chars().take(MAX).collect();
+    if line.chars().count() > MAX {
+        title.push('…');
+    }
+    if title.is_empty() {
+        DEFAULT_NAME.to_string()
+    } else {
+        title
+    }
+}

@@ -51,7 +51,7 @@ fn handle_one(mut stream: UnixStream) {
         return;
     }
     if frame.kind == FrameKind::ChainRun {
-        crate::terminal_router::route_requests::handle_chain_run(&mut stream, &frame.text);
+        crate::terminal_router::route_requests::handle_chain(&mut stream, &frame.text);
         return;
     }
 

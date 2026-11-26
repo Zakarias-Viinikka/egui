@@ -65,7 +65,7 @@ pub fn handle_run_file(stream: &mut UnixStream, text: &str) {
 /// for the life of the chain: parse, play forward, stash for review, wait
 /// for the UI's outcome, then dispatch the run step (if wanted) with the
 /// same cancel flag the watcher uses.
-pub fn handle_chain_run(stream: &mut UnixStream, text: &str) {
+pub fn _legacy_handle_chain_run(stream: &mut UnixStream, text: &str) {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::sync::Arc;
@@ -499,9 +499,6 @@ pub fn route(request: &str) -> String {
     if let Some(rest) = request.strip_prefix("surfacereview ") {
         return handle_surface_review(rest);
     }
-    if let Some(rest) = request.strip_prefix("chain ") {
-        return handle_chain(rest);
-    }
     if let Some(rest) = request.strip_prefix("overwrite ") {
         return handle_overwrite(rest);
     }
@@ -510,7 +507,7 @@ pub fn route(request: &str) -> String {
 
 /// Payload shape: `<cwd>\n<chain block>`. The first line is zapcli's
 /// working directory, used to resolve relative paths inside the block.
-fn handle_chain(rest: &str) -> String {
+fn _legacy_handle_chain(rest: &str) -> String {
     let Some(nl) = rest.find('\n') else {
         return "zapgui: chain needs a newline after cwd".to_string();
     };
@@ -599,7 +596,7 @@ fn handle_chain(rest: &str) -> String {
                 let rep = crate::chain::report::build(&chain, &statuses, None);
                 crate::chain::popup::show("Change was made");
                 let _ = crate::clipboard::copy_to_clipboard(&rep);
-                String::new()
+                rep
             }
             Err(e) => {
                 let sentence = crate::chain::report::with_retry_hint(format!(
@@ -714,7 +711,7 @@ fn handle_overwrite(rest: &str) -> String {
                 let rep = crate::chain::report::build(&chain, &statuses, None);
                 crate::chain::popup::show("Change was made");
                 let _ = crate::clipboard::copy_to_clipboard(&rep);
-                String::new()
+                rep
             }
             Err(e) => {
                 let sentence = format!("zap: nothing was written. {}.", e);
@@ -1102,4 +1099,261 @@ fn handle_surface_review(rest: &str) -> String {
         Ok(()) => "zapgui: surface trusted".to_string(),
         Err(e) => format!("zapgui: {e}"),
     }
+}
+
+/// Handle a chain request. Accepts the same `<cwd>\n<block>` payload for
+/// both ChainRun frames and the legacy `chain ` request prefix. Parse,
+/// play forward, auto-apply edit-only chains whose steps are all trusted,
+/// otherwise stash for review and wait for the UI's outcome. Dispatch the
+/// run step (if any and if wanted) with the same cancel flag the watcher
+/// uses.
+pub fn handle_chain(stream: &mut UnixStream, text: &str) {
+    use std::sync::mpsc;
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Ok(mut reader) = stream.try_clone() {
+        let cf = cancel.clone();
+        std::thread::spawn(move || loop {
+            match read_frame(&mut reader) {
+                Ok(f) if f.kind == FrameKind::Cancel => {
+                    cf.store(true, Ordering::SeqCst);
+                    break;
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    cf.store(true, Ordering::SeqCst);
+                    break;
+                }
+            }
+        });
+    }
+    let Some(nl) = text.find('\n') else {
+        send_report(stream, "chain", "zapgui: chain needs a newline after cwd");
+        return;
+    };
+    let cwd = text[..nl].trim();
+    let block = &text[nl + 1..];
+    let steps = match crate::chain::parse(block) {
+        Ok(s) => s,
+        Err(e) => {
+            let sentence = format!("zap: nothing was written. {}.", e);
+            crate::chain::popup::show("Edit failed");
+            let _ = crate::clipboard::copy_to_clipboard(&sentence);
+            send_report(stream, "chain", &sentence);
+            return;
+        }
+    };
+    if steps.is_empty() {
+        send_report(stream, "chain", "zapgui: empty chain");
+        return;
+    }
+    let hidden = zap_wire::hidden::HiddenSet::load();
+    let mut chain = match crate::chain::play_forward_with_hidden(
+        steps.clone(),
+        std::path::Path::new(cwd),
+        &hidden,
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            let sentence = crate::chain::report::with_retry_hint(format!(
+                "zap: nothing was written. {}.",
+                e
+            ));
+            let statuses = vec![crate::chain::StepStatus::Failed; steps.len()];
+            crate::terminal_router::retry::save_from_steps(steps, statuses);
+            crate::chain::popup::show("Edit failed");
+            let _ = crate::clipboard::copy_to_clipboard(&sentence);
+            send_report(stream, "chain", &sentence);
+            return;
+        }
+    };
+    {
+        let protected = crate::chain::protected::ProtectedSet::load();
+        let clashes = crate::chain::protected::isolation_failures(&chain, &protected);
+        if !clashes.is_empty() {
+            let sentence = crate::chain::report::with_retry_hint(format!(
+                "zap: nothing was written. {}.",
+                clashes.join("; ")
+            ));
+            let statuses = vec![crate::chain::StepStatus::Failed; chain.steps.len()];
+            crate::terminal_router::retry::save_from_chain(&chain, &statuses);
+            crate::chain::popup::show("Edit failed");
+            let _ = crate::clipboard::copy_to_clipboard(&sentence);
+            send_report(stream, "chain", &sentence);
+            return;
+        }
+    }
+    let folders = crate::chain::whitelist::load();
+    let needing = crate::chain::play::steps_that_need_eyes_protected(
+        &chain,
+        &folders,
+        &crate::chain::protected::ProtectedSet::load(),
+        |p, text| {
+            crate::terminal_router::file_trust::is_sensitive(p)
+                && !crate::terminal_router::file_trust::is_approved(p, text)
+        },
+    );
+    // An edit-only chain whose steps all live in whitelisted folders and
+    // are approved auto-applies. Run steps are always_reviewed, so this
+    // only fires for pure chains.
+    let has_run = chain.steps.iter().any(|s| s.step.verb.is_run());
+    if !has_run && needing.is_empty() {
+        let wanted = vec![true; chain.steps.len()];
+        match crate::chain::writer::apply(&chain, &wanted) {
+            Ok(()) => {
+                let statuses = vec![crate::chain::StepStatus::Applied; chain.steps.len()];
+                let rep = crate::chain::report::build(&chain, &statuses, None);
+                crate::chain::popup::show("Change was made");
+                let _ = crate::clipboard::copy_to_clipboard(&rep);
+                send_report(stream, "chain", &rep);
+            }
+            Err(e) => {
+                let sentence = crate::chain::report::with_retry_hint(format!(
+                    "zap: nothing was written. {}.",
+                    e
+                ));
+                let statuses =
+                    vec![crate::chain::StepStatus::Failed; chain.steps.len()];
+                crate::terminal_router::retry::save_from_chain(&chain, &statuses);
+                crate::chain::popup::show("Edit failed");
+                let _ = crate::clipboard::copy_to_clipboard(&sentence);
+                send_report(stream, "chain", &sentence);
+            }
+        }
+        return;
+    }
+    if needing.len() < chain.steps.len() {
+        chain.review_indices = needing;
+    }
+    let (tx, rx) = mpsc::channel();
+    chain.notify = Some(std::sync::Mutex::new(tx));
+    let mut mine = Arc::new(chain);
+    if let Some((verb, folder, args)) = run_if_trusted(&mine) {
+        let res = match verb {
+            Verb::Cargo => crate::terminal_router::cargo_run::run(
+                stream,
+                args,
+                folder,
+                Some(cancel.clone()),
+                false,
+            ),
+            Verb::Run => crate::terminal_router::run_file::run(
+                stream,
+                args,
+                folder,
+                Some(cancel.clone()),
+                false,
+            ),
+            _ => unreachable!(),
+        };
+        if let Err(e) = res {
+            let _ = write_frame(stream, &Frame::stream_data(&format!("{e}\n")));
+            let _ = write_frame(stream, &Frame::stream_done("error"));
+        }
+        return;
+    }
+    if let Some(displaced) = crate::terminal_router::stash_pending_arc(mine.clone()) {
+        displaced.finish(crate::chain::ChainOutcome::Replaced);
+        let first = displaced
+            .steps
+            .first()
+            .map(|s| s.path.display().to_string())
+            .unwrap_or_default();
+        let sentence = format!("zap: replaced unconfirmed chain ({first}).");
+        crate::chain::popup::show("Replaced");
+        let _ = crate::clipboard::copy_to_clipboard(&sentence);
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(600);
+    let outcome = loop {
+        if cancel.load(Ordering::SeqCst) {
+            drain_superseded(&rx, &mut mine);
+            crate::terminal_router::clear_pending(&mine);
+            send_report(stream, "chain", "zap: cancelled");
+            return;
+        }
+        if std::time::Instant::now() >= deadline {
+            drain_superseded(&rx, &mut mine);
+            crate::terminal_router::clear_pending(&mine);
+            send_report(stream, "chain", "zap: timed out");
+            return;
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(crate::chain::ChainOutcome::Superseded(next)) => {
+                mine = next.0;
+                continue;
+            }
+            Ok(o) => break o,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                drain_superseded(&rx, &mut mine);
+                send_report(stream, "chain", "zap: chain handler closed");
+                return;
+            }
+        }
+    };
+    match outcome {
+        crate::chain::ChainOutcome::Applied(wanted) => {
+            let run_idx = mine
+                .steps
+                .iter()
+                .position(|s| matches!(s.step.verb, Verb::Cargo | Verb::Run));
+            if let Some(ri) = run_idx {
+                if !wanted.get(ri).copied().unwrap_or(false) {
+                    send_report(stream, "chain", "zap: applied, run denied");
+                    return;
+                }
+                let step = &mine.steps[ri];
+                let folder = step.path.clone();
+                let args = step.step.args.clone();
+                let res = match step.step.verb {
+                    Verb::Cargo => crate::terminal_router::cargo_run::run(
+                        stream,
+                        args,
+                        folder,
+                        Some(cancel.clone()),
+                        true,
+                    ),
+                    Verb::Run => crate::terminal_router::run_file::run(
+                        stream,
+                        args,
+                        folder,
+                        Some(cancel.clone()),
+                        true,
+                    ),
+                    _ => unreachable!(),
+                };
+                if let Err(e) = res {
+                    let _ = write_frame(stream, &Frame::stream_data(&format!("{e}\n")));
+                    let _ = write_frame(stream, &Frame::stream_done("error"));
+                }
+            } else {
+                let statuses: Vec<crate::chain::StepStatus> = wanted
+                    .iter()
+                    .map(|w| {
+                        if *w {
+                            crate::chain::StepStatus::Applied
+                        } else {
+                            crate::chain::StepStatus::Marked
+                        }
+                    })
+                    .collect();
+                let rep = crate::chain::report::build(&mine, &statuses, None);
+                send_report(stream, "chain", &rep);
+            }
+        }
+        crate::chain::ChainOutcome::AllDenied => {
+            send_report(stream, "chain", "zap: all steps denied. retry is possible.");
+        }
+        crate::chain::ChainOutcome::Replaced => {
+            send_report(stream, "chain", "zap: this chain was replaced");
+        }
+        crate::chain::ChainOutcome::Superseded(_) => {
+            send_report(stream, "chain", "zap: chain was edited");
+        }
+    }
+}
+
+fn send_report(stream: &mut UnixStream, title: &str, text: &str) {
+    let _ = write_frame(stream, &Frame::stream_open(title));
+    let _ = write_frame(stream, &Frame::stream_data(text));
+    let _ = write_frame(stream, &Frame::stream_done("done"));
 }

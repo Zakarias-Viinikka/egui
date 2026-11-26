@@ -249,78 +249,53 @@ fn build_inner(
     out
 }
 
+fn filename(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
 fn describe(applied: &AppliedStep, would_have: bool) -> String {
     let prefix = if would_have { "would have " } else { "" };
-    let path = applied.path.display();
+    let name = filename(&applied.path);
     if applied.no_op {
-        return format!("{}skipped {} (no change)", prefix, path);
+        return format!("{}skipped {} (no change)", prefix, name);
     }
     match applied.step.verb {
-        Verb::Create => {
-            let lines = applied.after.lines().count();
-            let first = applied.after.lines().next().unwrap_or("");
-            format!(
-                "{}created {} ({} lines, starting `{}`)",
-                prefix, path, lines, truncate(first, 60)
-            )
-        }
-        Verb::Overwrite => format!("{}overwrote {}", prefix, path),
-        Verb::Append => format!("{}appended to {}", prefix, path),
-        Verb::Replace => format!(
-            "{}replaced `{}` with `{}` in {}",
-            prefix,
-            truncate(&applied.step.old_text, 60),
-            truncate(&applied.step.new_text, 60),
-            path
-        ),
-        Verb::Remove => format!("{}deleted {}", prefix, path),
+        Verb::Create => format!("{}created {}", prefix, name),
+        Verb::Overwrite => format!("{}overwrote {}", prefix, name),
+        Verb::Append => format!("{}appended to {}", prefix, name),
+        Verb::Replace => format!("{}replaced in {}", prefix, name),
+        Verb::Remove => format!("{}deleted {}", prefix, name),
         Verb::Move => {
             let dest = applied
                 .dest
                 .as_ref()
-                .map(|d| d.display().to_string())
+                .map(|d| filename(d))
                 .unwrap_or_default();
-            format!("{}moved {} to {}", prefix, path, dest)
+            format!("{}moved {} to {}", prefix, name, dest)
         }
         Verb::Rename => {
             let dest = applied
                 .dest
                 .as_ref()
-                .map(|d| d.display().to_string())
+                .map(|d| filename(d))
                 .unwrap_or_default();
-            format!("{}renamed {} to {}", prefix, path, dest)
+            format!("{}renamed {} to {}", prefix, name, dest)
         }
         Verb::AstGrep => {
             let n = applied.files.len();
             let occurrences: usize = applied.files.iter().map(|f| f.occurrences).sum();
-            let mut list: Vec<String> = applied
-                .files
-                .iter()
-                .take(8)
-                .map(|f| {
-                    f.path
-                        .strip_prefix(&applied.path)
-                        .unwrap_or(&f.path)
-                        .display()
-                        .to_string()
-                })
-                .collect();
-            if n > 8 {
-                list.push(format!("+{} more", n - 8));
-            }
             format!(
-                "{}renamed identifier `{}` to `{}` ({} occurrences in {} files under {}: {})",
+                "{}renamed `{}` to `{}` ({} occurrences in {} files)",
                 prefix,
                 applied.step.old_text,
                 applied.step.new_text,
                 occurrences,
-                n,
-                path,
-                list.join(", ")
+                n
             )
         }
-        Verb::Mkdir => format!("{}created folder {}", prefix, path),
-        Verb::RemoveDir => format!("{}removed folder {}", prefix, path),
+        Verb::Mkdir => format!("{}created folder {}", prefix, name),
+        Verb::RemoveDir => format!("{}removed folder {}", prefix, name),
         Verb::Cargo => {
             let args = applied.step.args.join(" ");
             let cwd = applied.step.cwd.as_deref().unwrap_or("");
@@ -341,9 +316,9 @@ fn describe(applied: &AppliedStep, would_have: bool) -> String {
         }
         Verb::Chmod => {
             if would_have {
-                format!("would have made {} executable", path)
+                format!("would have made {} executable", name)
             } else {
-                format!("made {} executable", path)
+                format!("made {} executable", name)
             }
         }
     }

@@ -38,6 +38,7 @@ pub struct NecessaryStructForEgui {
     /// submit and on stream notices; stick_to_bottom alone loses the
     /// bottom after a big paste grows the input in one frame.
     scroll_frames: u8,
+    first_frame: bool,
 }
 
 struct StreamState {
@@ -66,6 +67,7 @@ impl Default for NecessaryStructForEgui {
             pending_action: None,
             stream: None,
             scroll_frames: 0,
+            first_frame: true,
         }
     }
 }
@@ -155,6 +157,18 @@ impl eframe::App for NecessaryStructForEgui {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if self.first_frame {
+            let w = 1040.0;
+            let h = 780.0;
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
+            if let Some(m) = ui.ctx().input(|i| i.viewport().monitor_size) {
+                let pos = egui::pos2((m.x - w) / 2.0, (m.y - h) / 2.0);
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos));
+                self.first_frame = false;
+            }
+        }
         if let Some(path) = app_core::general_util::instance_guard::take_cd() {
             self.session.cwd = path.clone();
             self.history.push(Line::cli(format!("cd {}", path.display())));
