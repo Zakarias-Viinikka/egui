@@ -72,6 +72,97 @@ const FAKE_REPLIES: &[&str] = &[
     "¥¥\ncd /tmp/ai_harness_scratch && echo hello from shell && pwd\n¥¥",
     "Broken reply with a ©© that never closes",
 ];
+/// Triggers for the fake model: type one as the whole message to pick the reply.
+/// (trigger, what it does). Drives the reply logic, the `help` reply and the UI menu.
+pub const FAKE_TRIGGERS: &[(&str, &str)] = &[
+    ("help", "list the triggers"),
+    ("text", "plain text"),
+    ("read", "one cat (auto-runs)"),
+    ("readloop", "a cat every turn (read cap; Continue resets)"),
+    ("edit", "one create (needs approval)"),
+    ("long", "an edit with a 20-line body (scroll area)"),
+    ("baderr", "a failing replace every time (zap error cap)"),
+    ("errfix", "failing replace, then a corrected create after the error report"),
+    ("shell", "one shell block"),
+    ("broken", "a broken reply every time (format error cap)"),
+    ("brokenonce", "broken once, fine after the correction"),
+    ("slow", "long text, slow stream (test Stop)"),
+];
+
+fn fake_help() -> String {
+    let mut out = String::from("Fake model. Type one word as the whole message:\n");
+    for (word, what) in FAKE_TRIGGERS {
+        out.push_str(&format!("{word}: {what}\n"));
+    }
+    out.push_str("A new chat resets everything.");
+    out
+}
+const FAKE_READ_PATH: &str = "/home/zakke/ProgStuff/egui/ai_harness/Cargo.toml";
+
+/// Picks a fake reply from the last typed trigger and the latest message.
+/// Returns the text and the delay between streamed chunks in ms.
+fn fake_reply(messages: &[ApiMessage], counter: usize) -> (String, u64) {
+    let last = messages
+        .last()
+        .map(|m| m.content.trim().to_lowercase())
+        .unwrap_or_default();
+    if last.starts_with("denied") {
+        return ("Understood, I won't run it.".to_string(), 60);
+    }
+    let mode = messages
+        .iter()
+        .rev()
+        .filter(|m| m.role == "user")
+        .map(|m| m.content.trim().to_lowercase())
+        .find(|c| FAKE_TRIGGERS.iter().any(|(t, _)| *t == c.as_str()));
+    let Some(mode) = mode else {
+        return (FAKE_REPLIES[counter % FAKE_REPLIES.len()].to_string(), 60);
+    };
+    // The latest message is the trigger itself (not a report or a correction).
+    let first = last == mode;
+    let after_error =
+        last.starts_with("zap: nothing was written") || last.starts_with("zap error:");
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let zap = |body: String| format!("©©\n{body}\n©©");
+    let create = |lines: &str| {
+        zap(format!(
+            "create /tmp/ai_harness_scratch/fake_{nanos}.txt\n@new\n{lines}\n@end"
+        ))
+    };
+    let bad = zap(
+        "replace /tmp/ai_harness_scratch/does_not_exist.txt\n@old\nzzzz\n@new\nyyyy\n@end"
+            .to_string(),
+    );
+    let read = zap(format!("cat {FAKE_READ_PATH}"));
+    let broken = "Broken reply with a ©© that never closes".to_string();
+    let reply = match mode.as_str() {
+        "help" => fake_help(),
+        "text" => "This is a plain text reply from the fake model.".to_string(),
+        "read" if first => read,
+        "readloop" => read,
+        "edit" if first => create("hello from zap"),
+        "long" if first => {
+            let body: Vec<String> = (1..=20).map(|n| format!("line {n}")).collect();
+            create(&body.join("\n"))
+        }
+        "baderr" => bad,
+        "errfix" if first => bad,
+        "errfix" if after_error => create("fixed"),
+        "shell" if first => {
+            "¥¥\ncd /tmp/ai_harness_scratch && echo hello from shell && pwd\n¥¥".to_string()
+        }
+        "broken" => broken,
+        "brokenonce" if first => broken,
+        "slow" => "This is a slow, long reply so you can test Stop. ".repeat(8),
+        _ => "Done. (fake model)".to_string(),
+    };
+    let delay = if mode == "slow" { 200 } else { 60 };
+    (reply, delay)
+}
+
 /// Runs one streamed request. Always ends by sending `Done` or `Failed`.
 /// `repaint` is called after every event so the UI wakes up.
 pub async fn stream_chat(
@@ -85,7 +176,7 @@ pub async fn stream_chat(
         (*repaint)();
     };
     let outcome = if USE_FAKE_RESPONSES {
-        run_fake(&send).await
+        run_fake(&messages, &send).await
     } else {
         run(&api_key, &messages, &send).await
     };
@@ -94,19 +185,20 @@ pub async fn stream_chat(
         Err(e) => send(StreamEvent::Failed(e)),
     }
 }
-async fn run_fake(send: &impl Fn(StreamEvent)) -> Result<(), String> {
+async fn run_fake(messages: &[ApiMessage], send: &impl Fn(StreamEvent)) -> Result<(), String> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
     let i = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let pick = FAKE_REPLIES[i % FAKE_REPLIES.len()];
+    let (pick, delay_ms) = fake_reply(messages, i);
+    let pick = pick.as_str();
     // Stream it a word at a time so the UI exercises the same path as a real reply.
     let mut chunk = String::new();
     for word in pick.split_inclusive(' ') {
         chunk.push_str(word);
         if chunk.ends_with(' ') || word.chars().all(|c| c.is_ascii_punctuation()) {
             send(StreamEvent::Content(std::mem::take(&mut chunk)));
-            tokio::time::sleep(Duration::from_millis(60)).await;
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
         }
     }
     if !chunk.is_empty() {

@@ -6,6 +6,13 @@ pub const DEFAULT_NAME: &str = "New chat";
 pub struct Turn {
     pub user: String,
     pub reply: String,
+    /// The reply was a zap read the app ran without approval.
+    #[serde(default)]
+    pub auto: bool,
+    /// The user message was written by the app, not typed. Holds a short label
+    /// such as "zap error report".
+    #[serde(default)]
+    pub auto_sent: Option<String>,
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Chat {

@@ -5,6 +5,8 @@ use crate::deepseek::{self, ApiMessage, StreamEvent};
 use crate::reply::{self, Reply};
 
 const FORMAT_ERROR_CAP: u32 = 3;
+const READ_CHAIN_CAP: u32 = 10;
+const ZAP_ERROR_CAP: u32 = 3;
 use crate::{settings, storage};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Status {
@@ -46,13 +48,20 @@ pub struct Controller {
     /// The report from the last zap chain, shown in the main pane until
     /// the next message is sent.
     pub zap_result: Option<String>,
-    zap_tx: mpsc::Sender<Result<String, String>>,
-    zap_rx: mpsc::Receiver<Result<String, String>>,
+    /// Results carry the epoch they started in, so Stop can orphan a running chain.
+    zap_tx: mpsc::Sender<(u64, Result<String, String>)>,
+    zap_rx: mpsc::Receiver<(u64, Result<String, String>)>,
     pub shell_running: bool,
     pub shell_output: Option<String>,
     shell_tx: mpsc::Sender<Result<String, String>>,
     shell_rx: mpsc::Receiver<Result<String, String>>,
     format_error_count: u32,
+    /// Auto-run zap reads so far in the current chain.
+    read_count: u32,
+    /// Consecutive failed zap chains.
+    zap_error_count: u32,
+    /// Bumped by Stop. A zap result from an older epoch is dropped.
+    zap_epoch: u64,
 }
 impl Controller {
     pub fn new(repaint: Arc<dyn Fn() + Send + Sync>) -> Self {
@@ -84,6 +93,9 @@ impl Controller {
             shell_tx,
             shell_rx,
             format_error_count: 0,
+            read_count: 0,
+            zap_error_count: 0,
+            zap_epoch: 0,
         }
     }
     /// The parsed action waiting for Approve/Deny, if any.
@@ -97,20 +109,7 @@ impl Controller {
             return;
         };
         match pending {
-            Reply::Zap(block) => {
-                if self.zap_running {
-                    return;
-                }
-                self.zap_running = true;
-                self.zap_result = None;
-                let tx = self.zap_tx.clone();
-                let repaint = self.repaint.clone();
-                self.runtime.spawn_blocking(move || {
-                    let res = crate::zap_client::run_chain(&block);
-                    let _ = tx.send(res);
-                    (*repaint)();
-                });
-            }
+            Reply::Zap(block) => self.start_zap(block),
             Reply::Shell(block) => {
                 if self.shell_running {
                     return;
@@ -128,6 +127,29 @@ impl Controller {
             _ => {}
         }
     }
+    /// Runs a zap chain on the socket. The result comes back through `poll`.
+    fn start_zap(&mut self, block: String) {
+        if self.zap_running {
+            return;
+        }
+        self.zap_running = true;
+        self.zap_result = None;
+        let epoch = self.zap_epoch;
+        let tx = self.zap_tx.clone();
+        let repaint = self.repaint.clone();
+        self.runtime.spawn_blocking(move || {
+            let res = crate::zap_client::run_chain(&block);
+            let _ = tx.send((epoch, res));
+            (*repaint)();
+        });
+    }
+
+    fn reset_chain_counters(&mut self) {
+        self.format_error_count = 0;
+        self.read_count = 0;
+        self.zap_error_count = 0;
+    }
+
     /// Deny the pending action. Sends the bare denial sentence.
     pub fn deny_pending(&mut self) {
         if self.pending.take().is_some() {
@@ -144,8 +166,17 @@ impl Controller {
             self.send(text);
         }
     }
+    /// Trigger words and descriptions for the fake model. Empty when the real
+    /// API is in use.
+    pub fn fake_triggers(&self) -> &'static [(&'static str, &'static str)] {
+        if deepseek::USE_FAKE_RESPONSES {
+            deepseek::FAKE_TRIGGERS
+        } else {
+            &[]
+        }
+    }
     pub fn is_busy(&self) -> bool {
-        self.streaming || self.shell_running
+        self.streaming || self.shell_running || self.zap_running
     }
 
     fn build_api_messages(&self) -> Vec<ApiMessage> {
@@ -209,7 +240,7 @@ impl Controller {
         self.reply.clear();
         self.pending = None;
         self.shell_output = None;
-        self.format_error_count = 0;
+        self.reset_chain_counters();
     }
     pub fn select_chat(&mut self, id: &str) {
         if self.is_busy() {
@@ -224,7 +255,7 @@ impl Controller {
                 self.current_saved = true;
                 self.storage_error = None;
                 self.status = Status::Idle;
-                self.format_error_count = 0;
+                self.reset_chain_counters();
                 self.show_latest_turn();
             }
             Err(error) => self.storage_error = Some(error),
@@ -283,7 +314,7 @@ impl Controller {
         self.last_user_message.clear();
         self.reply.clear();
         self.pending = None;
-        self.format_error_count = 0;
+        self.reset_chain_counters();
     }
     /// The main pane shows only the latest turn.
     fn show_latest_turn(&mut self) {
@@ -316,11 +347,13 @@ impl Controller {
     /// Starts a request for `text`. Ignored while a reply is still streaming,
     /// or when no chat is open.
     pub fn send(&mut self, text: String) {
-        self.format_error_count = 0;
-        self.send_internal(text);
+        self.reset_chain_counters();
+        self.send_internal(text, None);
     }
 
-    fn send_internal(&mut self, text: String) {
+    /// `auto_label` is Some when the app wrote the message (zap report, format
+    /// correction) rather than the user.
+    fn send_internal(&mut self, text: String, auto_label: Option<String>) {
         if self.streaming {
             return;
         }
@@ -343,6 +376,8 @@ impl Controller {
         current.turns.push(Turn {
             user: text.clone(),
             reply: String::new(),
+            auto: false,
+            auto_sent: auto_label,
         });
         self.save_current();
         self.last_user_message = text.clone();
@@ -397,14 +432,39 @@ impl Controller {
                     self.save_current();
                     self.status = Status::Idle;
                     let parsed = reply::parse(&self.reply);
-                    match &parsed {
-                        Reply::Zap(_) | Reply::Shell(_) => {
-                            self.pending = Some(parsed);
+                    match parsed {
+                        Reply::Zap(block) if reply::is_read(&block) => {
+                            self.pending = None;
                             self.format_error_count = 0;
+                            if self.read_count < READ_CHAIN_CAP {
+                                self.read_count += 1;
+                                if let Some(current) = &mut self.current {
+                                    if let Some(turn) = current.turns.last_mut() {
+                                        turn.auto = true;
+                                    }
+                                }
+                                self.save_current();
+                                self.start_zap(block);
+                            } else {
+                                self.status = Status::Failed(format!(
+                                    "{READ_CHAIN_CAP} reads in a row. Waiting for you; Continue lets it go on."
+                                ));
+                            }
+                        }
+                        Reply::Zap(block) => {
+                            self.pending = Some(Reply::Zap(block));
+                            self.format_error_count = 0;
+                            self.read_count = 0;
+                        }
+                        Reply::Shell(block) => {
+                            self.pending = Some(Reply::Shell(block));
+                            self.format_error_count = 0;
+                            self.read_count = 0;
                         }
                         Reply::Text(_) => {
                             self.pending = None;
                             self.format_error_count = 0;
+                            self.read_count = 0;
                         }
                         Reply::FormatError(e) => {
                             self.pending = None;
@@ -413,7 +473,7 @@ impl Controller {
                                 let correction = format!(
                                     "Format error: {e}. One block per message, and no text alongside a block. Resend."
                                 );
-                                self.send_internal(correction);
+                                self.send_internal(correction, Some("format correction".to_string()));
                             } else {
                                 self.status = Status::Failed(format!(
                                     "{FORMAT_ERROR_CAP} format errors in a row. Waiting for you."
@@ -429,13 +489,33 @@ impl Controller {
                 }
             }
         }
-        while let Ok(res) = self.zap_rx.try_recv() {
+        while let Ok((epoch, res)) = self.zap_rx.try_recv() {
+            if epoch != self.zap_epoch {
+                // Stop was pressed while this chain ran. Drop its result.
+                continue;
+            }
             self.zap_running = false;
-            let text = match res {
-                Ok(s) => s,
-                Err(e) => format!("zap error: {e}"),
+            let (text, is_error) = match res {
+                Ok(s) => {
+                    let is_error = crate::zap_client::is_error_report(&s);
+                    (s, is_error)
+                }
+                Err(e) => (format!("zap error: {e}"), true),
             };
-            self.send(text);
+            if is_error {
+                self.zap_error_count += 1;
+                if self.zap_error_count >= ZAP_ERROR_CAP {
+                    self.status = Status::Failed(format!(
+                        "{ZAP_ERROR_CAP} zap errors in a row. Waiting for you."
+                    ));
+                    self.zap_result = Some(text);
+                    continue;
+                }
+            } else {
+                self.zap_error_count = 0;
+            }
+            let label = if is_error { "zap error report" } else { "zap report" };
+            self.send_internal(text, Some(label.to_string()));
         }
         while let Ok(res) = self.shell_rx.try_recv() {
             self.shell_running = false;
@@ -449,6 +529,11 @@ impl Controller {
     /// Aborts the in-flight request, if there is one. A partial reply stays
     /// visible in the main pane but is not added to the turn history.
     pub fn stop(&mut self) {
+        if self.zap_running {
+            // The chain keeps running inside zapgui; we just ignore its result.
+            self.zap_epoch += 1;
+            self.zap_running = false;
+        }
         if !self.streaming {
             return;
         }

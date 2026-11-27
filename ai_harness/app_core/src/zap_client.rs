@@ -62,6 +62,12 @@ pub fn run_chain(block: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// Whether a report from zapgui is a failed chain. Only the documented
+/// failure shape is matched: "zap: nothing was written. step N of M ...".
+pub fn is_error_report(report: &str) -> bool {
+    report.trim_start().starts_with("zap: nothing was written")
+}
+
 fn write_frame(stream: &mut UnixStream, kind: u8, text: &str) -> io::Result<()> {
     let bytes = text.as_bytes();
     if bytes.len() as u64 > MAX_FRAME_BYTES as u64 {

@@ -1,45 +1,72 @@
 # UI
+
 ## Layout
-Full screen by default. On startup nothing is current; the main pane is empty and there is no chatbox until New chat + creates a chat or a saved chat is selected from the sidebar.
-- **Left sidebar:** numbered-row list of chats. Select, delete, rename. New chat button.
-  The current unsaved chat is pinned above the saved ones. Every row is the panel's width
-  minus the icon/menu button space.
-- **Main pane:** shows only the latest turn of the current chat (not the whole history).
-  Below it, the chatbox. The pending command preview with Approve / Deny lives here.
-  A small `context: N turns` label in the top-right corner names the whole chat so the
-  user can tell the visible turn is one of the ones being sent.
-- **Right column:** numbered rows, one per turn of the current chat. Clicking a row
-  replaces the main pane with that turn read-only and a Go back button, plus the same
-  `context: N turns` label. The live chatbox is hidden while an old turn is shown.
-Auto-run turns (reads) get a visually distinct border (dashed or dimmer) so the user can
-tell the app did it, not them. An auto turn can show a one-line summary such as
-`read src/main.rs` instead of the full result.
+
+Full screen. On startup no chat is open: the main pane is empty and there is no chatbox
+until New chat + or a saved chat is selected.
+
+- **Left sidebar:** saved chats, with the current unsaved chat pinned above them (a chat is
+  saved on its first message). Header: New chat +, ⚙ Settings, and a Fake button while the
+  fake model is on (`testing.md`). Click selects. Double-click, right-click or `…` renames
+  or deletes (inline Yes/No). New, select and delete-current are blocked while busy.
+- **Main pane:** shows only the latest turn. Top right: `context: N turns`. The reply scroll
+  area fills the space above the bottom panel.
+- **Right column:** one row per turn, scrolled to the newest. Clicking a row shows that turn
+  read-only with a Go back button and the same `context` label; the chatbox is hidden
+  meanwhile.
+
+### Main pane bottom panel
+
+An `egui::Panel::bottom`, so the reply area never draws under it. Top to bottom: red status
+line, storage error, shell output, shell-running spinner, pending block, zap-running
+spinner, Stop button (while busy), chatbox.
+
+## Auto turns
+
+- Reply that was an auto-run read: right-column row reads `N · read`, dimmed, with a thin
+  grey solid border; the history view heading is "Assistant (auto-run read, no approval)".
+- User message written by the app: amber line "auto-sent by the app: <label>" above it in
+  the main pane, `N · auto-sent` in the right column, "App, auto-sent (<label>)" in the
+  history view.
+- Not built: a dashed border, and a one-line summary such as `read src/main.rs`.
+
 ## Chatbox
-- Enter sends.
-- Large pasted text becomes an attachment chip instead of being inserted inline, like the
-  DeepSeek web chat. Threshold: about 1,000 characters *(default)*.
-- The attachment content is sent to the model as part of the user message.
-## Streaming and thinking display
-- The model's reasoning stream is pushed into a buffer.
-- The UI shows one snippet of thinking at a time, and each new snippet replaces the
-  previous one. A new snippet appears about every 1.5 seconds *(default)*, regardless of how
-  fast the network delivers tokens. The user can read bits of the reasoning without being
-  flooded.
-- The final answer is **not** acted on while streaming. Parse and act only after the stream
-  finishes. Streaming is for the thinking display only.
+
+- Enter sends. Capped at 150 pt, then scrolls.
+- Focus: Ctrl+F, and automatically after Approve, Deny, Dismiss and Send to model.
+- Not built: large pastes becoming attachment chips (threshold in `decisions.md`).
+
 ## Pending block
-When the model is asking for a zap or shell block, the main pane shows a small framed box:
-a coloured title (`zap` in blue or `shell` in amber), a 1.5 px accent stroke in that
-colour, a monospace wrapped body, and Deny / Approve buttons on the right. Bodies longer
-than 12 lines go into a scroll area capped at 180 pt tall; shorter ones draw as a plain
-label with no scrollbar.
-## Shell output area
-After a shell command runs, the main pane shows a `shell output` group with the exit code
-and the captured stdout and stderr. Two buttons: Send to model (sends the whole block as
-the next message) and Dismiss (drops it). Esc dismisses. Ctrl+Space sends it.
+
+A framed box with an opaque fill tinted to its accent: `zap` blue, `shell` amber. A 1.5 px
+accent stroke, a monospace wrapped body, and Deny / Approve buttons on the right. Bodies
+over 12 lines scroll in an area capped at 180 pt; shorter ones draw as a plain label.
+
+## Shell output
+
+A `shell output` group with the exit code, stdout and stderr, in a scroll area capped at
+180 pt. Buttons: Send to model and Dismiss.
+
+## Thinking display (not built)
+
+The reasoning stream goes into a buffer. The UI shows one snippet at a time, replaced about
+every 1.5 s regardless of network speed. The final answer is never acted on while
+streaming; parse and act after the stream finishes.
+
 ## Keyboard
-- Enter sends in the chatbox.
-- Ctrl+Space approves the pending block; if a shell output group is showing, sends it;
-  otherwise sends "continue".
-- Esc denies the pending block, or dismisses shell output, when either is showing.
-- Ctrl+S stops a streaming reply.
+
+| Key | Action |
+|---|---|
+| Enter | Send (in the chatbox) |
+| Ctrl+Space | Approve the pending block; else send pending shell output; else send "continue" |
+| Esc | Deny the pending block; else dismiss shell output |
+| Ctrl+S | Stop |
+| Ctrl+F | Focus the chatbox (leaves an old-turn view) |
+
+## Scroll areas
+
+Every scroll area has an explicit `id_salt` (egui's debug-build ID-clash warning otherwise)
+and a height cap. Caps: pending body 180 pt, shell output 180 pt, chatbox 150 pt, status
+line 80 pt. The turn list sticks to the bottom. New UI that can grow with content gets a
+cap too. The sidebar, settings window and Fake window have none yet, and the bottom panel
+has no max height.

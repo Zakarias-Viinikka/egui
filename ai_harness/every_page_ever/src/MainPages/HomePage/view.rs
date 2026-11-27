@@ -23,6 +23,7 @@ pub struct HomePageState {
     pending_delete: Option<String>,
     focus_chatbox: bool,
     viewing_turn: Option<usize>,
+    show_triggers: bool,
 }
 
 enum RowAction {
@@ -43,6 +44,14 @@ pub fn draw(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Contr
                     if ui.button("⚙").on_hover_text("Settings").clicked() {
                         state.settings.open();
                     }
+                    if !controller.fake_triggers().is_empty()
+                        && ui
+                            .button("Fake")
+                            .on_hover_text("Fake model triggers")
+                            .clicked()
+                    {
+                        state.show_triggers = !state.show_triggers;
+                    }
                 });
             });
             draw_chat_list(ui, state, controller);
@@ -61,6 +70,37 @@ pub fn draw(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Contr
     });
 
     state.settings.draw(ui.ctx(), controller);
+    draw_triggers(ui.ctx(), state, controller);
+}
+
+/// Window listing the fake model's trigger words. Clicking one fills the chatbox.
+fn draw_triggers(ctx: &egui::Context, state: &mut HomePageState, controller: &Controller) {
+    if !state.show_triggers {
+        return;
+    }
+    let triggers = controller.fake_triggers();
+    let mut open = true;
+    egui::Window::new("Fake model triggers")
+        .open(&mut open)
+        .resizable(false)
+        .show(ctx, |ui| {
+            ui.weak("Click one to put it in the chatbox, then press Enter.");
+            ui.weak("Start a New chat + between tests; the scenario sticks to a chat.");
+            ui.separator();
+            for (word, what) in triggers {
+                ui.horizontal(|ui| {
+                    if ui.button(egui::RichText::new(*word).monospace()).clicked() {
+                        state.input = (*word).to_string();
+                        state.viewing_turn = None;
+                        state.focus_chatbox = true;
+                    }
+                    ui.label(*what);
+                });
+            }
+        });
+    if !open {
+        state.show_triggers = false;
+    }
 }
 
 // ---- sidebar ----
@@ -79,7 +119,7 @@ fn draw_chat_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut
     }
     ui.separator();
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("sidebar_chats_scroll").show(ui, |ui| {
         let entries = controller.sidebar();
         if entries.is_empty() {
             ui.weak("No saved chats yet. A chat is saved when you send its first message.");
@@ -222,6 +262,10 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
     if !controller.has_chat() {
         return;
     }
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+        state.viewing_turn = None;
+        state.focus_chatbox = true;
+    }
     if let Some(index) = state.viewing_turn {
         let turns = controller.turns();
         let n = turns.len();
@@ -234,8 +278,10 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
     if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Space)) {
         if controller.pending().is_some() {
             controller.approve_pending();
+            state.focus_chatbox = true;
         } else if controller.shell_output.is_some() {
             controller.send_shell_output();
+            state.focus_chatbox = true;
         } else if !controller.is_busy() {
             state.input = "continue".to_string();
             let text = std::mem::take(&mut state.input);
@@ -249,6 +295,7 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             } else {
                 controller.dismiss_shell_output();
             }
+            state.focus_chatbox = true;
         }
     }
     ui.horizontal(|ui| {
@@ -260,48 +307,58 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             ));
         });
     });
-    // Bottom-up: the first thing added (the chatbox) sits at the bottom.
-    ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-        let busy = controller.is_busy();
-        if let Some(text) = chatbox(ui, state, busy) {
-            controller.send(text);
-        }
-        if busy {
-            if ui.button("Stop (Ctrl+S)").clicked() {
-                controller.stop();
+    let auto_label = controller.turns().last().and_then(|t| t.auto_sent.clone());
+    // Everything below the reply lives in a bottom panel, so the reply area
+    // only gets the space that is left and can never be drawn under it.
+    egui::Panel::bottom("main_bottom")
+        .resizable(false)
+        .show(ui, |ui| {
+            let busy = controller.is_busy();
+            if let Status::Failed(message) = &controller.status {
+                egui::ScrollArea::vertical()
+                    .id_salt("status_scroll")
+                    .max_height(80.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.colored_label(egui::Color32::RED, message);
+                    });
             }
-        }
-        if controller.zap_running {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.weak("zap running...");
-            });
-        }
-
-        if !busy {
-            if let Some(pending) = controller.pending().cloned() {
-                draw_pending(ui, controller, &pending);
+            if let Some(error) = &controller.storage_error {
+                ui.colored_label(egui::Color32::LIGHT_RED, error);
             }
-        }
-        if controller.shell_running {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.weak("shell running...");
-            });
-        }
-        if let Some(output) = controller.shell_output.clone() {
-            draw_shell_output(ui, controller, &output);
-        }
-        if let Status::Failed(message) = &controller.status {
-            ui.colored_label(egui::Color32::RED, message);
-        }
-        if let Some(error) = &controller.storage_error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
-        }
-        ui.separator();
+            if let Some(output) = controller.shell_output.clone() {
+                draw_shell_output(ui, controller, &output, &mut state.focus_chatbox);
+            }
+            if controller.shell_running {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak("shell running...");
+                });
+            }
+            if !busy {
+                if let Some(pending) = controller.pending().cloned() {
+                    draw_pending(ui, controller, &pending, &mut state.focus_chatbox);
+                }
+            }
+            if controller.zap_running {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak("zap running...");
+                });
+            }
+            if busy {
+                if ui.button("Stop (Ctrl+S)").clicked() {
+                    controller.stop();
+                }
+            }
+            if let Some(text) = chatbox(ui, state, busy) {
+                controller.send(text);
+            }
+        });
 
         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
             egui::ScrollArea::vertical()
+                .id_salt("main_reply_scroll")
                 .auto_shrink([false, false])
                 .stick_to_bottom(true)
                 .show(ui, |ui| {
@@ -309,13 +366,18 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                         ui.weak("New chat. Type a message below to start.");
                     }
                     if !controller.last_user_message.is_empty() {
+                        if let Some(label) = &auto_label {
+                            ui.colored_label(
+                                egui::Color32::from_rgb(220, 180, 120),
+                                format!("auto-sent by the app: {label}"),
+                            );
+                        }
                         ui.weak(&controller.last_user_message);
                         ui.add_space(8.0);
                     }
                     ui.label(&controller.reply);
                 });
         });
-    });
 }
 
 /// Returns the message when the user pressed Enter in the box.
@@ -329,13 +391,19 @@ fn chatbox(ui: &mut egui::Ui, state: &mut HomePageState, busy: bool) -> Option<S
     let enter = ui.ctx().memory(|m| m.has_focus(id))
         && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
 
-    ui.add(
-        egui::TextEdit::multiline(&mut state.input)
-            .id(id)
-            .desired_rows(3)
-            .desired_width(f32::INFINITY)
-            .hint_text("Message DeepSeek"),
-    );
+    egui::ScrollArea::vertical()
+        .id_salt("chatbox_scroll")
+        .max_height(150.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut state.input)
+                    .id(id)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Message DeepSeek"),
+            );
+        });
 
     if enter && !busy && !state.input.trim().is_empty() {
         return Some(std::mem::take(&mut state.input));
@@ -350,14 +418,39 @@ fn draw_turn_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Con
         ui.weak("No turns yet.");
         return;
     }
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    egui::ScrollArea::vertical()
+        .id_salt("turn_list_scroll")
+        .stick_to_bottom(true)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
         for (index, turn) in turns.iter().enumerate() {
             let selected = state.viewing_turn == Some(index);
-            if ui
-                .selectable_label(selected, (index + 1).to_string())
-                .on_hover_text(turn.user.clone())
-                .clicked()
-            {
+            let mut text = (index + 1).to_string();
+            if turn.auto_sent.is_some() {
+                text.push_str(" · auto-sent");
+            }
+            if turn.auto {
+                text.push_str(" · read");
+            }
+            let label = if turn.auto || turn.auto_sent.is_some() {
+                egui::RichText::new(text).weak()
+            } else {
+                egui::RichText::new(text)
+            };
+            let mut frame = egui::Frame::group(ui.style());
+            frame.stroke = if turn.auto || turn.auto_sent.is_some() {
+                egui::Stroke::new(1.0, egui::Color32::from_gray(110))
+            } else {
+                egui::Stroke::NONE
+            };
+            let clicked = frame
+                .show(ui, |ui| {
+                    ui.selectable_label(selected, label)
+                        .on_hover_text(turn.user.clone())
+                        .clicked()
+                })
+                .inner;
+            if clicked {
                 state.viewing_turn = Some(index);
             }
         }
@@ -383,35 +476,65 @@ fn draw_history_turn(
         });
     });
     ui.separator();
-    ui.weak("You");
+    egui::ScrollArea::vertical()
+        .id_salt("history_turn_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+    ui.weak(match &turn.auto_sent {
+        Some(label) => format!("App, auto-sent ({label})"),
+        None => "You".to_string(),
+    });
     ui.add_space(4.0);
     ui.label(&turn.user);
     ui.add_space(8.0);
-    ui.weak("Assistant");
+    ui.weak(if turn.auto {
+        "Assistant (auto-run read, no approval)"
+    } else {
+        "Assistant"
+    });
     ui.add_space(4.0);
     ui.label(&turn.reply);
+    });
 }
 
 // ---- pending action ----
 const PENDING_BODY_MAX_LINES: usize = 12;
 
-fn draw_pending(ui: &mut egui::Ui, controller: &mut Controller, pending: &Reply) {
-    let (title, body, accent) = match pending {
-        Reply::Zap(b) => ("zap", b.as_str(), egui::Color32::from_rgb(140, 200, 240)),
-        Reply::Shell(b) => ("shell", b.as_str(), egui::Color32::from_rgb(220, 180, 120)),
+fn draw_pending(
+    ui: &mut egui::Ui,
+    controller: &mut Controller,
+    pending: &Reply,
+    focus_chatbox: &mut bool,
+) {
+    let (title, body, accent, fill) = match pending {
+        Reply::Zap(b) => (
+            "zap",
+            b.as_str(),
+            egui::Color32::from_rgb(140, 200, 240),
+            egui::Color32::from_rgb(28, 38, 50),
+        ),
+        Reply::Shell(b) => (
+            "shell",
+            b.as_str(),
+            egui::Color32::from_rgb(220, 180, 120),
+            egui::Color32::from_rgb(46, 38, 26),
+        ),
         _ => return,
     };
     let mut frame = egui::Frame::group(ui.style());
     frame.stroke = egui::Stroke::new(1.5, accent);
+    frame.fill = fill;
     frame.show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(title).strong().color(accent));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Deny").clicked() {
                     controller.deny_pending();
+                    *focus_chatbox = true;
                 }
                 if ui.button("Approve").clicked() {
                     controller.approve_pending();
+                    *focus_chatbox = true;
                 }
             });
         });
@@ -422,6 +545,7 @@ fn draw_pending(ui: &mut egui::Ui, controller: &mut Controller, pending: &Reply)
             ui.add(label);
         } else {
             egui::ScrollArea::vertical()
+                .id_salt("pending_body_scroll")
                 .max_height(180.0)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
@@ -431,20 +555,38 @@ fn draw_pending(ui: &mut egui::Ui, controller: &mut Controller, pending: &Reply)
     });
 }
 
-fn draw_shell_output(ui: &mut egui::Ui, controller: &mut Controller, output: &str) {
-    egui::Frame::group(ui.style()).show(ui, |ui| {
+fn draw_shell_output(
+    ui: &mut egui::Ui,
+    controller: &mut Controller,
+    output: &str,
+    focus_chatbox: &mut bool,
+) {
+    let mut frame = egui::Frame::group(ui.style());
+    frame.fill = egui::Color32::from_rgb(36, 36, 42);
+    frame.show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.strong("shell output");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Dismiss").clicked() {
                     controller.dismiss_shell_output();
+                    *focus_chatbox = true;
                 }
                 if ui.button("Send to model").clicked() {
                     controller.send_shell_output();
+                    *focus_chatbox = true;
                 }
             });
         });
         ui.add_space(4.0);
-        ui.monospace(output);
+        egui::ScrollArea::vertical()
+            .id_salt("shell_output_scroll")
+            .max_height(180.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(output).monospace())
+                        .wrap_mode(egui::TextWrapMode::Wrap),
+                );
+            });
     });
 }

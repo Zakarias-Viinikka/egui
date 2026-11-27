@@ -1,5 +1,5 @@
 # TODO
-Updated 2026-11-26 by the AI at the user's request. Normally user-owned.
+AI is allowed to update progress of the todo (tick items done). The list itself is user-owned.
 Done items stay ticked as a record.
 
 ## Done
@@ -16,10 +16,10 @@ Done items stay ticked as a record.
 - [ ] Show the thinking as one snippet at a time
 - [x] Keep the full history and send it on every request
 - [x] Auto-correct format errors (max 3 in a row)
-- [ ] Auto-run zap reads (max 10 in a row)
-- [ ] Auto-retry zap errors (max 3 in a row)
+- [x] Auto-run zap reads (max 10 in a row)
+- [x] Auto-retry zap errors (max 3 in a row)
 - [x] Shell flow: preview, approve or deny, run, show output, user decides whether to send it
 - [ ] Attachment chips for big pastes
 - [ ] Load the system prompt from the user's own location
 - [ ] Wire up the API key for real responses (remove the USE_FAKE_RESPONSES toggle in deepseek.rs when ready)
-- [ ] Deny keyboard shortcut (only the button works today)
+- [x] Deny keyboard shortcut (Esc)

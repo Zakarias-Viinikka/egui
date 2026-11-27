@@ -48,9 +48,9 @@ Keep the markers as constants in one place so they are easy to change.
 
 The parser returns one of: Text, Zap, Shell, FormatError.
 
-Zap blocks are further classified as **read** or **not a read** (edit). The user says this
-is easy to determine. Keep it behind a single function so the real logic can be plugged in
-later.
+Zap blocks are further classified as **read** or **not a read** (edit) by
+`reply::is_read`: every non-blank line must start with `cat`, `ls`, `head`, `tail`, `wc` or
+`last`. Anything else, including an empty block, is an edit.
 
 ## On a format error
 

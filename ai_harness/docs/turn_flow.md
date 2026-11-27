@@ -1,71 +1,69 @@
 # Turn flow
 
 The model does one thing at a time. Each turn is based on the actual result of the
-previous one.
+previous one. Everything the app sends back (zap report, denial, shell output, correction,
+"continue") is a plain user message in the next turn.
 
 ## Text-only reply
 
-The chain stops and waits for the user. The user types a reply, or presses **Continue**,
-which sends a short "continue" message meaning "I approved that, give me your next thing."
+The chain stops and waits. The user types a reply or presses Continue (Ctrl+Space with
+nothing pending), which sends "continue".
 
-## Zap block: read
+## Zap read
 
-- Auto-runs with no approval.
-- The result goes straight back to the model, and the next reply arrives automatically.
-- The turn is shown in the right column with the auto-run border.
-- **Cap: 10 read requests in a row** (requests, not files; one request for five files
-  counts as 1). At the cap the chain stops and waits for the user.
-- The counter resets when a non-read turn arrives (text, edit, shell), when the user sends
-  a message, or on Continue. Continue also lets the chain keep going.
+- Auto-runs with no approval. Read or edit is decided by `reply::is_read`.
+- The report goes straight back and the next reply arrives automatically. The turn is
+  marked `auto`.
+- **Cap: 10 reads in a row** (requests, not files). The 11th is not run; a red message
+  shows and the chain waits. Continue lets it go on.
+- Resets on a non-read reply, any user message (including Continue and deny), and
+  new/select/delete chat.
 
-## Zap block: not a read (e.g. an edit)
+## Zap edit (not a read)
 
-1. The app shows a preview of the command.
-2. **Approve (Enter):** it runs, and the result (success or zap's error text) goes straight
-   back to the model. The next reply arrives automatically.
-   - If zap returned an error, the model retries automatically. No new approval needed,
-     because it is part of what the user already approved.
-   - **Cap: 3 consecutive zap errors** *(default)*, then stop and wait for the user.
-3. **Deny:** the chatbox opens so the user can say why. What they type is sent to the model
-   as their reply, along with the fact that the command was not run. If the user denies and
-   sends nothing, the app sends a bare "denied, not run" *(default)*.
+1. The app shows the pending block.
+2. **Approve:** it runs through zapgui and the report (success or error) goes back
+   automatically.
+   - On a zap error the report is sent with no extra approval. The model's corrected edit
+     still needs approval (open question in `decisions.md`).
+   - **Cap: 3 zap errors in a row** *(default)*. The 3rd is not sent; a red message shows
+     and the chain waits. Resets on a successful report and on any user message.
+3. **Deny:** currently sends "denied, not run" immediately. Planned: the chatbox opens so the
+   user can say why, and an empty denial sends the bare sentence (see `decisions.md`).
 
-The next reply after a zap result may be another command. That command still needs
-approval unless it is an auto-run read.
+The next reply may be another command. It still needs approval unless it is a read.
 
 ## Shell block
 
-1. The app shows a preview. Each shell block is self-contained and starts with its own `cd`,
-   so the preview shows exactly where it runs. No working-directory state; every block is a
-   fresh process.
-2. **Approve (Enter):** it runs and the output is shown to the user.
-3. The model does **not** see the output automatically. The user chooses: send the output
-   (copy it into a message), type their own message, or do nothing.
-4. Shell commands are never retried automatically.
-5. **Deny:** same as zap. The chatbox opens, and the user's text goes to the model along
-   with the fact that the command was not run.
+1. The app shows the pending block. Each block starts with its own `cd` and runs as a fresh
+   process, so the preview shows where it runs.
+2. **Approve:** it runs and the output is shown to the user.
+3. The model does **not** see the output automatically. The user sends it (Ctrl+Space or
+   Send to model), dismisses it (Esc), or types their own message.
+4. Never retried automatically.
+5. **Deny:** same as zap.
 
 ## Format errors
 
-When a reply is a format error, nothing runs and the app automatically sends the model a
-short correction message (for example: "One block per message, and no text alongside a
-block. Resend."). **Hard cap: 3 in a row**, then the app stops and waits for the user. The
-counter resets after a valid reply.
+Nothing runs. The app sends "Format error: <reason>. One block per message, and no text
+alongside a block. Resend." **Cap: 3 in a row**, then a red message and the chain waits.
+Resets on any valid reply and any user message.
 
 ## Stop
 
-- Cancels the in-flight request and any auto-read chain, then focuses the chatbox.
-- The user then types a correction as a normal message. No regenerate, no rewind.
-- The interrupted reply is kept in history, flagged as interrupted, and never executed.
+Aborts the in-flight request and ignores the result of a running zap chain (the chain
+itself still finishes in zapgui). The partial reply stays on screen, is not stored in
+history and is never executed. Not built: flagging interrupted replies in history, focusing
+the chatbox after Stop.
 
 ## Continue
 
-A shortcut that sends a "continue" message. It also resets the read-chain counter.
+Sends "continue" and resets every counter.
 
-## Counters at a glance
+## Counters
 
 | Counter | Cap | Resets on |
 |---|---|---|
-| Reads in a row | 10 | non-read turn, user message, Continue |
-| Zap errors in a row | 3 *(default)* | successful zap result *(assumed; confirm)* |
-| Format errors in a row | 3 | a valid reply |
+| Reads in a row | 10 | non-read reply, any user message, chat change |
+| Zap errors in a row | 3 *(default)* | successful report, any user message |
+| Format errors in a row | 3 | any valid reply, any user message |

@@ -14,6 +14,28 @@ pub enum Reply {
     FormatError(String),
 }
 
+/// Zap read built-ins. A zap block made only of these is a read.
+const READ_VERBS: &[&str] = &["cat", "ls", "head", "tail", "wc", "last"];
+
+/// Whether a zap block is a read (auto-runs) rather than an edit (needs approval).
+/// Every non-blank line must start with a read built-in. A chain verb or any
+/// body line makes it an edit, and an empty block is not a read.
+pub fn is_read(block: &str) -> bool {
+    let mut any = false;
+    for line in block.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let verb = line.split_whitespace().next().unwrap_or("");
+        if !READ_VERBS.contains(&verb) {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
 /// Parse a reply into one of the four shapes.
 pub fn parse(text: &str) -> Reply {
     let body: String = match strip_fence(text) {
@@ -176,6 +198,19 @@ mod tests {
             parse("©©\n```\ncat /tmp/a\n```\n©©"),
             Reply::Zap("cat /tmp/a".into())
         );
+    }
+
+    #[test]
+    fn cat_is_read() {
+        assert!(is_read("cat /a /b"));
+        assert!(is_read("  tail -n 20 /a  "));
+    }
+
+    #[test]
+    fn chain_is_not_read() {
+        assert!(!is_read("create /a\n@new\ncat x\n@end"));
+        assert!(!is_read("delete /a"));
+        assert!(!is_read(""));
     }
 
     #[test]

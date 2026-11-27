@@ -7,33 +7,39 @@ back to the model.
 **Project root:** `/home/zakke/ProgStuff/egui/ai_harness`
 
 You can't see the user's current folder. Zap rejects relative write paths, so always use
-absolute paths (or `~/`) in chains.
+absolute paths (or `~/`) in chains. File reads and edits go through zap; its rules come
+with the user's prompt, not from a file in this project.
 
-## Always read
+## Start here
 
-- `docs/zap.md`: every file read and edit goes through zap.
+1. `docs/status.md`: what works, known gaps, the last sessions.
+2. `docs/todo.md`: the task list.
+3. The row below that matches the work.
 
-## Then read by scope
+## Docs map (all under `docs/`)
 
 | Working on | Read |
 |---|---|
-| Anything unclear, or the big picture | `docs/spec.md` |
-| Which crate/module something belongs in | `docs/architecture.md` |
-| Reply parser, markers, format errors | `docs/reply_format.md` |
-| Controller, approvals, auto-reads, retries, caps, deny, stop/continue | `docs/turn_flow.md`, `docs/architecture.md` |
-| Zap / shell runners | `docs/architecture.md`, `docs/turn_flow.md` |
-| API client, streaming, history sent to the API | `docs/architecture.md`, `docs/spec.md` |
-| Storage (chats on disk) | `docs/architecture.md` |
-| UI layout, chatbox, thinking display, right column | `docs/ui.md`, `docs/architecture.md` |
-| Keyboard shortcuts | `docs/ui.md`, `docs/decisions.md` |
-| Unsure whether a default is final | `docs/decisions.md` |
+| Big picture, anything unclear | `spec.md` |
+| Which crate or module owns something, data shapes, history sent to the API | `architecture.md` |
+| Reply parser, markers, format errors, read vs edit | `reply_format.md` |
+| Controller, approvals, auto-reads, retries, caps, deny, stop, continue | `turn_flow.md` |
+| zapgui socket, zap error detection, shell runner | `zap_integration.md` |
+| UI layout, chatbox, pending block, shortcuts, scroll caps | `ui.md` |
+| Is a default final? Open questions | `decisions.md` |
+| Fake model, manual test steps, running tests | `testing.md` |
+| Old sessions | `status_archive.md` (rarely needed) |
 
 ## Rules
 
-- **Never edit `todo.md`.** It belongs to the user.
-- Record what you did in `docs/status.md`.
+- `todo.md` is the user's list. You may tick items done. Don't add, remove or reword items
+  unless asked.
+- Record each session in `status.md`: short entry, newest on top. When the log passes about
+  12 entries, move the oldest to `status_archive.md`.
 - Don't invent behavior. If the docs don't cover it, ask.
-- Values marked *(default)* in the docs can change. Check `docs/decisions.md` first.
-- The DeepSeek system prompt is handled by the user. The app just loads it from a place
-  the user controls. Don't write or edit prompts.
+- Values marked *(default)* can change. Check `decisions.md` first.
+- Each fact lives in one doc. Link to it instead of repeating it. A new topic that fits
+  nowhere gets its own doc and a row in the map above.
+- The DeepSeek system prompt is handled by the user. The app loads it from a place the
+  user controls. Don't write or edit prompts.
 - Changes to zap itself are out of scope. Treat zap as a black box.
