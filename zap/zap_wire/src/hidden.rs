@@ -87,6 +87,34 @@ impl HiddenSet {
         false
     }
 
+    /// Glob patterns, ready to pass to `rg --glob`, that make rg skip
+    /// every hidden path. The leading `!` is included. Path entries
+    /// not under `cwd` are skipped: rg can't reach them from here.
+    /// Name entries get a `**/name` and `**/name/**` pair so every
+    /// component with that name is excluded at any depth.
+    pub fn rg_excludes(&self, cwd: &Path) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let cwd_norm = lexical_normalize(cwd);
+        for entry in &self.entries {
+            match entry {
+                Entry::Path { lexical, .. } => {
+                    if let Ok(rel) = lexical.strip_prefix(&cwd_norm) {
+                        let s = rel.to_string_lossy().to_string();
+                        if s.is_empty() {
+                            continue;
+                        }
+                        out.push(format!("!/{}", s));
+                        out.push(format!("!/{}/**", s));
+                    }
+                }
+                Entry::Name(name) => {
+                    out.push(format!("!**/{}", name));
+                    out.push(format!("!**/{}/**", name));
+                }
+            }
+        }
+        out
+    }
     /// The refusal line for a hidden path, built from the path as the
     /// caller wrote it made absolute. None if the path is not hidden.
     pub fn refusal(&self, path: &Path) -> Option<String> {

@@ -32,6 +32,16 @@ wins over the whitelist, protected, everything. All read built-ins
 (cat, head, tail, wc, ls, cd, last), run, cargo and every chain step
 refuse a hidden path with "deliberately hidden by the user: <path>".
 
+rg is handled differently because it is a subprocess, not a read of a
+single file. The set is passed to rg as --glob exclusions before it
+starts, so rg never opens a hidden path in the first place. Path
+entries under the current folder become !<rel> and !<rel>/**; bare
+names become !**/<name> and !**/<name>/**. A belt-and-suspenders
+filter drops any line whose leading path is still hidden (a symlink
+into a hidden folder, for example). Path entries not under the cwd
+are not passed to rg, because rg cannot reach them from here; those
+stay protected by the filter.
+
 The menu section reads "Hidden files".
 
 ## extensions.txt

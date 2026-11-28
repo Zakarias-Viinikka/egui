@@ -342,3 +342,53 @@ fn connect_or_launch() -> Result<UnixStream, String> {
         }
     }
 }
+
+/// Open a connection and send an arbitrary Frame. `open` hardcodes a
+/// Request frame; this lets other frame kinds go out.
+pub fn open_frame(frame: Frame) -> Result<Session, String> {
+    let mut stream = connect_or_launch()?;
+    write_frame(&mut stream, &frame)
+        .map_err(|e| format!("zap: write failed: {e}"))?;
+    let writer: Arc<Mutex<Option<UnixStream>>> = Arc::new(Mutex::new(None));
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let frames = start_reader(stream, writer.clone(), cancel_flag.clone());
+    Ok(Session {
+        writer,
+        cancel_flag,
+        frames,
+        _reader: thread::spawn(|| {}),
+    })
+}
+
+/// Send an arbitrary Frame and collect its classified reply.
+pub fn send_frame(frame: Frame) -> Result<Reply, String> {
+    let session = open_frame(frame)?;
+    let mut reply: Option<Reply> = None;
+    let deadline = Instant::now() + REPLY_TIMEOUT;
+    loop {
+        let remaining = match deadline.checked_duration_since(Instant::now()) {
+            Some(d) if !d.is_zero() => d,
+            _ => return Err("zap: no reply from zapgui; is it up to date?".to_string()),
+        };
+        match session.recv_timeout(remaining) {
+            Ok(f) => {
+                if let Some(kind) = f.reply_kind() {
+                    reply = Some(Reply { kind, body: f.text });
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return match reply {
+                    Some(r) => Ok(r),
+                    None => Ok(Reply { kind: ReplyKind::Ok, body: String::new() }),
+                };
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                return Err("zap: no reply from zapgui; is it up to date?".to_string());
+            }
+        }
+    }
+}
+
+pub fn send_rg(cwd: &std::path::Path, args: &[String]) -> Result<Reply, String> {
+    send_frame(Frame::rg_run(&cwd.display().to_string(), args)?)
+}

@@ -679,7 +679,17 @@ fn exclusivity_failures(applied: &[AppliedStep]) -> Vec<String> {
             .collect();
         let clash = if k < ai {
             touched.iter().find(|p| {
-                p.starts_with(&folder) && p.extension().and_then(|e| e.to_str()) == Some("rs")
+                p.starts_with(&folder)
+                    && p.extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| {
+                            matches!(
+                                e,
+                                "rs" | "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "html"
+                                    | "htm" | "css"
+                            )
+                        })
+                        .unwrap_or(false)
             })
         } else {
             touched.iter().find(|p| changed.contains(*p))
@@ -1502,21 +1512,27 @@ pub fn apply_step(
             if step.new_text.is_empty() {
                 return Ok((content.to_string(), true));
             }
-            let mut out = content.to_string();
-            if step.no_newline {
-                out.push_str(&step.new_text);
+            let chunk = if step.no_newline {
+                step.new_text.clone()
             } else {
-                if !out.is_empty() && !out.ends_with('\n') {
-                    out.push('\n');
+                let mut c = String::new();
+                if !content.is_empty() && !content.ends_with('\n') {
+                    c.push('\n');
                 }
-                out.push_str(&step.new_text);
-                if !out.ends_with('\n') {
-                    out.push('\n');
+                c.push_str(&step.new_text);
+                if !c.ends_with('\n') {
+                    c.push('\n');
                 }
+                c
+            };
+            if content.ends_with(&chunk) {
+                return Err(format!(
+                    "append would duplicate: {} already ends with this text",
+                    path.display()
+                ));
             }
-            if out == content {
-                return Ok((content.to_string(), true));
-            }
+            let mut out = content.to_string();
+            out.push_str(&chunk);
             Ok((out, false))
         }
         Verb::Remove
@@ -1969,6 +1985,29 @@ mod tests {
         let s = text_step(Verb::Append, &file, "", "");
         let chain = play_forward(vec![s], &dir).expect("play");
         assert!(chain.steps[0].no_op);
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn append_duplicating_the_tail_is_an_error() {
+        let dir = tmp();
+        let file = dir.join("a.txt");
+        fs::write(&file, "one\ntwo\n").expect("write");
+        let s = text_step(Verb::Append, &file, "", "two");
+        let msg = match play_forward(vec![s], &dir) {
+            Ok(_) => panic!("expected error"),
+            Err(e) => format!("{e}"),
+        };
+        assert!(msg.contains("append would duplicate"), "got: {msg}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn append_allows_text_that_exists_but_not_at_the_tail() {
+        let dir = tmp();
+        let file = dir.join("a.txt");
+        fs::write(&file, "two\none\n").expect("write");
+        let s = text_step(Verb::Append, &file, "", "two");
+        let chain = play_forward(vec![s], &dir).expect("play");
+        assert_eq!(chain.steps[0].after, "two\none\ntwo\n");
         let _ = fs::remove_dir_all(&dir);
     }
 

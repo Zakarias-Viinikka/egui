@@ -237,6 +237,7 @@ impl NecessaryStructForEgui {
     fn drain_stream_frames(&mut self, ctx: &egui::Context) {
         let mut notices: Vec<String> = Vec::new();
         let mut repaint = false;
+        let mut fix_offer: Option<usize> = None;
         if let Some(stream) = &mut self.stream {
             loop {
                 match stream.session.try_recv() {
@@ -258,6 +259,17 @@ impl NecessaryStructForEgui {
                             let (k, status) = f.decode_stream_done_classified();
                             stream.kind = Some(k);
                             stream.status = status.to_string();
+                            if let Some(last) = stream.folder.lines.last() {
+                                if let Some(rest) =
+                                    last.strip_prefix("zap-fix:overwrite-to-create:")
+                                {
+                                    if let Ok(n) = rest.trim().parse::<usize>() {
+                                        fix_offer = Some(n);
+                                        let take = stream.folder.lines.len() - 1;
+                                        stream.folder.lines.truncate(take);
+                                    }
+                                }
+                            }
                         }
                         FrameKind::StreamClose => {
                             stream.done = true;
@@ -283,6 +295,16 @@ impl NecessaryStructForEgui {
         }
         if repaint {
             ctx.request_repaint();
+        }
+        if let Some(n) = fix_offer {
+            if let Some(input) = self.session.pending_chain_input.clone() {
+                let cfg = zap_wire::chain::ParseConfig::empty();
+                if let Some(offer) =
+                    zap_wire::fix_offer::overwrite_to_create(&input, n, &cfg)
+                {
+                    self.session.pending_chain_repair = Some(offer.corrected);
+                }
+            }
         }
     }
 

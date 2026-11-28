@@ -44,6 +44,32 @@ replacement, red on the left and green on the right. Change rows
 carry edit (a bool for the bars) and changed on each side (byte ranges
 for the spots).
 
+## Collapsing delete-insert runs
+pair_lines leaves unrelated lines as separate Delete rows followed by
+separate Insert rows. Drawing them that way wastes half a row per
+line on empty space on one side, because the deleted line has no
+right side and the inserted line has no left side.
+
+post_process::process collapses those runs before drawing.
+collapse_delete_insert pairs the k-th Delete in a Delete-then-Insert
+run with the k-th Insert positionally, producing a Change row with
+edit false and empty changed ranges. Extra deletes or inserts on
+either side (del_count != ins_count) stay as their own rows on the
+side that has more. An Insert-then-Delete run (insert first) is not a
+replacement and is left alone.
+
+The pairing is visual, not semantic. The two texts may be completely
+unrelated; the reader sees red-left/green-right on one row but no
+byte-level spots, which is what tells them it is a collapsed pair and
+not a real edit. This matches the CollapsedDeleteAndInsert
+relationship from the web_diff_viewer project in ZakkeN.
+
+The collapse runs on the display side of the pipeline. pair_lines
+output feeds move detection; collapsing in pair_lines would blind
+moves.rs to short moves that happen to look like positional pairs.
+So pair_lines stays as it is, moves.rs still sees raw Delete/Insert
+runs, and post_process collapses what the viewer draws.
+
 Spots come from inline_spans. Each line is cut into tokens - runs of
 letters, digits, underscore, runs of whitespace, single other
 characters - and the two token lists are diffed with Myers. Every

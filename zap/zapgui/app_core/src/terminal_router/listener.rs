@@ -54,6 +54,10 @@ fn handle_one(mut stream: UnixStream) {
         crate::terminal_router::route_requests::handle_chain(&mut stream, &frame.text);
         return;
     }
+    if frame.kind == FrameKind::RgRun {
+        crate::terminal_router::route_requests::handle_rg_run(&mut stream, &frame.text);
+        return;
+    }
 
     if frame.kind != FrameKind::Request {
         let _ = write_frame(

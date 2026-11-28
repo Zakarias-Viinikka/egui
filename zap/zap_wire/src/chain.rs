@@ -1042,8 +1042,8 @@ pub fn identifier_problem(name: &str) -> Option<&'static str> {
     if !(first.is_ascii_alphabetic() || first == '_') {
         return Some("must start with a letter or underscore");
     }
-    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return Some("may only use ASCII letters, digits and underscore");
+    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Some("may only use ASCII letters, digits, underscore and hyphen");
     }
     if name == "_" {
         return Some("can't be a lone underscore");
@@ -1838,7 +1838,7 @@ mod tests {
 
     #[test]
     fn astgrep_refuses_bad_names_on_either_side() {
-        for bad in ["1abc", "a-b", "_", "a.b", "match", "self", "Self", "fn", "\u{e9}t\u{e9}"] {
+        for bad in ["1abc", "_", "a.b", "match", "self", "Self", "fn", "\u{e9}t\u{e9}"] {
             let old_bad = format!("astgrep rename /tmp/p {bad} fine_name\n");
             let err = parse(&old_bad).expect_err("should fail");
             assert!(err.message.contains("the old name"), "{bad}: got {}", err.message);
@@ -1852,6 +1852,14 @@ mod tests {
     fn astgrep_accepts_underscore_names() {
         parse("astgrep rename /tmp/p _a b_ \n").expect("parse");
         parse("astgrep rename /tmp/p __x Y9\n").expect("parse");
+    }
+
+    #[test]
+    fn astgrep_accepts_hyphenated_names_for_css() {
+        // CSS class names need hyphens. Rust identifiers won't match a
+        // hyphenated pattern (ast-grep returns no matches, task fails),
+        // but the parser should let it through so CSS / HTML work.
+        parse("astgrep rename /tmp/p card-header card-title\n").expect("parse");
     }
 
     #[test]

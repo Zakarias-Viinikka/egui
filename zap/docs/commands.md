@@ -61,6 +61,18 @@ commands don't cover.
 A paste whose first word is a chain verb goes through the parser first,
 then to zapgui on success. See docs/chain_grammar.md.
 
+## Searching
+rg <pattern> [<path>] runs ripgrep in the current folder (or the
+given path), returning matches. Output is a plain blob of
+path:line:text lines, and the same blob is copied to the clipboard.
+No review: it is read-only. Hidden paths in hidden.txt are passed to
+rg as --glob exclusions, so rg does not open them. A result on a
+hidden path could only arrive through a symlink, and a belt-and-
+suspenders filter drops those too.
+
+Entered as one command with one or two arguments. No shell operators,
+no flags. If you need flags, ask for them to be added.
+
 ## Running
 cargo <args> runs cargo in the current folder, streaming output into
 the bottom pane. The allow-list is zap_wire::cargo_gate: build, check,

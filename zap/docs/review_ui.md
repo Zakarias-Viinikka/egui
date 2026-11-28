@@ -32,6 +32,14 @@ A delete-then-create pair (same path, no other step touching it)
 reads "steps n and m of T - delete then create <path>". Accent and
 glyph come from the edit verb.
 
+Right-click the left half of the caption (from the left edge to the
+caption's horizontal centre) to copy the shown step's path to the
+clipboard. The pointer changes to a pointing hand on hover and a
+tooltip reads "Right-click to copy path". The same rule applies to the
+surface review's caption, which copies the file's path. Path copy goes
+through chain::popup::notify_copied, so a fading popup reading "Path -
+copied" (or "copy failed") appears.
+
 ## Viewer
 every_page_ever::ReusableComponents::diff_viewer::ui. Three-pass
 renderer, see docs/diff_viewer.md. Snippet view uses Dimmed move

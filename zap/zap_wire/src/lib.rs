@@ -37,6 +37,9 @@ pub enum FrameKind {
     /// `<cwd>\n<block>`. The connection stays open through review, the
     /// writes, and the run.
     ChainRun = 0x05,
+    /// zapcli -> zapgui. Run ripgrep. Text is `<cwd>\0<arg1>\0...`.
+    /// One shot reply, not a stream.
+    RgRun = 0x06,
     /// zapgui -> zapcli. The single final answer for a plain request.
     /// Pre-classification. New senders use the Reply* variants below.
     Reply = 0x10,
@@ -76,6 +79,7 @@ impl FrameKind {
             0x03 => Self::CargoRun,
             0x04 => Self::RunFile,
             0x05 => Self::ChainRun,
+            0x06 => Self::RgRun,
             0x10 => Self::Reply,
             0x11 => Self::Notice,
             0x12 => Self::StreamOpen,
@@ -244,6 +248,21 @@ impl Frame {
     pub fn chain_run(payload: impl Into<String>) -> Self {
         Self { kind: FrameKind::ChainRun, text: payload.into() }
     }
+    /// Encode a ripgrep request. `cwd` first, then args.
+    pub fn rg_run(cwd: &str, args: &[String]) -> Result<Self, String> {
+        let mut parts = vec![cwd.to_string()];
+        parts.extend(args.iter().cloned());
+        for p in &parts {
+            if p.contains('\0') {
+                return Err("rg: argument contains NUL".to_string());
+            }
+        }
+        Ok(Self { kind: FrameKind::RgRun, text: parts.join("\0") })
+    }
+    /// Decode a ripgrep request into (cwd, args).
+    pub fn decode_rg_run(text: &str) -> Option<(String, Vec<String>)> {
+        decode_cwd_and_args(text)
+    }
     pub fn run_file(cwd: &str, args: &[String]) -> Result<Self, String> {
         let mut parts = vec![cwd.to_string()];
         parts.extend(args.iter().cloned());
@@ -359,6 +378,7 @@ mod tests {
             Frame::request("hello"),
             Frame::cancel(),
             Frame::chain_run("payload"),
+            Frame::rg_run("cwd", &["pat".to_string()]).expect("rg"),
             Frame::reply("world"),
             Frame::reply_classified(ReplyKind::Ok, "body"),
             Frame::reply_classified(ReplyKind::Error, "body"),

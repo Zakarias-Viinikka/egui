@@ -70,6 +70,11 @@ a trailing newline if missing; append also adds one before the
 appended text if the file doesn't end with one. --no-newline turns
 both off. Missing parent folders are made.
 
+append refuses when the file already ends with the text the step would
+add. The check is on the tail only: text that exists earlier in the
+file but is not the last block is fine. This exists so a repeated
+chain cannot DOUBLE the same paragraph by running twice.
+
 delete works on text files only (undo copy kept); refuses directories.
 zapmv never overwrites. mkdir accepts -p and always creates parents.
 rmdir removes an empty folder only.
@@ -129,22 +134,44 @@ cd takes one folder and refuses anything with the shell operators
 ## astgrep rename
 astgrep rename <folder> <old> <new>
 
-Renames the Rust identifier <old> to <new> in every .rs file under
-<folder>, using the installed ast-grep binary. One line, four tokens.
-<folder> is absolute or starts with tilde-slash. <old> and <new> are
-plain ASCII identifiers (letter or underscore first, then letters,
-digits, underscore), not a single underscore, not a Rust keyword, and
-they must differ. Lifetimes and loop labels are never renamed. Files
-under target, .git and dot-folders are skipped.
+Renames an identifier named <old> to <new> in the files under <folder>
+that ast-grep understands. One line, four tokens. <folder> is absolute
+or starts with tilde-slash. <old> and <new> are plain ASCII strings
+(letter or underscore first, then letters, digits, underscore or
+hyphen), not a single underscore, and they must differ. Hyphens are
+allowed so CSS class names work.
+
+What counts as "renamed" depends on the language:
+- .rs - a Rust identifier. Lifetimes and loop labels are never
+  renamed.
+- .js, .jsx, .mjs, .cjs - a JavaScript identifier, including property
+  names and shorthand properties.
+- .ts, .tsx - the JavaScript set plus type identifiers.
+- .html, .htm - a tag name only. Class attribute values are not
+  touched; see docs/todo.md.
+- .css - a class name only (the `.foo` in a selector). id selectors
+  are not touched.
+
+A folder that has none of those extensions fails outright with "no .rs,
+.js, .ts, .html or .css files under <folder>" rather than doing a scan
+that finds nothing.
+
+Files under target, .git and dot-folders are skipped at any depth.
+
+Reserved-word check: the parser refuses Rust keywords (match, self,
+fn, ...) on either side of the rename. That is correct for .rs files
+but overly strict for CSS classes that happen to spell a Rust keyword
+(renaming `match` in a stylesheet is blocked at parse time). It is a
+known limitation; see docs/todo.md.
 
 Always goes to review. At most one astgrep step per chain. A trailing
-cd plus cargo is fine. Every other step in the chain must stay off the
-.rs files under the folder (before astgrep) and off the files astgrep
-changed (after it), or the chain fails with "put it in a separate
-paste". The extension allowlist does not apply. If ast-grep is missing
-or too old, the step fails with a one-line reason. ast-grep is found
-through ZAP_AST_GREP, PATH, ~/.cargo/bin, ~/.local/bin, /usr/local/bin,
-/usr/bin.
+cd plus cargo is fine. Every other step in the chain must stay off any
+of the supported files under the folder (before astgrep) and off the
+files astgrep changed (after it), or the chain fails with "put it in a
+separate paste". The extension allowlist does not apply. If ast-grep
+is missing or too old, the step fails with a one-line reason. ast-grep
+is found through ZAP_AST_GREP, PATH, ~/.cargo/bin, ~/.local/bin,
+/usr/local/bin, /usr/bin.
 
 ## Related docs
 - docs/retry.md - the retry shapes that rebuild a chain.

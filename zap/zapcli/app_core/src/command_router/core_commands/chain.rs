@@ -36,6 +36,7 @@ pub fn run(input: &str, session: &mut Session) -> Outcome {
     }
     let cwd = session.cwd.display().to_string();
     let payload = format!("{}\n{}", cwd, input);
+    session.pending_chain_input = Some(input.to_string());
     match crate::general_util::socket::open_chain_run(&payload) {
         Ok(sess) => Outcome::Streaming(sess),
         Err(e) => Outcome::Print(vec![Line::error(e)]),

@@ -9,6 +9,11 @@ pub struct Session {
     /// this holds the corrected text. Typing `y` on its own sends it;
     /// any other non-empty input clears it.
     pub pending_chain_repair: Option<String>,
+    /// The input text of the last chain sent to zapgui. Used by the
+    /// fix-offer path: when zapgui sends back "overwrite step N hit a
+    /// missing file, offer to resend as create", zapcli needs the
+    /// user's original paste to build the corrected chain.
+    pub pending_chain_input: Option<String>,
 }
 
 impl Default for Session {
@@ -16,6 +21,7 @@ impl Default for Session {
         Self {
             cwd: default_folder(),
             pending_chain_repair: None,
+            pending_chain_input: None,
         }
     }
 }
@@ -185,6 +191,33 @@ pub fn route(input: &str, session: &mut Session) -> Outcome {
                 Err(e) => Outcome::Print(vec![Line::error(e)]),
             }
         }
+        "rg" => {
+            let line = trimmed.strip_prefix("rg").unwrap_or("").trim_start();
+            let args = match zap_wire::argv::split(line) {
+                Ok(a) => a,
+                Err(e) => return Outcome::Print(vec![Line::error(format!("rg: {e}"))]),
+            };
+            if args.is_empty() || args.len() > 2 {
+                return Outcome::Print(vec![Line::error(
+                    "rg: usage is rg <pattern> [<path>]",
+                )]);
+            }
+            let owned: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+            match crate::general_util::socket::send_rg(&session.cwd, &owned) {
+                Ok(reply) => {
+                    let body = reply.body.trim_end();
+                    if body.is_empty() {
+                        Outcome::Silent
+                    } else {
+                        let style = LineStyle::from_reply_kind(reply.kind);
+                        let lines: Vec<Line> =
+                            body.lines().map(|l| Line::styled(l, style)).collect();
+                        Outcome::PrintAndCopy { lines, text: body.to_string() }
+                    }
+                }
+                Err(e) => Outcome::Print(vec![Line::error(e)]),
+            }
+        }
         "devstream" => match crate::general_util::socket::open("devstream") {
             Ok(sess) => Outcome::Streaming(sess),
             Err(e) => Outcome::Print(vec![Line::error(e)]),
@@ -207,6 +240,7 @@ pub fn route(input: &str, session: &mut Session) -> Outcome {
         "tail" => core_commands::tail::run(&args, session),
         "wc" => core_commands::wc::run(&args, session),
         "last" => core_commands::last::run(&args, session),
+        "t" => core_commands::t::run(&args, session),
         "s" | "settings" => core_commands::settings::run(),
         "help" => core_commands::help::run(),
         "whitelist" => core_commands::whitelist::run(),

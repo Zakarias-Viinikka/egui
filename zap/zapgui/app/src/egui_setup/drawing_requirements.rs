@@ -905,6 +905,27 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                 .galley(rect.min + egui::vec2(CHIP_PAD_X, CHIP_PAD_Y), g, color);
         }
 
+        if let Some(c) = chain.as_ref() {
+            let copy_rect = egui::Rect::from_min_max(
+                layout.caption.left_top(),
+                egui::pos2(layout.caption.center().x, layout.caption.bottom()),
+            );
+            let caption_resp = ui.interact(
+                copy_rect,
+                egui::Id::new("caption_copy_path"),
+                egui::Sense::hover(),
+            );
+            if caption_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                if ui.input(|i| i.pointer.secondary_clicked()) {
+                    let display_idx = c.display_index(self.shown_step);
+                    if let Some(step) = c.steps.get(display_idx) {
+                        popup::notify_copied("Path", &step.path.display().to_string());
+                    }
+                }
+            }
+            caption_resp.on_hover_text("Right-click to copy path");
+        }
         if chain.is_some() {
             if glass_button::pill_ui(
                 ui,
@@ -1791,6 +1812,26 @@ impl NecessaryStructForEgui {
         } else {
             "full file"
         };
+        {
+            let copy_rect = egui::Rect::from_min_max(
+                layout.caption.left_top(),
+                egui::pos2(layout.caption.center().x, layout.caption.bottom()),
+            );
+            let caption_resp = ui.interact(
+                copy_rect,
+                egui::Id::new("surface_caption_copy_path"),
+                egui::Sense::hover(),
+            );
+            if caption_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                if ui.input(|i| i.pointer.secondary_clicked()) {
+                    if let Some(f) = review.files.get(self.surface_step) {
+                        popup::notify_copied("Path", &f.path.display().to_string());
+                    }
+                }
+            }
+            caption_resp.on_hover_text("Right-click to copy path");
+        }
         if glass_button::pill_ui(
             ui,
             layout.pill_center,

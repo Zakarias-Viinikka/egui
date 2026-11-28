@@ -341,12 +341,70 @@ fn private_cwd() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// The inline rule. `old` has been checked as a plain identifier, so it
-/// needs no escaping. A lifetime or a loop label is an identifier node
-/// inside a `lifetime` or `label` node, so those are excluded.
-fn rule_text(old: &str) -> String {
-    format!(
-        "id: zap-rename
+/// The source languages astgrep rename can touch. One scan per language
+/// that actually appears in the folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Lang {
+    Rust,
+    JavaScript,
+    TypeScript,
+    Html,
+    Css,
+}
+impl Lang {
+    fn from_extension(ext: &str) -> Option<Self> {
+        Some(match ext.to_ascii_lowercase().as_str() {
+            "rs" => Self::Rust,
+            "js" | "jsx" | "mjs" | "cjs" => Self::JavaScript,
+            "ts" | "tsx" => Self::TypeScript,
+            "html" | "htm" => Self::Html,
+            "css" => Self::Css,
+            _ => return None,
+        })
+    }
+}
+/// Walk `folder`, skip target/.git/dot-dirs (same rule as
+/// skipped_component), and return the languages that have at least one
+/// file with a matching extension. Empty means nothing astgrep can
+/// touch, which is an error before the scan.
+fn present_languages(folder: &Path) -> std::collections::HashSet<Lang> {
+    use std::collections::HashSet;
+    let mut langs: HashSet<Lang> = HashSet::new();
+    let mut stack: Vec<PathBuf> = vec![folder.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name == "target" || name == ".git" {
+                continue;
+            }
+            if name.starts_with('.') && name.len() > 1 {
+                continue;
+            }
+            let path = e.path();
+            match e.file_type() {
+                Ok(t) if t.is_dir() => stack.push(path),
+                Ok(t) if t.is_file() => {
+                    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+                        if let Some(l) = Lang::from_extension(ext) {
+                            langs.insert(l);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    langs
+}
+/// The inline rule, per language. `old` has been checked as a plain
+/// identifier, so it needs no escaping. Rust excludes lifetimes and
+/// loop labels because they read as identifier nodes.
+fn rule_text(old: &str, lang: Lang) -> String {
+    match lang {
+        Lang::Rust => format!(
+            "id: zap-rename
 language: rust
 severity: hint
 message: zap rename
@@ -364,7 +422,61 @@ rule:
             - kind: lifetime
             - kind: label
 "
-    )
+        ),
+        Lang::JavaScript => format!(
+            "id: zap-rename
+language: javascript
+severity: hint
+message: zap rename
+rule:
+  all:
+    - regex: '^{old}$'
+    - any:
+        - kind: identifier
+        - kind: property_identifier
+        - kind: shorthand_property_identifier
+        - kind: shorthand_property_identifier_pattern
+"
+        ),
+        Lang::TypeScript => format!(
+            "id: zap-rename
+language: typescript
+severity: hint
+message: zap rename
+rule:
+  all:
+    - regex: '^{old}$'
+    - any:
+        - kind: identifier
+        - kind: type_identifier
+        - kind: property_identifier
+        - kind: shorthand_property_identifier
+        - kind: shorthand_property_identifier_pattern
+"
+        ),
+        Lang::Html => format!(
+            "id: zap-rename
+language: html
+severity: hint
+message: zap rename
+rule:
+  all:
+    - regex: '^{old}$'
+    - kind: tag_name
+"
+        ),
+        Lang::Css => format!(
+            "id: zap-rename
+language: css
+severity: hint
+message: zap rename
+rule:
+  all:
+    - regex: '^{old}$'
+    - kind: class_name
+"
+        ),
+    }
 }
 
 /// Accepts a stream (one object per line) or an array.
@@ -396,13 +508,14 @@ fn scan_with(
     bin: &Path,
     folder: &Path,
     old: &str,
+    lang: Lang,
     timeout: Duration,
 ) -> Result<Vec<RawMatch>, String> {
     let cwd = private_cwd()?;
     let mut cmd = Command::new(bin);
     cmd.current_dir(&cwd)
         .args(["scan", "--color", "never", "--json=stream", "--inline-rules"])
-        .arg(rule_text(old))
+        .arg(rule_text(old, lang))
         .arg(folder);
     let cap = run_capture(&mut cmd, timeout, MAX_STDOUT_BYTES)
         .map_err(|e| run_error_text(e, timeout))?;
@@ -537,9 +650,23 @@ pub fn plan(
     hidden: &HiddenSet,
     read: &mut dyn FnMut(&Path) -> Result<Option<String>, String>,
 ) -> Result<Vec<FileEdit>, String> {
+    if !folder.is_dir() {
+        return Err(format!("{} is not a folder", folder.display()));
+    }
     let bin = find_binary()?;
-    let matches = scan_with(&bin, folder, old, SCAN_TIMEOUT)?;
-    edits_from(&matches, folder, old, new, hidden, read)
+    let langs = present_languages(folder);
+    if langs.is_empty() {
+        return Err(format!(
+            "no .rs, .js, .ts, .html or .css files under {}",
+            folder.display()
+        ));
+    }
+    let mut all: Vec<RawMatch> = Vec::new();
+    for lang in langs {
+        let mut m = scan_with(&bin, folder, old, lang, SCAN_TIMEOUT)?;
+        all.append(&mut m);
+    }
+    edits_from(&all, folder, old, new, hidden, read)
 }
 
 #[cfg(test)]
@@ -809,7 +936,7 @@ mod tests {
         let dir = tmp();
         let bin = fake_ast_grep(&dir, "ast-grep 9.9.9", "--inline-rules --json", "exec sleep 5");
         let started = Instant::now();
-        let err = scan_with(&bin, &dir, "a", Duration::from_millis(1200))
+        let err = scan_with(&bin, &dir, "a", Lang::Rust, Duration::from_millis(1200))
             .map(|_| ())
             .expect_err("timeout");
         assert!(err.contains("took longer than"), "got: {err}");

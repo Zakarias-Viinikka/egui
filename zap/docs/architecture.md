@@ -66,8 +66,10 @@ zapcli/app_core/src/command_router/:
   forwards a chain block; cargo and run live inline in mod.rs.
 
 zapcli/app_core/src/general_util/:
-- socket.rs - open, open_cargo, open_run, open_chain_run, send,
-  Session (writer clone, cancel flag, frame channel).
+- socket.rs - open, open_frame, open_cargo, open_run, open_chain_run,
+  send, send_frame, send_rg, Session (writer clone, cancel flag,
+  frame channel). open and send wrap the Frame-typed versions so a
+  caller with a non-Request frame (RgRun) can send it.
 - path_parsing.rs - resolve, split_quoted, home_dir.
 - instance_guard.rs - flags a second launch writes to the running
   zapcli: cd, focus. The UI takes them once per frame.
@@ -82,11 +84,18 @@ Frames on the socket, defined in zap_wire/src/lib.rs:
 [kind: u8][length: u32 LE][bytes: length UTF-8]
 
 FrameKind is the byte. Request kinds (zapcli -> zapgui): Request,
-Cancel, CargoRun, RunFile, ChainRun. Response kinds (zapgui ->
+Cancel, CargoRun, RunFile, ChainRun, RgRun. Response kinds (zapgui ->
 zapcli): Reply (legacy, unclassified), Notice, StreamOpen,
 StreamData, StreamClear, StreamClose, StreamDoneClassified, and one
 per ReplyKind (ReplyOk through ReplyTimedout). The legacy StreamDone
 still decodes. See docs/reply_format.md.
+
+RgRun carries <cwd>\0<pattern>[\0<path>] on the same NUL-separated
+shape CargoRun and RunFile use. It is one shot, not a stream:
+zapgui runs rg, reads stdout and stderr, filters any hidden path that
+slipped through as --glob exclusions (symlink), and replies with a
+single ReplyOk or ReplyError. Filtering now happens before rg opens
+files (see docs/config.md on hidden.txt), not after.
 
 One connection carries one request. A plain request is: zapcli sends
 Request, zapgui replies with one Reply* frame, the connection closes.
