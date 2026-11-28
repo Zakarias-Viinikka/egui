@@ -1,72 +1,82 @@
 # UI
-
 ## Layout
-
-Full screen. On startup no chat is open: the main pane is empty and there is no chatbox
-until New chat + or a saved chat is selected.
-
+Full screen. On startup the oldest saved chat is opened if there is one; with no saved
+chats the main pane is empty and there is no chatbox until New chat + or Ctrl+N.
 - **Left sidebar:** saved chats, with the current unsaved chat pinned above them (a chat is
-  saved on its first message). Header: New chat +, ⚙ Settings, and a Fake button while the
-  fake model is on (`testing.md`). Click selects. Double-click, right-click or `…` renames
-  or deletes (inline Yes/No). New, select and delete-current are blocked while busy.
-- **Main pane:** shows only the latest turn. Top right: `context: N turns`. The reply scroll
+  saved on its first message). Header: New chat +, the gear Settings button, and a Fake
+  button while the fake model is on (see testing.md). Click selects. Double-click,
+  right-click or the ... menu renames or deletes (inline Yes/No). New, select and
+  delete-current are blocked while busy.
+- **Main pane:** shows only the latest turn. Top right: context: N turns. The reply scroll
   area fills the space above the bottom panel.
-- **Right column:** one row per turn, scrolled to the newest. Clicking a row shows that turn
-  read-only with a Go back button and the same `context` label; the chatbox is hidden
-  meanwhile.
-
+- **Right column:** one row per turn, scrolled to the newest. An interrupted turn shows a x
+  after its number. Clicking a row shows that turn read-only with a Go back button and the
+  same context label; the chatbox is hidden meanwhile.
 ### Main pane bottom panel
-
-An `egui::Panel::bottom`, so the reply area never draws under it. Top to bottom: red status
-line, storage error, shell output, shell-running spinner, pending block, zap-running
+An egui::Panel::bottom, so the reply area never draws under it. Top to bottom: red status
+line, storage error, shell output (or the running shell), pending block, zap-running
 spinner, Stop button (while busy), chatbox.
-
 ## Auto turns
-
-- Reply that was an auto-run read: right-column row reads `N · read`, dimmed, with a thin
+- Reply that was an auto-run read: right-column row reads N (dot) read, dimmed, with a thin
   grey solid border; the history view heading is "Assistant (auto-run read, no approval)".
-- User message written by the app: amber line "auto-sent by the app: <label>" above it in
-  the main pane, `N · auto-sent` in the right column, "App, auto-sent (<label>)" in the
+- User message written by the app: amber line "auto-sent by the app: label" above it in
+  the main pane, N (dot) auto-sent in the right column, "App, auto-sent (label)" in the
   history view.
-- Not built: a dashed border, and a one-line summary such as `read src/main.rs`.
-
+- Not built: a dashed border on auto-run turns.
 ## Chatbox
-
 - Enter sends. Capped at 150 pt, then scrolls.
-- Focus: Ctrl+F, and automatically after Approve, Deny, Dismiss and Send to model.
-- Not built: large pastes becoming attachment chips (threshold in `decisions.md`).
-
+- A single paste of 1000 characters or more becomes a chip instead of going into the
+  text. Chips sit at the top of the chatbox inside its border; the box grows to fit them.
+  Each shows "pasted N chars" with a small x. Click a chip to preview the full text in a
+  window; click x to remove it. Chips are cleared on send, New chat, select chat, and
+  delete current chat.
+- After a message with chips is sent, the chips display top-right above the typed
+  message in the main pane and in the history view. Clicking one still opens the preview.
+  The full chip bodies are prepended to the typed text when the request is built.
+- Focus: Ctrl+F, and automatically after Approve, Deny (once the reason box has sent),
+  Dismiss, Send to model, Stop, and Enter/Ctrl+Space in the reason box.
+- Not built: large pastes becoming attachment chips (threshold in decisions.md).
 ## Pending block
-
-A framed box with an opaque fill tinted to its accent: `zap` blue, `shell` amber. A 1.5 px
-accent stroke, a monospace wrapped body, and Deny / Approve buttons on the right. Bodies
-over 12 lines scroll in an area capped at 180 pt; shorter ones draw as a plain label.
-
+A framed box with an opaque fill tinted to its accent: Zap blue, Shell amber. 1.5 px
+accent stroke. Title row is a big, bold, centered heading (Zap or Shell) tinted to the
+accent; the Shell title also carries a small terminal icon to the left of the word. Body
+is monospace, wrapped. Bodies over 12 lines scroll in an area capped at 180 pt; shorter
+ones draw as a plain label.
+Below the body, a right-aligned row has Approve and Deny. Clicking Deny (or pressing Esc
+on the pending block) swaps the buttons for an inline reason box: "Reason (optional):"
+plus a single-line text field. Ctrl+Space or Enter sends denied, not run. reason: <reason>,
+or bare denied, not run when the box is empty. Esc cancels back to Approve/Deny.
 ## Shell output
-
-A `shell output` group with the exit code, stdout and stderr, in a scroll area capped at
-180 pt. Buttons: Send to model and Dismiss.
-
-## Thinking display (not built)
-
-The reasoning stream goes into a buffer. The UI shows one snippet at a time, replaced about
-every 1.5 s regardless of network speed. The final answer is never acted on while
-streaming; parse and act after the stream finishes.
-
+Two states. Running: the group reads "shell running" with a spinner and "Esc to interrupt"
+on the right, with live output streaming into a scroll area capped at 180 pt, stuck to the
+bottom. Done: exit code, stdout and stderr in the same capped scroll area, plus Send to
+model and Dismiss buttons.
+## Thinking display
+Reasoning chunks arrive on the stream before the answer. They collect in a buffer, and
+the display shows one snippet at a time, replaced about every 1.5 s regardless of network
+speed. Once the answer starts arriving, the buffer is flushed so the final snippet is
+visible even if the timer had not fired. Cleared on every send, Stop, and chat change.
+Shown above the reply. Two states. While reasoning is coming in: a spinner, a bold
+"Thinking" label, and the current snippet in dim italic, all clickable. Once reasoning
+is over (content started, Stop, or a failed stream): a smaller "Stopped Thinking" label,
+clickable. Clicking either state opens a window with a frozen snapshot of the full
+reasoning trace as it stood at the moment of the click; the model keeps thinking in the
+background, the snapshot does not update. The section clears on the next send or chat
+change. The clickable pieces use the standard egui selectable-label style, so their
+background and text highlight on hover, and the cursor switches to a pointing hand.
 ## Keyboard
-
 | Key | Action |
 |---|---|
-| Enter | Send (in the chatbox) |
-| Ctrl+Space | Approve the pending block; else send pending shell output; else send "continue" |
-| Esc | Deny the pending block; else dismiss shell output |
-| Ctrl+S | Stop |
+| Enter | Send (in the chatbox); also sends the deny reason when the reason box is open |
+| Ctrl+Space | In the deny reason box: send the deny. Else approve the pending block; else send pending shell output; else send continue |
+| Esc | In the deny reason box: cancel. Else a pending block: open the reason box. Else a running shell: interrupt. Else dismiss shell output |
+| Ctrl+S | Stop (interrupts streaming, a running shell, or a running zap chain) |
 | Ctrl+F | Focus the chatbox (leaves an old-turn view) |
-
+| Ctrl+N | New chat |
 ## Scroll areas
+Every scroll area has an explicit id_salt (egui's debug-build ID-clash warning otherwise)
+and a height cap, so a runaway piece of content is at worst slightly ugly, not a broken
+layout. Caps: pending body 180 pt, shell output 180 pt, chatbox 150 pt, status line 80 pt.
+The turn list sticks to the bottom. New UI that can grow with content gets a cap too.
 
-Every scroll area has an explicit `id_salt` (egui's debug-build ID-clash warning otherwise)
-and a height cap. Caps: pending body 180 pt, shell output 180 pt, chatbox 150 pt, status
-line 80 pt. The turn list sticks to the bottom. New UI that can grow with content gets a
-cap too. The sidebar, settings window and Fake window have none yet, and the bottom panel
-has no max height.
+Still to add: sidebar, settings window, Fake window, bottom panel.

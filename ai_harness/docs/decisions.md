@@ -1,42 +1,53 @@
 # Decisions
-
 ## Defaults (change freely, note it here)
-
 | Item | Default |
 |---|---|
-| Zap / shell markers | `©©` and `¥¥` |
+| Zap / shell markers | The two-character markers defined in reply.rs (see reply_format.md) |
 | Zap error retry cap | 3 in a row |
 | Format error cap | 3 in a row (decided) |
 | Read chain cap | 10 requests in a row (decided) |
 | Empty denial | Sends "denied, not run" |
 | Thinking snippet interval | About 1.5 seconds |
 | Paste-as-attachment threshold | About 1,000 characters |
-| Storage | One JSON file per chat in `<XDG_DATA_HOME or ~/.local/share>/ai_harness/chats/<id>.json` |
-| API key | `<config>/ai_harness/api_key` (mode 0600). `DEEPSEEK_API_KEY` is a fallback. |
-| Crate split | See `architecture.md` (proposal) |
-
+| Storage | One JSON file per chat in <XDG_DATA_HOME or ~/.local/share>/ai_harness/chats/<id>.json |
+| API key | <config>/ai_harness/api_key (mode 0600). DEEPSEEK_API_KEY is a fallback. |
+| Crate split | See architecture.md (proposal) |
+| System prompt file | <config>/ai_harness/system_prompt.md, edited from the Settings text area |
 ## Decided
-
 - The DeepSeek system prompt is written and stored by the user, not in this project.
 - Zap is a black box. Changes to zap are separate work.
 - A turn is one user message plus its reply (a struct, not a flat list).
-- `current` is `Option<Chat>`. No chat is open at startup or after deleting the current
-  one; the main pane is empty then.
+- current is Option<Chat>. At startup the oldest saved chat is opened if there is one;
+  after deleting the current chat the main pane is empty. Ctrl+N opens a new chat.
 - Full history is sent on every request.
 - The zap socket client inlines the frame format. The scratch working folder is
-  `/tmp/ai_harness_scratch`. Details in `zap_integration.md`.
-- Fake responses stay on until the API key is wired (`USE_FAKE_RESPONSES` in `deepseek.rs`).
-  See `testing.md`.
-- UI decisions (shortcuts, scroll caps, focus) are in `ui.md`.
-
+  /tmp/ai_harness_scratch. Details in zap_integration.md.
+- Fake responses stay on until the API key is wired (USE_FAKE_RESPONSES in deepseek.rs).
+  See testing.md.
+- UI decisions (shortcuts, scroll caps, focus) are in ui.md.
+- Deny opens an inline reason box in the pending block; Ctrl+Space or Enter sends the deny,
+  Esc cancels the box. Details in ui.md and turn_flow.md.
+- Interrupted replies are saved with interrupted = true; the partial text goes in
+  reply. The turn list shows a x after the turn number. Details in ui.md and turn_flow.md.
+- Esc or Ctrl+S interrupts a running shell block (SIGINT to its process group, like Ctrl+C).
+  Details in turn_flow.md.
+- No shell timeout and no output-size cap. Interrupting a runaway command is the user's
+  job (Esc or Ctrl+S); deciding what output to forward to the model is the user's job.
+  Details in turn_flow.md.
+- Typing while the app is busy stays as it is today: the chatbox accepts input, but Enter
+  is ignored until the current streaming, zap or shell run finishes. The user interrupts
+  (Ctrl+S) to send.
+- After a zap error report goes back, the model's next zap block auto-runs without harness
+  approval. zapgui still shows the diff, so the second review gate does the work. The
+  3-in-a-row zap error cap still applies. Details in turn_flow.md.
+- No per-read summary in the turn list. The label stays N (dot) read; the file or chain is
+  not named. The dim label and thin grey border stay.
+- Pre-approved shell commands are a per-chat list of exact commands. The list persists with
+  the chat and is not shared between chats. No cap on auto-approved runs. Created by
+  AI proposal (one command per propose block) or added from a user-managed defaults list
+  in Settings. Removable via a manage UI in the main pane. A normal shell block whose
+  command matches an entry (byte-exact after trimming outer whitespace) runs and its
+  output auto-sends as the next user message. Details in turn_flow.md and reply_format.md.
 ## Open (ask the user, don't guess)
-
-1. **Shell timeouts and output size limits** for runaway commands or huge output.
-2. **Typing while streaming:** is the chatbox disabled, or does typing trigger Stop?
-   (Today the chatbox accepts input and Enter is ignored while busy.)
-3. **Where the system prompt file lives** and how the app finds it.
-4. **Zap error counter reset:** built to reset on a successful report and on any user
+1. **Zap error counter reset:** built to reset on a successful report and on any user
    message. Confirm.
-5. **Corrected edit after a zap error:** it needs approval today. Should it auto-run?
-6. **Deny:** it sends "denied, not run" immediately today. Should it open the chatbox first
-   so the user can give a reason, as `turn_flow.md` describes?

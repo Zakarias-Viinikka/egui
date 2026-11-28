@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 const APP_DIR: &str = "ai_harness";
 const KEY_FILE: &str = "api_key";
+const PROMPT_FILE: &str = "system_prompt.md";
 
 pub fn config_dir() -> Option<PathBuf> {
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
@@ -50,6 +51,27 @@ pub fn save_api_key(key: &str) -> Result<(), String> {
             .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
     }
     write_private(&path, key).map_err(|e| format!("could not write {}: {e}", path.display()))
+}
+
+pub fn system_prompt_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join(PROMPT_FILE))
+}
+
+/// The saved system prompt, or an empty string when there is none.
+pub fn load_system_prompt() -> String {
+    system_prompt_path()
+        .and_then(|path| fs::read_to_string(path).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_system_prompt(text: &str) -> Result<(), String> {
+    let path =
+        system_prompt_path().ok_or("could not find the config folder (HOME is not set)")?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)
+            .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    }
+    fs::write(&path, text).map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
 #[cfg(unix)]

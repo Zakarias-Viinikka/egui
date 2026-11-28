@@ -16,6 +16,13 @@ pub struct ApiMessage {
 }
 
 impl ApiMessage {
+    pub fn system(content: impl Into<String>) -> Self {
+        Self {
+            role: "system".to_string(),
+            content: content.into(),
+        }
+    }
+
     pub fn user(content: impl Into<String>) -> Self {
         Self {
             role: "user".to_string(),
@@ -50,6 +57,15 @@ struct Request<'a> {
 struct Chunk {
     #[serde(default)]
     choices: Vec<Choice>,
+    /// Set when a mid-stream failure arrives after a 200 OK header.
+    #[serde(default)]
+    error: Option<StreamError>,
+}
+
+#[derive(Deserialize)]
+struct StreamError {
+    #[serde(default)]
+    message: String,
 }
 
 #[derive(Deserialize)]
@@ -66,12 +82,9 @@ struct Delta {
 
 /// Flip to false to talk to the real API again.
 pub const USE_FAKE_RESPONSES: bool = true;
-const FAKE_REPLIES: &[&str] = &[
-    "This is a placeholder reply. The real model isn't wired up yet.",
-    "©©\ncreate /tmp/ai_harness_scratch/fake.txt\n@new\nhello from zap\n@end\n©©",
-    "¥¥\ncd /tmp/ai_harness_scratch && echo hello from shell && pwd\n¥¥",
-    "Broken reply with a ©© that never closes",
-];
+// No scripted-reply table: when the user hasn't typed a trigger, one is
+// picked at random from FAKE_TRIGGERS so a plain conversation still exercises
+// the app.
 /// Triggers for the fake model: type one as the whole message to pick the reply.
 /// (trigger, what it does). Drives the reply logic, the `help` reply and the UI menu.
 pub const FAKE_TRIGGERS: &[(&str, &str)] = &[
@@ -87,6 +100,11 @@ pub const FAKE_TRIGGERS: &[(&str, &str)] = &[
     ("broken", "a broken reply every time (format error cap)"),
     ("brokenonce", "broken once, fine after the correction"),
     ("slow", "long text, slow stream (test Stop)"),
+    ("think", "reasoning then a text answer (one turn)"),
+    (
+        "thinkloop",
+        "reasoning for about a minute then a text answer, every turn",
+    ),
 ];
 
 fn fake_help() -> String {
@@ -101,31 +119,42 @@ const FAKE_READ_PATH: &str = "/home/zakke/ProgStuff/egui/ai_harness/Cargo.toml";
 
 /// Picks a fake reply from the last typed trigger and the latest message.
 /// Returns the text and the delay between streamed chunks in ms.
-fn fake_reply(messages: &[ApiMessage], counter: usize) -> (String, u64) {
+fn fake_reply(messages: &[ApiMessage], counter: usize) -> (String, u64, u64) {
     let last = messages
         .last()
         .map(|m| m.content.trim().to_lowercase())
         .unwrap_or_default();
     if last.starts_with("denied") {
-        return ("Understood, I won't run it.".to_string(), 60);
+        return ("Understood, I won't run it.".to_string(), 0, 60);
     }
-    let mode = messages
-        .iter()
-        .rev()
-        .filter(|m| m.role == "user")
-        .map(|m| m.content.trim().to_lowercase())
-        .find(|c| FAKE_TRIGGERS.iter().any(|(t, _)| *t == c.as_str()));
-    let Some(mode) = mode else {
-        return (FAKE_REPLIES[counter % FAKE_REPLIES.len()].to_string(), 60);
-    };
-    // The latest message is the trigger itself (not a report or a correction).
-    let first = last == mode;
-    let after_error =
-        last.starts_with("zap: nothing was written") || last.starts_with("zap error:");
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
+    // A typed trigger sticks to the chat; with none, pick one from the
+    // help list at random so a plain conversation still exercises the fake.
+    let picked_random = !messages.iter().any(|m| {
+        m.role == "user"
+            && FAKE_TRIGGERS
+                .iter()
+                .any(|(t, _)| t.eq_ignore_ascii_case(m.content.trim()))
+    });
+    let mode = if picked_random {
+        let idx = (nanos as usize).wrapping_add(counter) % FAKE_TRIGGERS.len();
+        FAKE_TRIGGERS[idx].0.to_string()
+    } else {
+        messages
+            .iter()
+            .rev()
+            .filter(|m| m.role == "user")
+            .map(|m| m.content.trim().to_lowercase())
+            .find(|c| FAKE_TRIGGERS.iter().any(|(t, _)| *t == c.as_str()))
+            .unwrap_or_else(|| FAKE_TRIGGERS[0].0.to_string())
+    };
+    // A random pick acts as a first turn so the trigger's real output fires.
+    let first = picked_random || last == mode;
+    let after_error =
+        last.starts_with("zap: nothing was written") || last.starts_with("zap error:");
     let zap = |body: String| format!("©©\n{body}\n©©");
     let create = |lines: &str| {
         zap(format!(
@@ -138,29 +167,38 @@ fn fake_reply(messages: &[ApiMessage], counter: usize) -> (String, u64) {
     );
     let read = zap(format!("cat {FAKE_READ_PATH}"));
     let broken = "Broken reply with a ©© that never closes".to_string();
-    let reply = match mode.as_str() {
-        "help" => fake_help(),
-        "text" => "This is a plain text reply from the fake model.".to_string(),
-        "read" if first => read,
-        "readloop" => read,
-        "edit" if first => create("hello from zap"),
+    let (reply, thinking_ms) = match mode.as_str() {
+        "help" => (fake_help(), 0),
+        "text" => (
+            "This is a plain text reply from the fake model.".to_string(),
+            0,
+        ),
+        "read" if first => (read, 0),
+        "readloop" => (read, 0),
+        "edit" if first => (create("hello from zap"), 0),
         "long" if first => {
             let body: Vec<String> = (1..=20).map(|n| format!("line {n}")).collect();
-            create(&body.join("\n"))
+            (create(&body.join("\n")), 0)
         }
-        "baderr" => bad,
-        "errfix" if first => bad,
-        "errfix" if after_error => create("fixed"),
-        "shell" if first => {
-            "¥¥\ncd /tmp/ai_harness_scratch && echo hello from shell && pwd\n¥¥".to_string()
-        }
-        "broken" => broken,
-        "brokenonce" if first => broken,
-        "slow" => "This is a slow, long reply so you can test Stop. ".repeat(8),
-        _ => "Done. (fake model)".to_string(),
+        "baderr" => (bad, 0),
+        "errfix" if first => (bad, 0),
+        "errfix" if after_error => (create("fixed"), 0),
+        "shell" if first => (
+            "¥¥\ncd /tmp/ai_harness_scratch && echo hello from shell && pwd\n¥¥".to_string(),
+            0,
+        ),
+        "broken" => (broken, 0),
+        "brokenonce" if first => (broken, 0),
+        "slow" => (
+            "This is a slow, long reply so you can test Stop. ".repeat(8),
+            0,
+        ),
+        "think" if first => ("The answer is forty-two.".to_string(), 3_500),
+        "thinkloop" => ("The answer is forty-two.".to_string(), 60_000),
+        _ => ("Done. (fake model)".to_string(), 0),
     };
     let delay = if mode == "slow" { 200 } else { 60 };
-    (reply, delay)
+    (reply, thinking_ms, delay)
 }
 
 /// Runs one streamed request. Always ends by sending `Done` or `Failed`.
@@ -190,7 +228,27 @@ async fn run_fake(messages: &[ApiMessage], send: &impl Fn(StreamEvent)) -> Resul
     use std::time::Duration;
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
     let i = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let (pick, delay_ms) = fake_reply(messages, i);
+    let (pick, thinking_ms, delay_ms) = fake_reply(messages, i);
+    if thinking_ms > 0 {
+        // Stream a reasoning trace before the answer for the requested
+        // duration, cycling the snippets so the display keeps swapping.
+        let snippets = [
+            "Let me think about this. ",
+            "The user asked a question. ",
+            "The simplest answer is probably forty-two. ",
+            "Nothing else comes to mind. ",
+            "I will reply with that. ",
+        ];
+        let deadline = std::time::Instant::now() + Duration::from_millis(thinking_ms);
+        let mut idx = 0;
+        while std::time::Instant::now() < deadline {
+            send(StreamEvent::Reasoning(
+                snippets[idx % snippets.len()].to_string(),
+            ));
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            idx += 1;
+        }
+    }
     let pick = pick.as_str();
     // Stream it a word at a time so the UI exercises the same path as a real reply.
     let mut chunk = String::new();
@@ -260,6 +318,9 @@ fn handle_line(line: &str, send: &impl Fn(StreamEvent)) -> Result<bool, String> 
     }
     let chunk: Chunk =
         serde_json::from_str(data).map_err(|e| format!("bad chunk ({e}): {data}"))?;
+    if let Some(error) = chunk.error {
+        return Err(format!("stream error: {}", error.message));
+    }
     for choice in chunk.choices {
         if let Some(text) = choice.delta.reasoning_content {
             if !text.is_empty() {

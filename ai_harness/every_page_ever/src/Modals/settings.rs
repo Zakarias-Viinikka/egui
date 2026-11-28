@@ -5,6 +5,8 @@ use eframe::egui;
 pub struct SettingsModal {
     open: bool,
     key_input: String,
+    prompt_input: String,
+    prompt_loaded: bool,
     /// (is_error, text)
     message: Option<(bool, String)>,
 }
@@ -13,6 +15,7 @@ impl SettingsModal {
     pub fn open(&mut self) {
         self.open = true;
         self.key_input.clear();
+        self.prompt_loaded = false;
         self.message = None;
     }
 
@@ -22,13 +25,16 @@ impl SettingsModal {
         }
         let mut open = true;
         let mut close_clicked = false;
-
         egui::Window::new("Settings")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
+                if !self.prompt_loaded {
+                    self.prompt_input = controller.system_prompt().to_string();
+                    self.prompt_loaded = true;
+                }
                 ui.label("DeepSeek API key");
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut self.key_input)
@@ -37,7 +43,6 @@ impl SettingsModal {
                         .hint_text("paste your key here"),
                 );
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-
                 ui.add_space(4.0);
                 if controller.has_api_key() {
                     ui.weak("A key is set. Saving a new one replaces it.");
@@ -49,7 +54,6 @@ impl SettingsModal {
                     controller.api_key_location()
                 ));
                 ui.add_space(8.0);
-
                 ui.horizontal(|ui| {
                     let can_save = !self.key_input.trim().is_empty();
                     let clicked = ui
@@ -68,7 +72,29 @@ impl SettingsModal {
                         close_clicked = true;
                     }
                 });
-
+                ui.separator();
+                ui.label("System prompt");
+                ui.weak("Sent as the first message on every request. Empty means no system prompt.");
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.prompt_input)
+                        .desired_rows(6)
+                        .desired_width(340.0)
+                        .hint_text("write the system prompt here"),
+                );
+                ui.weak(format!(
+                    "Stored in {}",
+                    controller.system_prompt_location()
+                ));
+                ui.add_space(4.0);
+                if ui.button("Save prompt").clicked() {
+                    match controller.save_system_prompt(&self.prompt_input) {
+                        Ok(()) => {
+                            self.message =
+                                Some((false, "System prompt saved.".to_string()));
+                        }
+                        Err(error) => self.message = Some((true, error)),
+                    }
+                }
                 if let Some((is_error, text)) = &self.message {
                     let color = if *is_error {
                         egui::Color32::LIGHT_RED
@@ -78,7 +104,6 @@ impl SettingsModal {
                     ui.colored_label(color, text);
                 }
             });
-
         self.open = open && !close_clicked;
         if !self.open {
             // Don't keep the typed key around once the window is closed.

@@ -1,4 +1,5 @@
 //! Owns the tokio runtime and the state the UI reads. No drawing here.
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use crate::chat::{Chat, ChatSummary, DEFAULT_NAME, Turn};
 use crate::deepseek::{self, ApiMessage, StreamEvent};
@@ -27,6 +28,9 @@ pub struct Controller {
     rx: mpsc::Receiver<StreamEvent>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     api_key: Option<String>,
+    /// User-written prompt sent as the first message on every request.
+    /// Empty means no system message is sent.
+    system_prompt: String,
     /// The chat shown in the main pane. None means no chat is open.
     current: Option<Chat>,
     /// Whether `current` has a file on disk. Always false when `current` is None.
@@ -53,8 +57,7 @@ pub struct Controller {
     zap_rx: mpsc::Receiver<(u64, Result<String, String>)>,
     pub shell_running: bool,
     pub shell_output: Option<String>,
-    shell_tx: mpsc::Sender<Result<String, String>>,
-    shell_rx: mpsc::Receiver<Result<String, String>>,
+    shell_run: Option<crate::shell::ShellRun>,
     format_error_count: u32,
     /// Auto-run zap reads so far in the current chain.
     read_count: u32,
@@ -62,18 +65,31 @@ pub struct Controller {
     zap_error_count: u32,
     /// Bumped by Stop. A zap result from an older epoch is dropped.
     zap_epoch: u64,
+    /// The reasoning snippet shown above the reply. Replaced at most every
+    /// 1.5 s so the display does not flicker with each stream chunk.
+    thinking: String,
+    /// Reasoning chunks since the last display swap.
+    thinking_buffer: String,
+    /// Every reasoning chunk received for the current turn, for the full
+    /// trace popup. Cleared on a new send or chat change, not on Stop.
+    thinking_full: String,
+    /// True once reasoning is over for the current turn (content started,
+    /// Stop, Done or Failed). Drives the "Stopped Thinking" state.
+    thinking_done: bool,
+    /// When the display last changed. Paces the swap.
+    thinking_tick: std::time::Instant,
 }
 impl Controller {
     pub fn new(repaint: Arc<dyn Fn() + Send + Sync>) -> Self {
         let (tx, rx) = mpsc::channel();
         let (zap_tx, zap_rx) = mpsc::channel();
-        let (shell_tx, shell_rx) = mpsc::channel();
-        Self {
+        let mut controller = Self {
             runtime: tokio::runtime::Runtime::new().expect("failed to start tokio runtime"),
             tx,
             rx,
             repaint,
             api_key: settings::load_api_key(),
+            system_prompt: settings::load_system_prompt(),
             current: None,
             current_saved: false,
             chats: storage::list(),
@@ -90,17 +106,41 @@ impl Controller {
             zap_rx,
             shell_running: false,
             shell_output: None,
-            shell_tx,
-            shell_rx,
+            shell_run: None,
             format_error_count: 0,
             read_count: 0,
             zap_error_count: 0,
             zap_epoch: 0,
+            thinking: String::new(),
+            thinking_buffer: String::new(),
+            thinking_full: String::new(),
+            thinking_done: false,
+            thinking_tick: std::time::Instant::now(),
+        };
+        // Open the oldest saved chat on startup if there is one.
+        if let Some(oldest) = controller.chats.last().map(|c| c.id.clone()) {
+            controller.select_chat(&oldest);
         }
+        controller
     }
     /// The parsed action waiting for Approve/Deny, if any.
     pub fn pending(&self) -> Option<&Reply> {
         self.pending.as_ref()
+    }
+
+    /// The reasoning snippet shown above the reply.
+    pub fn thinking(&self) -> &str {
+        &self.thinking
+    }
+
+    /// The full reasoning trace for this turn (for the popup).
+    pub fn thinking_full(&self) -> &str {
+        &self.thinking_full
+    }
+
+    /// True once reasoning has ended for the current turn.
+    pub fn thinking_done(&self) -> bool {
+        self.thinking_done
     }
     /// Approve the pending action. A Zap block runs through zapgui's
     /// socket; a Shell block still uses a stub for now.
@@ -114,15 +154,16 @@ impl Controller {
                 if self.shell_running {
                     return;
                 }
-                self.shell_running = true;
-                self.shell_output = None;
-                let tx = self.shell_tx.clone();
-                let repaint = self.repaint.clone();
-                self.runtime.spawn_blocking(move || {
-                    let res = crate::shell::run_block(&block);
-                    let _ = tx.send(res);
-                    (*repaint)();
-                });
+                self.shell_output = Some(String::new());
+                match crate::shell::spawn_block(&block, self.repaint.clone()) {
+                    Ok(run) => {
+                        self.shell_running = true;
+                        self.shell_run = Some(run);
+                    }
+                    Err(e) => {
+                        self.shell_output = Some(format!("shell error: {e}"));
+                    }
+                }
             }
             _ => {}
         }
@@ -148,13 +189,33 @@ impl Controller {
         self.format_error_count = 0;
         self.read_count = 0;
         self.zap_error_count = 0;
+        self.thinking.clear();
+        self.thinking_buffer.clear();
+        self.thinking_full.clear();
+        self.thinking_done = false;
+        self.thinking_tick = std::time::Instant::now();
     }
 
-    /// Deny the pending action. Sends the bare denial sentence.
-    pub fn deny_pending(&mut self) {
-        if self.pending.take().is_some() {
-            self.send("denied, not run".to_string());
+    /// Shows whatever is buffered, even if the 1.5 s swap timer has not fired.
+    fn flush_thinking(&mut self) {
+        if !self.thinking_buffer.is_empty() {
+            self.thinking = std::mem::take(&mut self.thinking_buffer);
         }
+    }
+
+    /// Deny the pending action. `reason` is trimmed; an empty reason sends the
+    /// bare denial sentence.
+    pub fn deny_pending_with_reason(&mut self, reason: &str) {
+        if self.pending.take().is_none() {
+            return;
+        }
+        let reason = reason.trim();
+        let text = if reason.is_empty() {
+            "denied, not run".to_string()
+        } else {
+            format!("denied, not run. reason: {reason}")
+        };
+        self.send(text);
     }
 
     pub fn dismiss_shell_output(&mut self) {
@@ -183,9 +244,12 @@ impl Controller {
         let Some(current) = &self.current else {
             return Vec::new();
         };
-        let mut out = Vec::with_capacity(current.turns.len() * 2);
+        let mut out = Vec::with_capacity(current.turns.len() * 2 + 1);
+        if !self.system_prompt.trim().is_empty() {
+            out.push(ApiMessage::system(self.system_prompt.clone()));
+        }
         for turn in &current.turns {
-            out.push(ApiMessage::user(turn.user.clone()));
+            out.push(ApiMessage::user(expand_chips(&turn.user, &turn.chips)));
             if !turn.reply.is_empty() {
                 out.push(ApiMessage::assistant(turn.reply.clone()));
             }
@@ -348,12 +412,24 @@ impl Controller {
     /// or when no chat is open.
     pub fn send(&mut self, text: String) {
         self.reset_chain_counters();
-        self.send_internal(text, None);
+        self.send_internal(text, None, Vec::new());
+    }
+
+    /// Like `send`, but carries big pastes as chips. Chip bodies are
+    /// prepended to the typed text when the request is built.
+    pub fn send_with_chips(&mut self, text: String, chips: Vec<String>) {
+        self.reset_chain_counters();
+        self.send_internal(text, None, chips);
     }
 
     /// `auto_label` is Some when the app wrote the message (zap report, format
     /// correction) rather than the user.
-    fn send_internal(&mut self, text: String, auto_label: Option<String>) {
+    fn send_internal(
+        &mut self,
+        text: String,
+        auto_label: Option<String>,
+        chips: Vec<String>,
+    ) {
         if self.streaming {
             return;
         }
@@ -378,6 +454,8 @@ impl Controller {
             reply: String::new(),
             auto: false,
             auto_sent: auto_label,
+            interrupted: false,
+            chips,
         });
         self.save_current();
         self.last_user_message = text.clone();
@@ -402,6 +480,20 @@ impl Controller {
             .map(|path| path.display().to_string())
             .unwrap_or_else(|| "(unknown)".to_string())
     }
+    pub fn system_prompt(&self) -> &str {
+        &self.system_prompt
+    }
+    pub fn system_prompt_location(&self) -> String {
+        settings::system_prompt_path()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "(unknown)".to_string())
+    }
+    /// Saves the prompt and starts using it right away.
+    pub fn save_system_prompt(&mut self, text: &str) -> Result<(), String> {
+        settings::save_system_prompt(text)?;
+        self.system_prompt = text.to_string();
+        Ok(())
+    }
     /// Saves the key to the config folder and starts using it right away.
     pub fn save_api_key(&mut self, key: &str) -> Result<(), String> {
         settings::save_api_key(key)?;
@@ -418,10 +510,22 @@ impl Controller {
                 continue;
             }
             match event {
-                // Shown in step 3.
-                StreamEvent::Reasoning(_) => {}
-                StreamEvent::Content(text) => self.reply.push_str(&text),
+                StreamEvent::Reasoning(text) => {
+                    self.thinking_buffer.push_str(&text);
+                    self.thinking_full.push_str(&text);
+                    if self.thinking_tick.elapsed() >= std::time::Duration::from_millis(1500) {
+                        self.thinking = std::mem::take(&mut self.thinking_buffer);
+                        self.thinking_tick = std::time::Instant::now();
+                    }
+                }
+                StreamEvent::Content(text) => {
+                    self.thinking_done = true;
+                    self.flush_thinking();
+                    self.reply.push_str(&text);
+                }
                 StreamEvent::Done => {
+                    self.thinking_done = true;
+                    self.flush_thinking();
                     self.streaming = false;
                     self.stream_handle = None;
                     if let Some(current) = &mut self.current {
@@ -473,7 +577,11 @@ impl Controller {
                                 let correction = format!(
                                     "Format error: {e}. One block per message, and no text alongside a block. Resend."
                                 );
-                                self.send_internal(correction, Some("format correction".to_string()));
+                                self.send_internal(
+                                    correction,
+                                    Some("format correction".to_string()),
+                                    Vec::new(),
+                                );
                             } else {
                                 self.status = Status::Failed(format!(
                                     "{FORMAT_ERROR_CAP} format errors in a row. Waiting for you."
@@ -483,6 +591,7 @@ impl Controller {
                     }
                 }
                 StreamEvent::Failed(message) => {
+                    self.thinking_done = true;
                     self.streaming = false;
                     self.stream_handle = None;
                     self.status = Status::Failed(message);
@@ -515,14 +624,18 @@ impl Controller {
                 self.zap_error_count = 0;
             }
             let label = if is_error { "zap error report" } else { "zap report" };
-            self.send_internal(text, Some(label.to_string()));
+            self.send_internal(text, Some(label.to_string()), Vec::new());
         }
-        while let Ok(res) = self.shell_rx.try_recv() {
-            self.shell_running = false;
-            self.shell_output = Some(match res {
-                Ok(s) => s,
-                Err(e) => format!("shell error: {e}"),
-            });
+        if let Some(run) = self.shell_run.take() {
+            let finished = run.done.load(Ordering::SeqCst);
+            if let Ok(buf) = run.output.lock() {
+                self.shell_output = Some(buf.clone());
+            }
+            if finished {
+                self.shell_running = false;
+            } else {
+                self.shell_run = Some(run);
+            }
         }
     }
 
@@ -534,6 +647,11 @@ impl Controller {
             self.zap_epoch += 1;
             self.zap_running = false;
         }
+        if self.shell_running {
+            if let Some(run) = &self.shell_run {
+                crate::shell::interrupt(run);
+            }
+        }
         if !self.streaming {
             return;
         }
@@ -542,12 +660,42 @@ impl Controller {
         }
         while self.rx.try_recv().is_ok() {}
         self.streaming = false;
+        self.thinking.clear();
+        self.thinking_buffer.clear();
+        self.thinking_done = true;
+        if let Some(current) = &mut self.current {
+            if let Some(turn) = current.turns.last_mut() {
+                turn.reply = self.reply.clone();
+                turn.interrupted = true;
+            }
+        }
+        self.save_current();
         if matches!(self.status, Status::Streaming) {
             self.status = Status::Idle;
         }
     }
 
 }
+/// Prepends chip bodies to the typed user text with a blank line separator.
+/// Empty chips means the user text goes out unchanged.
+fn expand_chips(user: &str, chips: &[String]) -> String {
+    if chips.is_empty() {
+        return user.to_string();
+    }
+    let mut out = String::new();
+    for (i, chip) in chips.iter().enumerate() {
+        if i > 0 {
+            out.push_str("\n\n");
+        }
+        out.push_str(chip);
+    }
+    if !user.trim().is_empty() {
+        out.push_str("\n\n");
+        out.push_str(user);
+    }
+    out
+}
+
 /// A chat's first name: the first line of its first message, cut to 40 characters.
 fn title_from(text: &str) -> String {
     const MAX: usize = 40;

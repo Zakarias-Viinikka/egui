@@ -13,6 +13,14 @@ pub struct Turn {
     /// such as "zap error report".
     #[serde(default)]
     pub auto_sent: Option<String>,
+    /// The reply was cut short by Stop. The partial text is in `reply`.
+    #[serde(default)]
+    pub interrupted: bool,
+    /// Big pastes that go with this message. Each entry is the full pasted
+    /// text. The UI shows one chip per entry; the API request prepends the
+    /// bodies before the typed user text. Empty means the message had none.
+    #[serde(default)]
+    pub chips: Vec<String>,
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Chat {

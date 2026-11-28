@@ -1,67 +1,88 @@
 # Turn flow
-
 The model does one thing at a time. Each turn is based on the actual result of the
 previous one. Everything the app sends back (zap report, denial, shell output, correction,
 "continue") is a plain user message in the next turn.
-
 ## Text-only reply
-
 The chain stops and waits. The user types a reply or presses Continue (Ctrl+Space with
 nothing pending), which sends "continue".
-
 ## Zap read
-
-- Auto-runs with no approval. Read or edit is decided by `reply::is_read`.
+- Auto-runs with no approval. Read or edit is decided by reply.rs is_read.
 - The report goes straight back and the next reply arrives automatically. The turn is
-  marked `auto`.
+  marked auto.
 - **Cap: 10 reads in a row** (requests, not files). The 11th is not run; a red message
   shows and the chain waits. Continue lets it go on.
 - Resets on a non-read reply, any user message (including Continue and deny), and
   new/select/delete chat.
-
 ## Zap edit (not a read)
-
 1. The app shows the pending block.
 2. **Approve:** it runs through zapgui and the report (success or error) goes back
    automatically.
-   - On a zap error the report is sent with no extra approval. The model's corrected edit
-     still needs approval (open question in `decisions.md`).
+   - On a zap error the report is sent back automatically. The model's next zap block then
+     auto-runs without harness approval, because zapgui still shows the diff, so the
+     second review gate does the work. Only zap blocks get this; a shell block after a
+     zap error still goes through normal approval.
    - **Cap: 3 zap errors in a row** *(default)*. The 3rd is not sent; a red message shows
      and the chain waits. Resets on a successful report and on any user message.
-3. **Deny:** currently sends "denied, not run" immediately. Planned: the chatbox opens so the
-   user can say why, and an empty denial sends the bare sentence (see `decisions.md`).
-
+3. **Deny:** opens an inline reason box in the pending block. Ctrl+Space or Enter sends
+   denied, not run. reason: <reason> (or bare denied, not run if the box is empty).
+   Esc cancels the box back to Approve/Deny.
 The next reply may be another command. It still needs approval unless it is a read.
-
 ## Shell block
-
-1. The app shows the pending block. Each block starts with its own `cd` and runs as a fresh
+1. The app shows the pending block. Each block starts with its own cd and runs as a fresh
    process, so the preview shows where it runs.
-2. **Approve:** it runs and the output is shown to the user.
-3. The model does **not** see the output automatically. The user sends it (Ctrl+Space or
+2. **Approve:** it runs. Output streams live into the shell-output panel; the panel reads
+   "shell running" with a spinner and "Esc to interrupt" until the process exits.
+3. **Interrupt:** while running, Esc or Ctrl+S sends SIGINT to the shell's process group
+   (what Ctrl+C does in a terminal). Output produced so far stays visible.
+4. Once the process exits, the panel shows the exit code plus stdout and stderr, with
+   Send to model and Dismiss buttons.
+5. The model does **not** see the output automatically. The user sends it (Ctrl+Space or
    Send to model), dismisses it (Esc), or types their own message.
-4. Never retried automatically.
-5. **Deny:** same as zap.
+6. Never retried automatically.
+7. **Deny:** same as zap.
+8. No timeout, no output-size cap. A runaway command is interrupted by the user (Esc or
+   Ctrl+S). Huge output stays in the panel until the user sends or dismisses it.
+
+## Pre-approved commands
+A chat can carry a list of exact shell commands the user has pre-approved. The list lives
+on the Chat, persists with it across restarts, and is per-chat. It is never shared between
+chats.
+
+The list grows in two ways: the model proposes an addition, or the user adds an entry from
+a defaults list kept in Settings. The user removes entries any time from a manage UI in
+the main pane.
+
+Propose. The model sends one propose-pre-approval block per command. The block body is
+the exact shell command to pre-approve. The app shows it in the same pending UI as zap and
+shell: title "Pre-approve", body is the command, Approve and Deny with the usual reason
+box. Approve adds the command to the current chat's list and sends the model the message
+"pre-approved". Deny sends "pre-approval denied" (with the reason when the box was used).
+
+List. The model sends one list-pre-approvals block. The app replies with the exact
+commands currently on the chat, one per line, or "none".
+
+Run. The model sends a normal shell block. The app trims outer whitespace from the command
+and looks for a byte-exact match in the current chat's list (no substring, no case
+folding). Match: the block runs and its output auto-sends as the next user message (the
+shell output panel is skipped). No match: the block goes through normal shell approval.
+No cap on how many auto-approved runs fire in a row.
+
+Defaults. Settings holds a list of default commands. The manage UI has an "add from
+defaults" affordance for one-click adding. Nothing is auto-added; the user picks.
 
 ## Format errors
-
 Nothing runs. The app sends "Format error: <reason>. One block per message, and no text
 alongside a block. Resend." **Cap: 3 in a row**, then a red message and the chain waits.
 Resets on any valid reply and any user message.
-
 ## Stop
-
-Aborts the in-flight request and ignores the result of a running zap chain (the chain
-itself still finishes in zapgui). The partial reply stays on screen, is not stored in
-history and is never executed. Not built: flagging interrupted replies in history, focusing
-the chatbox after Stop.
-
+Aborts the in-flight request, ignores the result of a running zap chain (the chain itself
+still runs in zapgui), and sends SIGINT to any running shell (same as Ctrl+C). The partial
+reply is saved on the turn (interrupted = true), so history carries exactly what the model
+had produced when it was cut. The turn list shows a x after the turn number. The chatbox
+focuses.
 ## Continue
-
 Sends "continue" and resets every counter.
-
 ## Counters
-
 | Counter | Cap | Resets on |
 |---|---|---|
 | Reads in a row | 10 | non-read reply, any user message, chat change |

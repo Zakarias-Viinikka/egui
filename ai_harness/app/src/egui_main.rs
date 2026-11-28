@@ -20,6 +20,7 @@ pub fn run() -> eframe::Result<()> {
         Box::new(move |cc| {
             // runs ONE time
             cc.egui_ctx.set_theme(eframe::egui::ThemePreference::Dark);
+            egui_extras::install_image_loaders(&cc.egui_ctx);
             draw_once_on_startup(&cc.egui_ctx, post_init_options);
             // runs ONE time. Hands the App to eframe.
             // After this, eframe calls App::ui every frame, forever.

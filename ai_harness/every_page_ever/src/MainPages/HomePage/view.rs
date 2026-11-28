@@ -8,6 +8,8 @@ const SIDEBAR_WIDTH: f32 = 220.0;
 const RIGHT_COLUMN_WIDTH: f32 = 180.0;
 /// Longest chat name drawn in the sidebar before it is cut with an ellipsis.
 const NAME_CHARS: usize = 22;
+/// A single paste at or above this many characters becomes a chip.
+const PASTE_CHIP_CHARS: usize = 1000;
 
 struct RenameState {
     id: String,
@@ -24,6 +26,17 @@ pub struct HomePageState {
     focus_chatbox: bool,
     viewing_turn: Option<usize>,
     show_triggers: bool,
+    /// A snapshot of the full reasoning trace, open in a window. None means
+    /// the window is closed.
+    thinking_popup: Option<String>,
+    /// Big pastes queued in the composer, one chip per entry. Sent with the
+    /// next message; cleared on send or chat change.
+    pending_chips: Vec<String>,
+    /// The pasted content shown in the preview window, if open.
+    chip_preview: Option<String>,
+    deny_reason_open: bool,
+    deny_reason: String,
+    deny_reason_needs_focus: bool,
 }
 
 enum RowAction {
@@ -71,9 +84,86 @@ pub fn draw(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Contr
 
     state.settings.draw(ui.ctx(), controller);
     draw_triggers(ui.ctx(), state, controller);
+    draw_thinking_popup(ui.ctx(), state);
+    draw_chip_preview(ui.ctx(), state);
+}
+fn draw_chip_preview(ctx: &egui::Context, state: &mut HomePageState) {
+    let Some(snapshot) = state.chip_preview.clone() else {
+        return;
+    };
+    let mut open = true;
+    egui::Window::new("Pasted content")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(true)
+        .default_width(500.0)
+        .show(ctx, |ui| {
+            ui.weak("Read-only. Close to return.");
+            egui::ScrollArea::vertical()
+                .id_salt("chip_preview_scroll")
+                .max_height(400.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(&snapshot).monospace())
+                            .wrap_mode(egui::TextWrapMode::Wrap),
+                    );
+                });
+        });
+    if !open {
+        state.chip_preview = None;
+    }
+}
+/// Right-aligned chips for a sent message (main pane and history). Each chip
+/// shows only the size; clicking opens the full text in the preview window.
+fn draw_sent_chips(ui: &mut egui::Ui, chips: &[String], preview: &mut Option<String>) {
+    if chips.is_empty() {
+        return;
+    }
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+        for i in (0..chips.len()).rev() {
+            let n = chips[i].chars().count();
+            if ui
+                .selectable_label(false, format!("pasted {n} chars"))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("click to preview")
+                .clicked()
+            {
+                *preview = Some(chips[i].clone());
+            }
+        }
+    });
 }
 
 /// Window listing the fake model's trigger words. Clicking one fills the chatbox.
+fn draw_thinking_popup(ctx: &egui::Context, state: &mut HomePageState) {
+    let Some(snapshot) = state.thinking_popup.clone() else {
+        return;
+    };
+    let mut open = true;
+    egui::Window::new("Thinking (snapshot)")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(true)
+        .default_width(500.0)
+        .show(ctx, |ui| {
+            ui.weak("Frozen at the moment you clicked. Close and reopen to refresh.");
+            egui::ScrollArea::vertical()
+                .id_salt("thinking_popup_scroll")
+                .max_height(400.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(&snapshot).italics())
+                            .wrap_mode(egui::TextWrapMode::Wrap),
+                    );
+                });
+        });
+    if !open {
+        state.thinking_popup = None;
+    }
+}
+
 fn draw_triggers(ctx: &egui::Context, state: &mut HomePageState, controller: &Controller) {
     if !state.show_triggers {
         return;
@@ -115,6 +205,7 @@ fn draw_chat_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut
         state.focus_chatbox = true;
         state.viewing_turn = None;
         state.input.clear();
+        state.pending_chips.clear();
         controller.new_chat();
     }
     ui.separator();
@@ -138,6 +229,7 @@ fn draw_chat_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut
                         state.pending_delete = None;
                         if entry.is_current {
                             state.viewing_turn = None;
+                            state.pending_chips.clear();
                         }
                         controller.delete_chat(&entry.id);
                     }
@@ -183,6 +275,7 @@ fn draw_chat_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut
                 state.renaming = None;
                 state.pending_delete = None;
                 state.viewing_turn = None;
+                state.pending_chips.clear();
                 controller.select_chat(&entry.id);
             }
             match action {
@@ -256,11 +349,27 @@ fn shorten(name: &str) -> String {
 // ---- main pane ----
 
 fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Controller) {
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N))
+        && !controller.is_busy()
+    {
+        state.renaming = None;
+        state.pending_delete = None;
+        state.focus_chatbox = true;
+        state.viewing_turn = None;
+        state.input.clear();
+        state.pending_chips.clear();
+        controller.new_chat();
+    }
     if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
         controller.stop();
+        state.focus_chatbox = true;
     }
     if !controller.has_chat() {
         return;
+    }
+    if controller.pending().is_none() && state.deny_reason_open {
+        state.deny_reason_open = false;
+        state.deny_reason.clear();
     }
     if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
         state.viewing_turn = None;
@@ -276,10 +385,15 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
         state.viewing_turn = None;
     }
     if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Space)) {
-        if controller.pending().is_some() {
+        if state.deny_reason_open {
+            let reason = std::mem::take(&mut state.deny_reason);
+            state.deny_reason_open = false;
+            controller.deny_pending_with_reason(&reason);
+            state.focus_chatbox = true;
+        } else if controller.pending().is_some() {
             controller.approve_pending();
             state.focus_chatbox = true;
-        } else if controller.shell_output.is_some() {
+        } else if controller.shell_output.is_some() && !controller.shell_running {
             controller.send_shell_output();
             state.focus_chatbox = true;
         } else if !controller.is_busy() {
@@ -290,12 +404,20 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
     }
     if controller.pending().is_some() || controller.shell_output.is_some() {
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-            if controller.pending().is_some() {
-                controller.deny_pending();
+            if state.deny_reason_open {
+                state.deny_reason_open = false;
+                state.deny_reason.clear();
+            } else if controller.pending().is_some() {
+                state.deny_reason_open = true;
+                state.deny_reason_needs_focus = true;
+                state.deny_reason.clear();
+            } else if controller.shell_running {
+                controller.stop();
+                state.focus_chatbox = true;
             } else {
                 controller.dismiss_shell_output();
+                state.focus_chatbox = true;
             }
-            state.focus_chatbox = true;
         }
     }
     ui.horizontal(|ui| {
@@ -326,18 +448,15 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             if let Some(error) = &controller.storage_error {
                 ui.colored_label(egui::Color32::LIGHT_RED, error);
             }
-            if let Some(output) = controller.shell_output.clone() {
-                draw_shell_output(ui, controller, &output, &mut state.focus_chatbox);
-            }
             if controller.shell_running {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.weak("shell running...");
-                });
+                let output = controller.shell_output.clone().unwrap_or_default();
+                draw_shell_running(ui, &output);
+            } else if let Some(output) = controller.shell_output.clone() {
+                draw_shell_output(ui, controller, &output, &mut state.focus_chatbox);
             }
             if !busy {
                 if let Some(pending) = controller.pending().cloned() {
-                    draw_pending(ui, controller, &pending, &mut state.focus_chatbox);
+                    draw_pending(ui, state, controller, &pending);
                 }
             }
             if controller.zap_running {
@@ -349,10 +468,16 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             if busy {
                 if ui.button("Stop (Ctrl+S)").clicked() {
                     controller.stop();
+                    state.focus_chatbox = true;
                 }
             }
             if let Some(text) = chatbox(ui, state, busy) {
-                controller.send(text);
+                let chips = std::mem::take(&mut state.pending_chips);
+                if chips.is_empty() {
+                    controller.send(text);
+                } else {
+                    controller.send_with_chips(text, chips);
+                }
             }
         });
 
@@ -362,8 +487,17 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                 .auto_shrink([false, false])
                 .stick_to_bottom(true)
                 .show(ui, |ui| {
-                    if controller.last_user_message.is_empty() && controller.reply.is_empty() {
+                    if controller.turns().is_empty() {
                         ui.weak("New chat. Type a message below to start.");
+                    }
+                    let last_chips: Vec<String> = controller
+                        .turns()
+                        .last()
+                        .map(|t| t.chips.clone())
+                        .unwrap_or_default();
+                    if !last_chips.is_empty() {
+                        draw_sent_chips(ui, &last_chips, &mut state.chip_preview);
+                        ui.add_space(4.0);
                     }
                     if !controller.last_user_message.is_empty() {
                         if let Some(label) = &auto_label {
@@ -373,6 +507,53 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                             );
                         }
                         ui.weak(&controller.last_user_message);
+                        ui.add_space(8.0);
+                    }
+                    if !controller.thinking_full().is_empty() {
+                        let dim = egui::Color32::from_gray(150);
+                        if controller.thinking_done() {
+                            let label = egui::RichText::new("Stopped Thinking")
+                                .small()
+                                .color(dim);
+                            if ui
+                                .selectable_label(false, label)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("click to view")
+                                .clicked()
+                            {
+                                state.thinking_popup =
+                                    Some(controller.thinking_full().to_string());
+                            }
+                        } else {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                let label =
+                                    egui::RichText::new("Thinking").strong().color(dim);
+                                if ui
+                                    .selectable_label(false, label)
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text("click to view")
+                                    .clicked()
+                                {
+                                    state.thinking_popup =
+                                        Some(controller.thinking_full().to_string());
+                                }
+                            });
+                            if !controller.thinking().is_empty() {
+                                let label = egui::RichText::new(controller.thinking())
+                                    .italics()
+                                    .color(dim);
+                                if ui
+                                    .selectable_label(false, label)
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text("click to view")
+                                    .clicked()
+                                {
+                                    state.thinking_popup =
+                                        Some(controller.thinking_full().to_string());
+                                }
+                            }
+                        }
                         ui.add_space(8.0);
                     }
                     ui.label(&controller.reply);
@@ -387,25 +568,80 @@ fn chatbox(ui: &mut egui::Ui, state: &mut HomePageState, busy: bool) -> Option<S
         ui.ctx().memory_mut(|m| m.request_focus(id));
         state.focus_chatbox = false;
     }
+    // A big paste becomes a chip instead of going into the text. Intercept
+    // the event before the TextEdit sees it.
+    if ui.ctx().memory(|m| m.has_focus(id)) {
+        let pasted = ui.ctx().input_mut(|i| {
+            let mut taken = None;
+            i.events.retain(|ev| match ev {
+                egui::Event::Paste(text) => {
+                    taken = Some(text.clone());
+                    false
+                }
+                _ => true,
+            });
+            taken
+        });
+        if let Some(text) = pasted {
+            if text.chars().count() >= PASTE_CHIP_CHARS {
+                state.pending_chips.push(text);
+            } else {
+                state.input.push_str(&text);
+            }
+        }
+    }
     // Consume Enter before the TextEdit sees it, so it doesn't insert a newline.
     let enter = ui.ctx().memory(|m| m.has_focus(id))
         && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
 
-    egui::ScrollArea::vertical()
-        .id_salt("chatbox_scroll")
-        .max_height(150.0)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::multiline(&mut state.input)
-                    .id(id)
-                    .desired_rows(3)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Message DeepSeek"),
-            );
-        });
+    let mut frame = egui::Frame::group(ui.style());
+    frame.inner_margin = egui::Margin::same(6);
+    frame.show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        if !state.pending_chips.is_empty() {
+            let mut remove: Option<usize> = None;
+            let mut preview: Option<usize> = None;
+            ui.horizontal_wrapped(|ui| {
+                for (i, chip) in state.pending_chips.iter().enumerate() {
+                    let n = chip.chars().count();
+                    let resp = ui
+                        .selectable_label(false, format!("pasted {n} chars"))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("click to preview");
+                    if resp.clicked() {
+                        preview = Some(i);
+                    }
+                    if ui.small_button("x").clicked() {
+                        remove = Some(i);
+                    }
+                }
+            });
+            if let Some(i) = remove {
+                state.pending_chips.remove(i);
+            }
+            if let Some(i) = preview {
+                state.chip_preview = Some(state.pending_chips[i].clone());
+            }
+            ui.add_space(4.0);
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("chatbox_scroll")
+            .max_height(150.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(&mut state.input)
+                        .id(id)
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Message DeepSeek")
+                        .frame(egui::Frame::NONE),
+                );
+            });
+    });
 
-    if enter && !busy && !state.input.trim().is_empty() {
+    let can_send = !state.input.trim().is_empty() || !state.pending_chips.is_empty();
+    if enter && !busy && can_send {
         return Some(std::mem::take(&mut state.input));
     }
     None
@@ -426,6 +662,9 @@ fn draw_turn_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Con
         for (index, turn) in turns.iter().enumerate() {
             let selected = state.viewing_turn == Some(index);
             let mut text = (index + 1).to_string();
+            if turn.interrupted {
+                text.push_str(" ×");
+            }
             if turn.auto_sent.is_some() {
                 text.push_str(" · auto-sent");
             }
@@ -480,6 +719,10 @@ fn draw_history_turn(
         .id_salt("history_turn_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+    if !turn.chips.is_empty() {
+        draw_sent_chips(ui, &turn.chips, &mut state.chip_preview);
+        ui.add_space(4.0);
+    }
     ui.weak(match &turn.auto_sent {
         Some(label) => format!("App, auto-sent ({label})"),
         None => "You".to_string(),
@@ -502,22 +745,24 @@ const PENDING_BODY_MAX_LINES: usize = 12;
 
 fn draw_pending(
     ui: &mut egui::Ui,
+    state: &mut HomePageState,
     controller: &mut Controller,
     pending: &Reply,
-    focus_chatbox: &mut bool,
 ) {
-    let (title, body, accent, fill) = match pending {
+    let (title, body, accent, fill, is_shell) = match pending {
         Reply::Zap(b) => (
-            "zap",
+            "Zap",
             b.as_str(),
             egui::Color32::from_rgb(140, 200, 240),
             egui::Color32::from_rgb(28, 38, 50),
+            false,
         ),
         Reply::Shell(b) => (
-            "shell",
+            "Shell",
             b.as_str(),
             egui::Color32::from_rgb(220, 180, 120),
             egui::Color32::from_rgb(46, 38, 26),
+            true,
         ),
         _ => return,
     };
@@ -525,19 +770,67 @@ fn draw_pending(
     frame.stroke = egui::Stroke::new(1.5, accent);
     frame.fill = fill;
     frame.show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(title).strong().color(accent));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Deny").clicked() {
-                    controller.deny_pending();
-                    *focus_chatbox = true;
+        ui.vertical_centered(|ui| {
+            ui.horizontal(|ui| {
+                if is_shell {
+                    ui.add(
+                        egui::Image::new(egui::ImageSource::Bytes {
+                            uri: "bytes://shell.png".into(),
+                            bytes: egui::load::Bytes::Static(include_bytes!(concat!(
+                                env!("CARGO_MANIFEST_DIR"),
+                                "/assets/shell.png"
+                            ))),
+                        })
+                        .fit_to_exact_size(egui::vec2(24.0, 24.0))
+                        .tint(accent),
+                    );
                 }
-                if ui.button("Approve").clicked() {
-                    controller.approve_pending();
-                    *focus_chatbox = true;
-                }
+                ui.label(
+                    egui::RichText::new(title)
+                        .heading()
+                        .strong()
+                        .color(accent),
+                );
             });
         });
+        if state.deny_reason_open {
+            ui.horizontal(|ui| {
+                let reason_id = egui::Id::new("deny_reason_input");
+                let enter = ui.ctx().memory(|m| m.has_focus(reason_id))
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+                ui.label("Reason (optional):");
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut state.deny_reason)
+                        .id(reason_id)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Enter or Ctrl+Space to send, Esc to cancel"),
+                );
+                if state.deny_reason_needs_focus {
+                    resp.request_focus();
+                    state.deny_reason_needs_focus = false;
+                }
+                if enter {
+                    let reason = std::mem::take(&mut state.deny_reason);
+                    state.deny_reason_open = false;
+                    controller.deny_pending_with_reason(&reason);
+                    state.focus_chatbox = true;
+                }
+            });
+        } else {
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Deny").clicked() {
+                        state.deny_reason_open = true;
+                        state.deny_reason_needs_focus = true;
+                        state.deny_reason.clear();
+                    }
+                    if ui.button("Approve").clicked() {
+                        controller.approve_pending();
+                        state.focus_chatbox = true;
+                    }
+                });
+            });
+        }
         ui.add_space(2.0);
         let label = egui::Label::new(egui::RichText::new(body).monospace())
             .wrap_mode(egui::TextWrapMode::Wrap);
@@ -552,6 +845,36 @@ fn draw_pending(
                     ui.add(label);
                 });
         }
+    });
+}
+
+fn draw_shell_running(ui: &mut egui::Ui, output: &str) {
+    let mut frame = egui::Frame::group(ui.style());
+    frame.fill = egui::Color32::from_rgb(36, 36, 42);
+    frame.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.strong("shell running");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.weak("Esc to interrupt");
+            });
+        });
+        ui.add_space(4.0);
+        egui::ScrollArea::vertical()
+            .id_salt("shell_output_scroll")
+            .max_height(180.0)
+            .auto_shrink([false, true])
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                if output.is_empty() {
+                    ui.weak("(no output yet)");
+                } else {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(output).monospace())
+                            .wrap_mode(egui::TextWrapMode::Wrap),
+                    );
+                }
+            });
     });
 }
 
