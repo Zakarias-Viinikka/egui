@@ -2,6 +2,16 @@
 
 Older entries from `status.md`, condensed.
 
+### 2026-11-27: Opaque fills on the pending block and shell output
+- Tinted opaque fill on the pending block, neutral fill on shell output.
+### 2026-11-27: Scroll area ID clash fix
+- Explicit `id_salt` on every scroll area in `HomePage/view.rs` (egui debug warning with the long and slow triggers).
+### 2026-11-27: Fake model, scripted replies and trigger menu
+- `fake_reply` follows trigger words and what comes back (reports, corrections). `FAKE_TRIGGERS` is the single table. Sidebar Fake button opens a window; clicking a trigger fills the chatbox.
+### 2026-11-27: Marks for auto-run reads and app-written messages
+- `Turn.auto` and `Turn.auto_sent` (serde default), labels in the main pane, right column and history view. Labelled: zap report, zap error report, format correction. Not labelled: typed messages, Continue, deny, sent shell output.
+### 2026-11-27: Auto-run zap reads and zap error cap
+- `reply.rs` `is_read`; read cap 10; zap error cap 3 via `zap_client::is_error_report`; Stop also drops a running zap chain's result (`zap_epoch`); `is_busy` includes `zap_running`.
 ### 2026-11-26: Shell flow, full history send, format-error correction
 - `shell::run_block` (fresh `bash -c`, cwd `/tmp/ai_harness_scratch`) and the `shell output` group with Send to model / Dismiss.
 - Ctrl+Space sends pending shell output; Esc denies or dismisses.

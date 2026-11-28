@@ -5,7 +5,8 @@
 - `c t` runs `cargo test --workspace`. `c c` and `c b` run the tests after a successful
   check or build (`local_cargo.sh`).
 - Covered: the reply parser and `is_read` (12 tests at the last run). Not covered: the
-  controller, the caps and the UI.
+  controller, the caps, the UI, header and footer parsing, the retry routing and the rg
+  routing.
 
 ## Fake model
 
@@ -26,12 +27,16 @@ reply logic (`fake_reply`). A new trigger needs a line there and a match arm.
 | `readloop` | Reads chain on their own. After 10, the next doesn't run and a red message shows. Ctrl+Space carries on. |
 | `edit` | Approval box, then text after approval. Not marked as a read. |
 | `long` | Pending edit with a 20-line body, so the scroll area shows |
-| `baderr` | Approve, zap fails, the report is auto-sent (amber "auto-sent" line), the model asks again. The 3rd failure shows a red message. |
-| `errfix` | The same failure and auto-sent report, then a corrected `create` waiting for approval |
+| `baderr` | First block needs approval. Approve it. Zap fails, the error report is auto-sent (amber line), and the model's next block auto-runs to the cap after the first. After 3 failures a red message shows. |
+| `errfix` | First block needs approval. Approve it. Zap fails, the error report is auto-sent, then the corrected `create` auto-runs |
 | `shell` | A shell block, then shell output after approval |
+| `propose` | Pre-approve pending block. Approve adds the command to the chat's list; approving it again sends "already approved" back |
+| `run` | Shell block with the propose command. Auto-runs if it's in the chat's list; otherwise a pending Shell block |
+| `list` | Replies "none" or the chat's pre-approved commands, one per line |
 | `broken` | Three auto-sent format corrections, then a red message |
 | `brokenonce` | One correction, then a normal reply |
 | `slow` | A long slow stream, for Ctrl+S |
+| `reasononly` | Reasoning only, no text. The app auto-forwards the reasoning back as a user message. Second one in a row shows a red cap message. |
 
 zapgui must be running for anything that runs a chain. Writes under `/tmp/ai_harness_scratch`
 probably open a zapgui review window unless the folder is whitelisted. `create` file names

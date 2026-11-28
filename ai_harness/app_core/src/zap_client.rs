@@ -16,31 +16,109 @@ const MAX_FRAME_BYTES: u32 = 16 * 1024 * 1024;
 const CWD_PREFIX: &str = "/tmp/ai_harness_scratch";
 
 // FrameKind values we care about. See zap_wire::FrameKind.
+const KIND_REQUEST: u8 = 0x01;
 const KIND_CHAIN_RUN: u8 = 0x05;
+const KIND_RG_RUN: u8 = 0x06;
 const KIND_REPLY: u8 = 0x10;
 const KIND_NOTICE: u8 = 0x11;
 const KIND_STREAM_DATA: u8 = 0x13;
 const KIND_STREAM_CLOSE: u8 = 0x15;
 const KIND_STREAM_DONE: u8 = 0x16;
+const KIND_STREAM_DONE_CLASSIFIED: u8 = 0x17;
+// Reply<Kind> frame kinds, one per ReplyKind. See zap_wire.
+const KIND_REPLY_OK: u8 = 0x20;
+const KIND_REPLY_ERROR: u8 = 0x21;
+const KIND_REPLY_APPLIED: u8 = 0x22;
+const KIND_REPLY_PARTIAL: u8 = 0x23;
+const KIND_REPLY_WHITELISTED: u8 = 0x24;
+const KIND_REPLY_DENIED: u8 = 0x25;
+const KIND_REPLY_FAILED: u8 = 0x26;
+const KIND_REPLY_PARSE_ERROR: u8 = 0x27;
+const KIND_REPLY_CANCELLED: u8 = 0x28;
+const KIND_REPLY_TIMEDOUT: u8 = 0x29;
+
+/// The classification zapgui sends alongside a chain result. Matches
+/// crate::zap_wire::ReplyKind, kept here so the harness stays decoupled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChainKind {
+    Ok,
+    Error,
+    Applied,
+    Partial,
+    Whitelisted,
+    Denied,
+    Failed,
+    ParseError,
+    Cancelled,
+    Timedout,
+}
+
+impl ChainKind {
+    fn from_byte(b: u8) -> Option<Self> {
+        match b {
+            0 => Some(Self::Ok),
+            1 => Some(Self::Error),
+            2 => Some(Self::Applied),
+            3 => Some(Self::Partial),
+            4 => Some(Self::Whitelisted),
+            5 => Some(Self::Denied),
+            6 => Some(Self::Failed),
+            7 => Some(Self::ParseError),
+            8 => Some(Self::Cancelled),
+            9 => Some(Self::Timedout),
+            _ => None,
+        }
+    }
+
+    fn from_frame_kind(kind: u8) -> Option<Self> {
+        match kind {
+            KIND_REPLY_OK => Some(Self::Ok),
+            KIND_REPLY_ERROR => Some(Self::Error),
+            KIND_REPLY_APPLIED => Some(Self::Applied),
+            KIND_REPLY_PARTIAL => Some(Self::Partial),
+            KIND_REPLY_WHITELISTED => Some(Self::Whitelisted),
+            KIND_REPLY_DENIED => Some(Self::Denied),
+            KIND_REPLY_FAILED => Some(Self::Failed),
+            KIND_REPLY_PARSE_ERROR => Some(Self::ParseError),
+            KIND_REPLY_CANCELLED => Some(Self::Cancelled),
+            KIND_REPLY_TIMEDOUT => Some(Self::Timedout),
+            _ => None,
+        }
+    }
+}
+
+/// Reads the kind from a 0x17 frame's text. First char holds the kind,
+/// either as a raw byte (0-9) or as an ASCII digit ('0'-'9'). Rest of
+/// the text is the status string and is discarded here.
+fn decode_classified(text: &str) -> ChainKind {
+    let Some(first) = text.bytes().next() else {
+        return ChainKind::Ok;
+    };
+    let b = if first.is_ascii_digit() {
+        first - b'0'
+    } else {
+        first
+    };
+    ChainKind::from_byte(b).unwrap_or(ChainKind::Ok)
+}
 
 /// Send `block` as a chain request and block until zapgui closes the
-/// stream. Returns whatever it sent back (the model's target: for an
-/// edit-only chain this is the short "applied N step(s)" report; for a
-/// chain with a run step it's the run's output).
-pub fn run_chain(block: &str) -> Result<String, String> {
+/// stream. Returns the classification and whatever zapgui sent back.
+pub fn run_chain(block: &str) -> Result<(ChainKind, String), String> {
     let payload = format!("{CWD_PREFIX}\n{block}");
     let mut stream = UnixStream::connect(SOCKET)
         .map_err(|e| format!("could not connect to {SOCKET}: {e}"))?;
     write_frame(&mut stream, KIND_CHAIN_RUN, &payload)
         .map_err(|e| format!("write failed: {e}"))?;
     let mut out = String::new();
+    let mut kind = ChainKind::Ok;
     loop {
-        let (kind, text) = match read_frame(&mut stream) {
+        let (frame_kind, text) = match read_frame(&mut stream) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
             Err(e) => return Err(format!("read failed: {e}")),
         };
-        match kind {
+        match frame_kind {
             KIND_STREAM_DATA => out.push_str(&text),
             KIND_NOTICE => {
                 if !out.is_empty() && !out.ends_with('\n') {
@@ -51,21 +129,100 @@ pub fn run_chain(block: &str) -> Result<String, String> {
                     out.push('\n');
                 }
             }
-            KIND_STREAM_DONE | KIND_STREAM_CLOSE => break,
+            KIND_STREAM_DONE => break,
+            KIND_STREAM_DONE_CLASSIFIED => {
+                kind = decode_classified(&text);
+                break;
+            }
+            KIND_STREAM_CLOSE => break,
             KIND_REPLY => {
                 out.push_str(&text);
                 break;
             }
-            _ => {}
+            other => {
+                if let Some(k) = ChainKind::from_frame_kind(other) {
+                    kind = k;
+                    out.push_str(&text);
+                    break;
+                }
+            }
         }
     }
-    Ok(out)
+    Ok((kind, out))
 }
 
-/// Whether a report from zapgui is a failed chain. Only the documented
-/// failure shape is matched: "zap: nothing was written. step N of M ...".
-pub fn is_error_report(report: &str) -> bool {
-    report.trim_start().starts_with("zap: nothing was written")
+
+/// Sends `text` as a plain Request frame. Some verbs (`retry`, `last`) have
+/// handlers on zapgui's text side that its chain parser doesn't know about.
+/// No cwd prefix — the caller passes the same text zapcli would, verbatim.
+pub fn send_request(text: &str) -> Result<(ChainKind, String), String> {
+    let mut stream = UnixStream::connect(SOCKET)
+        .map_err(|e| format!("could not connect to {SOCKET}: {e}"))?;
+    write_frame(&mut stream, KIND_REQUEST, text)
+        .map_err(|e| format!("write failed: {e}"))?;
+    let mut out = String::new();
+    let mut kind = ChainKind::Ok;
+    loop {
+        let (frame_kind, body) = match read_frame(&mut stream) {
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(format!("read failed: {e}")),
+        };
+        if let Some(k) = ChainKind::from_frame_kind(frame_kind) {
+            kind = k;
+            out.push_str(&body);
+            break;
+        }
+        if frame_kind == KIND_REPLY {
+            out.push_str(&body);
+            break;
+        }
+        if frame_kind == KIND_STREAM_DATA {
+            out.push_str(&body);
+        }
+    }
+    Ok((kind, out))
+}
+
+/// Sends an rg request. Payload: `<cwd>\0<arg1>\0<arg2>...`. The cwd is
+/// the folder zapgui checks every path against — paths outside are refused
+/// by zapgui, not here.
+pub fn send_rg_run(cwd: &str, args: &[String]) -> Result<(ChainKind, String), String> {
+    let mut parts: Vec<String> = Vec::with_capacity(args.len() + 1);
+    parts.push(cwd.to_string());
+    parts.extend(args.iter().cloned());
+    for p in &parts {
+        if p.contains('\0') {
+            return Err("rg: argument contains NUL".to_string());
+        }
+    }
+    let text = parts.join("\0");
+    let mut stream = UnixStream::connect(SOCKET)
+        .map_err(|e| format!("could not connect to {SOCKET}: {e}"))?;
+    write_frame(&mut stream, KIND_RG_RUN, &text)
+        .map_err(|e| format!("write failed: {e}"))?;
+    let mut out = String::new();
+    let mut kind = ChainKind::Ok;
+    loop {
+        let (frame_kind, body) = match read_frame(&mut stream) {
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(format!("read failed: {e}")),
+        };
+        if let Some(k) = ChainKind::from_frame_kind(frame_kind) {
+            kind = k;
+            out.push_str(&body);
+            break;
+        }
+        if frame_kind == KIND_REPLY {
+            out.push_str(&body);
+            break;
+        }
+        if frame_kind == KIND_STREAM_DATA {
+            out.push_str(&body);
+        }
+    }
+    Ok((kind, out))
 }
 
 fn write_frame(stream: &mut UnixStream, kind: u8, text: &str) -> io::Result<()> {

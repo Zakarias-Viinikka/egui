@@ -18,11 +18,11 @@ line, storage error, shell output (or the running shell), pending block, zap-run
 spinner, Stop button (while busy), chatbox.
 ## Auto turns
 - Reply that was an auto-run read: right-column row reads N (dot) read, dimmed, with a thin
-  grey solid border; the history view heading is "Assistant (auto-run read, no approval)".
+  grey dashed border; the history view heading is "Assistant (auto-run read, no approval)".
 - User message written by the app: amber line "auto-sent by the app: label" above it in
   the main pane, N (dot) auto-sent in the right column, "App, auto-sent (label)" in the
   history view.
-- Not built: a dashed border on auto-run turns.
+- Auto-run turns have a dashed border.
 ## Chatbox
 - Enter sends. Capped at 150 pt, then scrolls.
 - A single paste of 1000 characters or more becomes a chip instead of going into the
@@ -77,6 +77,6 @@ background and text highlight on hover, and the cursor switches to a pointing ha
 Every scroll area has an explicit id_salt (egui's debug-build ID-clash warning otherwise)
 and a height cap, so a runaway piece of content is at worst slightly ugly, not a broken
 layout. Caps: pending body 180 pt, shell output 180 pt, chatbox 150 pt, status line 80 pt.
-The turn list sticks to the bottom. New UI that can grow with content gets a cap too.
-
-Still to add: sidebar, settings window, Fake window, bottom panel.
+bottom panel above the chatbox 300 pt, sidebar chat list 600 pt, settings window 500 pt,
+Fake triggers list 400 pt. The turn list sticks to the bottom. New UI that can grow with
+content gets a cap too.

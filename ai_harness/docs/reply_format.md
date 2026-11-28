@@ -1,23 +1,21 @@
 # Reply format and parser
 
-Every model reply must be exactly one of:
+Every model reply is either text alone, or a header followed by exactly one block
+followed by an optional footer. The block is one of shell, zap,
+propose-pre-approval, list-pre-approvals.
 
-1. Text only. No blocks.
-2. One shell block.
-3. One zap block.
-4. One propose-pre-approval block. (Planned; not built yet.)
-5. One list-pre-approvals block. (Planned; not built yet.)
-
-Anything else (two blocks, text plus a block, an unclosed block) is a format error.
+Anything else is a format error: two blocks, an unclosed block, mismatched markers.
 
 ## Markers
 
-The two active block markers are special Unicode characters defined once in reply.rs.
+The four block markers are special Unicode characters defined once in reply.rs.
 They are never written literally in these docs, because they look like ordinary symbols
 and are easy to miscopy into a zap chain. Their identities:
 
 - Zap marker: U+00A9 (COPYRIGHT SIGN), written twice in a row, alone on its own line.
 - Shell marker: U+00A5 (YEN SIGN), written twice in a row, alone on its own line.
+- Propose marker: U+20AC (EURO SIGN), written twice in a row, alone on its own line.
+- List marker: U+00A7 (SECTION SIGN), written twice in a row, alone on its own line.
 
 The literal bytes live only in reply.rs and in the system prompt the user writes for the
 model. If you need the exact bytes for a chain, read reply.rs.
@@ -29,11 +27,11 @@ its own line again. A shell block is the same shape with the shell marker.
 
 Keep the markers as constants in one place so they are easy to change.
 
-## Planned markers
+## Pre-approval blocks
 
-The propose-pre-approval and list-pre-approvals blocks will each get their own marker
-when built. They have not been chosen. When they are, define them in reply.rs and describe
-them here by Unicode code point, never by typing the raw character into this file.
+The two block types are described below.
+
+
 
 A propose-pre-approval block carries one shell command: the body is the exact command
 the model wants pre-approved. A list-pre-approvals block has no body (open marker, close
@@ -45,20 +43,22 @@ marker, nothing between). Details of the flow are in turn_flow.md.
   whitespace). Markers inside a line are ignored.
 - Be lenient: if the model wrapped the block contents in triple backticks, strip them.
 - An unclosed block is a format error. Never run it.
-- A command reply contains no explanatory text outside the block. Shell blocks may carry
-  # comments for a one-line reason.
+- Text before the opening marker is the header; text after the closing marker is the
+  footer. Both are optional, both can be empty, both are shown in the pending block
+  while the user decides.
+- Shell blocks may carry # comments inside the body for a one-line reason.
 - If the model wants to explain a plan, it sends a text-only reply first and the command
   in a later turn.
 - Interrupted replies have no closing marker and are never executed.
 
 ## Classification
 
-The parser returns one of: Text, Zap, Shell, FormatError. ProposePreApprove and
-ListPreApprovals will be added when those blocks are built.
+The parser returns a struct with an optional header, one of Text, Zap, Shell,
+ProposePreApprove, ListPreApprovals, FormatError, and an optional footer.
 
 Zap blocks are further classified as read or not-a-read by reply.rs is_read: every
-non-blank line must start with cat, ls, head, tail, wc or last. Anything else, including
-an empty block, is an edit.
+non-blank line must start with cat, ls, head, tail, wc, last, rg or t. Anything else,
+including an empty block, is an edit.
 
 ## On a format error
 

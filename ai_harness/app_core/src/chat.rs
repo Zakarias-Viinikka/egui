@@ -28,6 +28,10 @@ pub struct Chat {
     pub name: String,
     pub created_ms: u64,
     pub turns: Vec<Turn>,
+    /// Exact shell commands the user has approved for auto-run in this
+    /// particular chat. Empty means nothing is pre-approved.
+    #[serde(default)]
+    pub pre_approved: Vec<String>,
 }
 impl Chat {
     pub fn new() -> Self {
@@ -39,6 +43,7 @@ impl Chat {
             name: DEFAULT_NAME.to_string(),
             created_ms: now.as_millis() as u64,
             turns: Vec::new(),
+            pre_approved: Vec::new(),
         }
     }
 }

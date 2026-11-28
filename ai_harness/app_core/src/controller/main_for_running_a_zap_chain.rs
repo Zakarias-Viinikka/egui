@@ -1,0 +1,160 @@
+//! Starting a zap command on the Unix socket. The result comes back through
+//! `poll()`.
+
+use super::core::Controller;
+
+impl Controller {
+    pub(crate) fn start_zap(&mut self, block: String) {
+        if self.zap_running {
+            return;
+        }
+        if first_word(&block) == "rg" {
+            self.start_rg(block);
+            return;
+        }
+        self.zap_running = true;
+        self.zap_result = None;
+        let epoch = self.zap_epoch;
+        let tx = self.zap_tx.clone();
+        let repaint = self.repaint.clone();
+        let is_request = is_text_request(&block);
+        self.runtime.spawn_blocking(move || {
+            let res = if is_request {
+                crate::zap_client::send_request(&block)
+            } else {
+                crate::zap_client::run_chain(&block)
+            };
+            let _ = tx.send((epoch, res));
+            (*repaint)();
+        });
+    }
+
+    /// rg needs its own frame kind and a cwd of its own. That cwd is pulled
+    /// from the first absolute path in the block.
+    fn start_rg(&mut self, block: String) {
+        let args = rg_args(&block);
+        match resolve_rg_cwd_and_args(&args) {
+            Ok((cwd, final_args)) => {
+                self.zap_running = true;
+                self.zap_result = None;
+                let epoch = self.zap_epoch;
+                let tx = self.zap_tx.clone();
+                let repaint = self.repaint.clone();
+                self.runtime.spawn_blocking(move || {
+                    let res = crate::zap_client::send_rg_run(&cwd, &final_args);
+                    let _ = tx.send((epoch, res));
+                    (*repaint)();
+                });
+            }
+            Err(e) => {
+                self.zap_running = true;
+                self.zap_result = None;
+                let epoch = self.zap_epoch;
+                let _ = self.zap_tx.send((epoch, Err(e)));
+            }
+        }
+    }
+}
+
+fn first_word(block: &str) -> &str {
+    block
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .and_then(|l| l.split_whitespace().next())
+        .unwrap_or("")
+}
+
+/// Whether this block goes to zapgui as a plain text Request rather than a
+/// chain. `retry` and `last` have handlers on zapgui's text side that its
+/// chain parser doesn't know about. The read verbs are placeholders — they
+/// only work once zapgui accepts them.
+fn is_text_request(block: &str) -> bool {
+    matches!(
+        first_word(block),
+        "retry" | "last" | "cat" | "ls" | "head" | "tail" | "wc" | "t"
+    )
+}
+
+/// Resolves the cwd for an rg call and checks any other absolute path sits
+/// inside it. First absolute path wins; if it's a file, its parent becomes
+/// the cwd. Any later absolute path outside that folder is refused, because
+/// one rg call searches one folder tree.
+fn resolve_rg_cwd_and_args(args: &[String]) -> Result<(String, Vec<String>), String> {
+    let abs_indices: Vec<usize> = args
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.starts_with('/') || t.starts_with("~/"))
+        .map(|(i, _)| i)
+        .collect();
+    let first_idx = *abs_indices.first().ok_or_else(|| {
+        "rg: no absolute path. Every rg block needs one absolute path so the harness can set the folder it searches from.".to_string()
+    })?;
+    let first = expand_tilde(&args[first_idx])?;
+    let first_path = std::path::Path::new(&first);
+    let cwd = if first_path.is_file() {
+        first_path
+            .parent()
+            .map(|p| p.display().to_string())
+            .ok_or_else(|| format!("rg: can't find a parent folder of {first}"))?
+    } else {
+        first
+    };
+    for &idx in abs_indices.iter().skip(1) {
+        let other = expand_tilde(&args[idx])?;
+        if !std::path::Path::new(&other).starts_with(&cwd) {
+            return Err(format!(
+                "rg: named path {other} is outside {cwd}. One rg call searches one folder tree; send separate rg blocks for different trees."
+            ));
+        }
+    }
+    Ok((cwd, args.to_vec()))
+}
+
+fn expand_tilde(path: &str) -> Result<String, String> {
+    if let Some(suffix) = path.strip_prefix("~/") {
+        let home = std::env::var("HOME")
+            .map_err(|_| "rg: HOME is not set, can't expand ~/".to_string())?;
+        Ok(format!("{home}/{suffix}"))
+    } else {
+        Ok(path.to_string())
+    }
+}
+
+fn rg_args(block: &str) -> Vec<String> {
+    let first_line = block
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    let rest = first_line
+        .strip_prefix("rg")
+        .unwrap_or(first_line)
+        .trim_start();
+    tokenize(rest)
+}
+
+/// Splits on whitespace; one matching pair of quotes around a token is
+/// stripped. No escapes, no expansions — the harness is not a shell.
+fn tokenize(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for ch in line.chars() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => current.push(ch),
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch.is_whitespace() => {
+                if !current.is_empty() {
+                    out.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(ch),
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
+}

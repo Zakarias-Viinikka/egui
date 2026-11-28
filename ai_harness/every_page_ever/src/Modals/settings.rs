@@ -31,10 +31,16 @@ impl SettingsModal {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("settings_scroll")
+                    .max_height(500.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
                 if !self.prompt_loaded {
                     self.prompt_input = controller.system_prompt().to_string();
                     self.prompt_loaded = true;
                 }
+
                 ui.label("DeepSeek API key");
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut self.key_input)
@@ -103,6 +109,7 @@ impl SettingsModal {
                     };
                     ui.colored_label(color, text);
                 }
+                });
             });
         self.open = open && !close_clicked;
         if !self.open {

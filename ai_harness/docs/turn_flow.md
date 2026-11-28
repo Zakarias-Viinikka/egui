@@ -28,6 +28,8 @@ nothing pending), which sends "continue".
    Esc cancels the box back to Approve/Deny.
 The next reply may be another command. It still needs approval unless it is a read.
 ## Shell block
+Pre-approved commands in the current chat skip the pending block and run immediately;
+their output is auto-sent. Everything else follows the steps below.
 1. The app shows the pending block. Each block starts with its own cd and runs as a fresh
    process, so the preview shows where it runs.
 2. **Approve:** it runs. Output streams live into the shell-output panel; the panel reads
@@ -48,15 +50,16 @@ A chat can carry a list of exact shell commands the user has pre-approved. The l
 on the Chat, persists with it across restarts, and is per-chat. It is never shared between
 chats.
 
-The list grows in two ways: the model proposes an addition, or the user adds an entry from
-a defaults list kept in Settings. The user removes entries any time from a manage UI in
-the main pane.
+The model proposes one command at a time with a propose block; approving it adds the
+command to the list. The user removes entries any time from a manage UI in the main pane.
 
 Propose. The model sends one propose-pre-approval block per command. The block body is
 the exact shell command to pre-approve. The app shows it in the same pending UI as zap and
 shell: title "Pre-approve", body is the command, Approve and Deny with the usual reason
 box. Approve adds the command to the current chat's list and sends the model the message
-"pre-approved". Deny sends "pre-approval denied" (with the reason when the box was used).
+"pre-approved". If the command is already in the list, the app sends "already approved"
+instead of adding it again. Deny sends "pre-approval denied" (with the reason when the
+box was used).
 
 List. The model sends one list-pre-approvals block. The app replies with the exact
 commands currently on the chat, one per line, or "none".
@@ -66,9 +69,6 @@ and looks for a byte-exact match in the current chat's list (no substring, no ca
 folding). Match: the block runs and its output auto-sends as the next user message (the
 shell output panel is skipped). No match: the block goes through normal shell approval.
 No cap on how many auto-approved runs fire in a row.
-
-Defaults. Settings holds a list of default commands. The manage UI has an "add from
-defaults" affordance for one-click adding. Nothing is auto-added; the user picks.
 
 ## Format errors
 Nothing runs. The app sends "Format error: <reason>. One block per message, and no text

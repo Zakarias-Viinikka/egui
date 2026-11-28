@@ -13,6 +13,7 @@
 | API key | <config>/ai_harness/api_key (mode 0600). DEEPSEEK_API_KEY is a fallback. |
 | Crate split | See architecture.md (proposal) |
 | System prompt file | <config>/ai_harness/system_prompt.md, edited from the Settings text area |
+| Default pre-approved commands | <config>/ai_harness/pre_approved_defaults.json, edited from the Settings window |
 ## Decided
 - The DeepSeek system prompt is written and stored by the user, not in this project.
 - Zap is a black box. Changes to zap are separate work.
@@ -44,10 +45,16 @@
   not named. The dim label and thin grey border stay.
 - Pre-approved shell commands are a per-chat list of exact commands. The list persists with
   the chat and is not shared between chats. No cap on auto-approved runs. Created by
-  AI proposal (one command per propose block) or added from a user-managed defaults list
-  in Settings. Removable via a manage UI in the main pane. A normal shell block whose
+  AI proposal (one command per propose block). Removable via a manage UI in the main
+  pane. A normal shell block whose
   command matches an entry (byte-exact after trimming outer whitespace) runs and its
   output auto-sends as the next user message. Details in turn_flow.md and reply_format.md.
+- Text above a block is a header; text below the closing marker is a footer. Both are
+  shown in the pending block above and below the command.
+- The pending block fills the central pane while it exists. Sidebar, right column and
+  chatbox stay.
+- Copy reply button in the main pane and the history view.
+- Ctrl+Shift inserts a linebreak in the chatbox. Plain Enter sends. Ctrl+Space with text
+  in the chatbox sends the text; with an empty chatbox it sends "continue".
 ## Open (ask the user, don't guess)
-1. **Zap error counter reset:** built to reset on a successful report and on any user
-   message. Confirm.
+None currently open.

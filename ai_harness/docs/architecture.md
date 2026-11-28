@@ -16,10 +16,10 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 |---|---|
 | `chat` | `Chat`, `Turn`, `ChatSummary` |
 | `storage` | One JSON file per chat, written via temp file + rename. Save, load, list, rename, delete. |
-| `controller` | State machine. Owns the tokio runtime, counters, pending block, current chat. |
+| `controller/` | State machine, split across one file per job. core.rs holds the Controller struct and constructor; every other file has a name that says what it does (main_for_*, actions_on_*). poll/ drains the three channels once per frame. |
 | `reply` | Parser and `is_read` (see `reply_format.md`) |
 | `deepseek` | SSE streaming client and the fake model (see `testing.md`) |
-| `zap_client` | Socket client to zapgui (see `zap_integration.md`) |
+| `zap_client` | Socket client to zapgui (see `zap_integration.md`). Carries `ChainKind` and handles three request frame kinds: request (0x01, plain text), chain_run (0x05), rg_run (0x06), plus reply frame decoding for 0x17 and 0x20-0x29. |
 | `shell` | Shell block runner (see `zap_integration.md`) |
 | `settings` | API key load and save |
 
@@ -35,7 +35,8 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 
 ## Data
 
-A chat is an id, a name, `created_ms` and an append-only list of turns. A turn is one user
+A chat is an id, a name, `created_ms`, a list of pre-approved shell commands, and an
+append-only list of turns. A turn is one user
 message plus its reply:
 
 ```
@@ -46,6 +47,9 @@ Turn { user, reply, auto, auto_sent }
 - `auto_sent`: `Some(label)` when the app wrote the user message (`zap report`,
   `zap error report`, `format correction`).
 - New fields use `#[serde(default)]` so older chat files still load.
+
+The controller carries `pending_header` and `pending_footer` as `Option<String>` next to
+`pending`; all three are cleared together.
 
 Zap reports, denials, "continue", shell output and corrections are all plain user messages.
 Storage location is in `decisions.md`.
@@ -62,7 +66,12 @@ Storage location is in `decisions.md`.
 
 ## Runners
 
-- **Zap:** the block goes to zapgui over a Unix socket and the report comes back.
+- **Zap:** the block goes to zapgui over a Unix socket and the report comes back. retry
+  and last route as plain text Request frames, which zapgui's text handler picks up. rg
+  routes as RgRun with the model's first absolute path as cwd; everything else routes as
+  ChainRun with the scratch folder as cwd. Read verbs (cat, ls, head, tail, wc, t) also
+  attempt the text route, but zapgui rejects them — that's the known-broken path.
 - **Shell:** every block is a fresh process with no working-directory state. Output is
-  shown to the user and not sent to the model automatically.
+  shown to the user. A block is sent to the model automatically only when its command
+  matches a pre-approved entry in the current chat.
 - Stop drops a running zap chain's result. Shell blocks can't be cancelled yet.

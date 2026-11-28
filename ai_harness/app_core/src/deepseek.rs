@@ -81,7 +81,7 @@ struct Delta {
 }
 
 /// Flip to false to talk to the real API again.
-pub const USE_FAKE_RESPONSES: bool = true;
+pub const USE_FAKE_RESPONSES: bool = false;
 // No scripted-reply table: when the user hasn't typed a trigger, one is
 // picked at random from FAKE_TRIGGERS so a plain conversation still exercises
 // the app.
@@ -94,13 +94,17 @@ pub const FAKE_TRIGGERS: &[(&str, &str)] = &[
     ("readloop", "a cat every turn (read cap; Continue resets)"),
     ("edit", "one create (needs approval)"),
     ("long", "an edit with a 20-line body (scroll area)"),
-    ("baderr", "a failing replace every time (zap error cap)"),
-    ("errfix", "failing replace, then a corrected create after the error report"),
+    ("baderr", "a failing replace every time; auto-runs to the cap after the first"),
+    ("errfix", "failing replace, then the corrected create auto-runs"),
     ("shell", "one shell block"),
+    ("propose", "propose a command for approval"),
+    ("run", "send a shell block with the propose command"),
+    ("list", "list this chat's pre-approved commands"),
     ("broken", "a broken reply every time (format error cap)"),
     ("brokenonce", "broken once, fine after the correction"),
     ("slow", "long text, slow stream (test Stop)"),
     ("think", "reasoning then a text answer (one turn)"),
+    ("reasononly", "reasoning only, no text (auto-forwards the reasoning)"),
     (
         "thinkloop",
         "reasoning for about a minute then a text answer, every turn",
@@ -167,6 +171,10 @@ fn fake_reply(messages: &[ApiMessage], counter: usize) -> (String, u64, u64) {
     );
     let read = zap(format!("cat {FAKE_READ_PATH}"));
     let broken = "Broken reply with a ©© that never closes".to_string();
+    let propose_cmd = "cd /tmp/ai_harness_scratch && echo from propose";
+    let propose_block = format!("€€\n{propose_cmd}\n€€");
+    let run_shell = format!("¥¥\n{propose_cmd}\n¥¥");
+    let list_block = "§§\n§§".to_string();
     let (reply, thinking_ms) = match mode.as_str() {
         "help" => (fake_help(), 0),
         "text" => (
@@ -187,6 +195,9 @@ fn fake_reply(messages: &[ApiMessage], counter: usize) -> (String, u64, u64) {
             "¥¥\ncd /tmp/ai_harness_scratch && echo hello from shell && pwd\n¥¥".to_string(),
             0,
         ),
+        "propose" if first => (propose_block.clone(), 0),
+        "run" if first => (run_shell.clone(), 0),
+        "list" if first => (list_block.clone(), 0),
         "broken" => (broken, 0),
         "brokenonce" if first => (broken, 0),
         "slow" => (
@@ -194,6 +205,7 @@ fn fake_reply(messages: &[ApiMessage], counter: usize) -> (String, u64, u64) {
             0,
         ),
         "think" if first => ("The answer is forty-two.".to_string(), 3_500),
+        "reasononly" if first => (String::new(), 3_500),
         "thinkloop" => ("The answer is forty-two.".to_string(), 60_000),
         _ => ("Done. (fake model)".to_string(), 0),
     };
