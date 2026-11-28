@@ -1,5 +1,5 @@
 # reply_format
-Last updated: 2026-11-15
+Last updated: 2026-11-28
 
 Every zapgui reply is a pair: a body and a category. The body is
 whatever the user sees and whatever lands on the clipboard. The
@@ -29,8 +29,8 @@ handle_chain_run):
   decided.
 - Timedout - the 600-second window expired.
 
-Single-shot replies (last, error, retry, surfacereview, copy-error,
-focus, menu):
+Single-shot replies (last, rg, error, retry, surfacereview,
+copy-error, focus, menu):
 - Ok - worked.
 - Error - did not work. Bad path, hidden path, bad shape. A retry
   whose rebuilt body fails to parse is ParseError instead; every
@@ -61,8 +61,8 @@ zapgui classifies at each reply site:
   for a bad request shape.
 - handle_retry and retry's arg errors: Error or ParseError per its
   own outcome.
-- handle_last, handle_surface_review, error, focus, menu,
-  copy-error: Ok or Error, depending on outcome.
+- handle_last, handle_rg_run, handle_surface_review, error, focus,
+  menu, copy-error: Ok or Error, depending on outcome.
 
 A match on ReplyKind with no wildcard is what forces a new category
 to be handled at every site. Do not add a wildcard match arm that

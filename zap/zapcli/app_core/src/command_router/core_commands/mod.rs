@@ -2,6 +2,7 @@ pub mod cat;
 pub mod cd;
 pub mod chain;
 pub mod head;
+pub mod read;
 pub mod help;
 pub mod last;
 pub mod ls;

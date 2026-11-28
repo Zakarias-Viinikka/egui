@@ -1,5 +1,5 @@
 # chain_grammar
-Last updated: 2026-11-15
+Last updated: 2026-11-28
 
 The grammar a chain paste has to follow. read by the shared parser in
 zap_wire/src/chain.rs. A copy of this file has to name every Verb so
@@ -16,8 +16,11 @@ No shell expansion.
 
 Hidden paths in ~/.config/zap/hidden.txt are refused everywhere: any
 chain step that touches one, cd into a hidden folder, run on a hidden
-file, and every read built-in (cat, head, tail, wc, ls, cd, last).
-The refusal reads: deliberately hidden by the user: <path>.
+file, and every read built-in (cat, head, tail, read, wc, ls, cd,
+last). rg is handled differently: the hidden set is passed to rg as
+--glob exclusions, and the RgRun's cwd is refused first if hidden.
+t filters hidden paths out of its tree. The refusal reads:
+deliberately hidden by the user: <path>.
 
 ## Chains
 A chain is one paste. One or more commands.
@@ -91,11 +94,11 @@ touching that path, shows in the review window as one block: old
 content on the left, new content on the right. Step numbering does not
 change; both real steps stay in the chain and in the retry payload.
 
-Quoted paths with spaces work for delete, zapmv, mkdir, rmdir, chmod
-and rename: write the whole path in quotes. They do not work for
-create, replace, overwrite or append, which take everything after the
-verb as the path; those handle a space in an unquoted path but not
-the quotes themselves, and the failure shows the quote in the path.
+Quoted paths with spaces work for every chain verb and for a chain's
+cd line. Wrap the path in one matching pair of " or '; that pair is
+stripped and the rest is used verbatim. A quote that isn't a matching
+outer pair is left alone and fails the absolute-path check. The read
+built-ins (cat, head, tail, read, wc, ls) accept the same.
 
 Nothing in a chain is interpreted. Backticks, dollar signs, quotes,
 heredoc markers are literal.

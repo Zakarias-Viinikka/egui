@@ -699,99 +699,10 @@ fn handle_surface_review(rest: &str) -> (ReplyKind, String) {
 /// otherwise stash for review and wait for the UI's outcome. Dispatch the
 /// run step (if any and if wanted) with the same cancel flag the watcher
 /// uses.
-/// Run ripgrep. Read-only, no review, no trust. One reply, not a stream.
-/// Refuses if the cwd or the explicit target path is hidden. Filters
-/// output lines whose leading path is hidden.
+/// Thin wrapper. The real implementation lives in terminal_router::rg_run;
+/// this indirection exists so listener.rs keeps its single import path.
 pub fn handle_rg_run(stream: &mut UnixStream, text: &str) {
-    let Some((cwd, args)) = zap_wire::Frame::decode_rg_run(text) else {
-        let _ = write_frame(
-            stream,
-            &Frame::reply_classified(ReplyKind::Error, "zapgui: bad rg frame"),
-        );
-        return;
-    };
-    if args.is_empty() || args.len() > 2 {
-        let _ = write_frame(
-            stream,
-            &Frame::reply_classified(
-                ReplyKind::Error,
-                "rg: usage is rg <pattern> [<path>]",
-            ),
-        );
-        return;
-    }
-    let cwd_path = std::path::PathBuf::from(&cwd);
-    if let Some(msg) = zap_wire::hidden::HiddenSet::check(&cwd_path) {
-        let _ = write_frame(stream, &Frame::reply_classified(ReplyKind::Error, msg));
-        return;
-    }
-    if args.len() == 2 {
-        if let Some(p) = resolve_target_like_run_file(&args[1], &cwd_path) {
-            if let Some(msg) = zap_wire::hidden::HiddenSet::check(&p) {
-                let _ =
-                    write_frame(stream, &Frame::reply_classified(ReplyKind::Error, msg));
-                return;
-            }
-        }
-    }
-    let hidden_set = zap_wire::hidden::HiddenSet::load();
-    let mut cmd = std::process::Command::new("rg");
-    cmd.current_dir(&cwd_path);
-    cmd.arg("--line-number")
-        .arg("--no-heading")
-        .arg("--color=never")
-        .arg("--with-filename")
-        .arg("--max-columns")
-        .arg("500")
-        .arg("--max-columns-preview");
-    for pat in hidden_set.rg_excludes(&cwd_path) {
-        cmd.arg("--glob").arg(pat);
-    }
-    cmd.arg("--");
-    cmd.arg(&args[0]);
-    if args.len() == 2 {
-        cmd.arg(&args[1]);
-    }
-    let output = match cmd.output() {
-        Ok(o) => o,
-        Err(e) => {
-            let _ = write_frame(
-                stream,
-                &Frame::reply_classified(ReplyKind::Error, format!("rg: {e}")),
-            );
-            return;
-        }
-    };
-    let code = output.status.code().unwrap_or(-1);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    // rg was told about the hidden set as --glob exclusions before it
-    // ran, so it never opened those files. The filter below is a
-    // belt-and-suspenders in case a symlink let something through.
-    let mut filtered = String::new();
-    for line in stdout.lines() {
-        let Some(idx) = line.find(':') else { continue };
-        let path_str = &line[..idx];
-        if let Some(p) = resolve_target_like_run_file(path_str, &cwd_path) {
-            if hidden_set.is_hidden(&p) {
-                continue;
-            }
-        }
-        filtered.push_str(line);
-        filtered.push('\n');
-    }
-    let (kind, body) = match code {
-        0 => {
-            if filtered.trim().is_empty() {
-                (ReplyKind::Ok, "no matches".to_string())
-            } else {
-                (ReplyKind::Ok, filtered)
-            }
-        }
-        1 => (ReplyKind::Ok, "no matches".to_string()),
-        _ => (ReplyKind::Error, stderr.trim_end().to_string()),
-    };
-    let _ = write_frame(stream, &Frame::reply_classified(kind, body));
+    crate::terminal_router::rg_run::handle(stream, text);
 }
 pub fn handle_chain(stream: &mut UnixStream, text: &str) {
     use std::sync::mpsc;

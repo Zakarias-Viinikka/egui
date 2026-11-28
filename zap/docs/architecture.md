@@ -1,5 +1,5 @@
 # architecture
-Last updated: 2026-11-15
+Last updated: 2026-11-28
 
 ## Top-level shape
 Three cargo workspaces:
@@ -36,6 +36,8 @@ zap_wire/src/:
 - extensions.rs - extension allowlist matcher.
 - fix_offer.rs - the overwrite-to-create fix offer.
 - repair.rs - the parser's repair proposal.
+- rg_args/ - the ripgrep argument planner. See docs/commands.md §
+  Searching.
 
 zapgui/app_core/src/:
 - chain/ - step and parser re-exports, play.rs (play forward, chain
@@ -44,8 +46,9 @@ zapgui/app_core/src/:
   overlay.rs.
 - terminal_router/ - mod.rs (the pending-chain slot, the UI wake
   flags), listener.rs, route_requests.rs (dispatch, whitelist
-  auto-apply, handle_chain, handle_chain_run), retry.rs,
-  file_trust.rs, stream_run.rs, surface_review.rs, pending_overwrite.rs.
+  auto-apply, handle_chain, handle_chain_run, thin rg wrapper),
+  rg_run.rs (the rg handler), retry.rs, file_trust.rs,
+  stream_run.rs, surface_review.rs, pending_overwrite.rs.
 - text_diff/ - rows.rs, pair.rs, post_process.rs, similarity.rs,
   moves.rs, move_display.rs.
 - last_change.rs, run_trust.rs, clipboard.rs, surface.rs, trust.rs,
@@ -90,12 +93,16 @@ StreamData, StreamClear, StreamClose, StreamDoneClassified, and one
 per ReplyKind (ReplyOk through ReplyTimedout). The legacy StreamDone
 still decodes. See docs/reply_format.md.
 
-RgRun carries <cwd>\0<pattern>[\0<path>] on the same NUL-separated
-shape CargoRun and RunFile use. It is one shot, not a stream:
-zapgui runs rg, reads stdout and stderr, filters any hidden path that
-slipped through as --glob exclusions (symlink), and replies with a
-single ReplyOk or ReplyError. Filtering now happens before rg opens
-files (see docs/config.md on hidden.txt), not after.
+RgRun carries <cwd>\0<arg1>\0... on the same NUL-separated shape
+CargoRun and RunFile use. The args are the raw tokens after
+argv::split, flags included. Both zapcli and zapgui run the shared
+planner in zap_wire::rg_args; errors come back as a teaching message
+zapcli shows and copies, no round trip. zapgui forces a fixed command
+order (forced flags, whitelist flags, hidden-set globs after every
+user -g, then --regexp and the cwd-relative paths) and shapes the
+reply: match/context lines rewritten to path:line:text, --stats block
+peeled, hidden lines dropped, body capped, trailer appended. See
+docs/commands.md § Searching.
 
 One connection carries one request. A plain request is: zapcli sends
 Request, zapgui replies with one Reply* frame, the connection closes.

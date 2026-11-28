@@ -1,5 +1,5 @@
 # config
-Last updated: 2026-11-15
+Last updated: 2026-11-28
 
 User configuration lives in ~/.config/zap. Honours XDG_CONFIG_HOME; if
 set, the folder is $XDG_CONFIG_HOME/zap instead, and the old
@@ -29,18 +29,22 @@ no slash hides every path with that name as a component at any depth.
 
 Matching is by whole path components, never by string prefix. Hidden
 wins over the whitelist, protected, everything. All read built-ins
-(cat, head, tail, wc, ls, cd, last), run, cargo and every chain step
-refuse a hidden path with "deliberately hidden by the user: <path>".
+(cat, head, tail, read, wc, ls, cd, last), run, cargo and every
+chain step refuse a hidden path with "deliberately hidden by the
+user: <path>".
 
 rg is handled differently because it is a subprocess, not a read of a
-single file. The set is passed to rg as --glob exclusions before it
-starts, so rg never opens a hidden path in the first place. Path
-entries under the current folder become !<rel> and !<rel>/**; bare
-names become !**/<name> and !**/<name>/**. A belt-and-suspenders
-filter drops any line whose leading path is still hidden (a symlink
-into a hidden folder, for example). Path entries not under the cwd
-are not passed to rg, because rg cannot reach them from here; those
-stay protected by the filter.
+single file. The hidden check on the RgRun's cwd runs first, so an
+RgRun whose cwd resolves under a hidden path is refused before
+anything else. Every path argument must be at or below that cwd, so
+all reachable paths are inside one tree; that is what lets the
+exclusion globs cover them. Path entries under cwd become !<rel> and
+!<rel>/**; bare names become !**/<name> and !**/<name>/**. These
+are passed to rg as --glob exclusions after every user -g, which is
+what stops `-g '*'` or `-g <hidden name>` from re-including a hidden
+file. A format-aware belt-and-suspenders filter on the --null output
+drops any line whose leading path is still hidden (a symlink into a
+hidden folder, for example).
 
 The menu section reads "Hidden files".
 

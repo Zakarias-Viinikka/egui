@@ -91,7 +91,7 @@ pub fn run(args: &[&str], session: &Session) -> Outcome {
     Outcome::PrintAndCopy { lines, text: copy }
 }
 
-fn nearest_existing(path: &Path) -> Option<PathBuf> {
+pub(super) fn nearest_existing(path: &Path) -> Option<PathBuf> {
     let mut probe = path.parent().map(|p| p.to_path_buf());
     while let Some(dir) = probe {
         if dir.exists() {
@@ -102,7 +102,7 @@ fn nearest_existing(path: &Path) -> Option<PathBuf> {
     None
 }
 
-fn list_entries(dir: &Path, max: usize) -> Vec<String> {
+pub(super) fn list_entries(dir: &Path, max: usize) -> Vec<String> {
     let Ok(iter) = std::fs::read_dir(dir) else {
         return Vec::new();
     };

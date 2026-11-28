@@ -12,3 +12,5 @@ inside .html files, but renaming a class in CSS leaves `class="foo"`
 in HTML untouched. The rule that would match the attribute value
 correctly needs more work than the tree-sitter query shape allows;
 see the git log around the astgrep extension.
+
+## move rg and cat to zapgui

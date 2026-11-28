@@ -17,6 +17,7 @@ pub mod extensions;
 pub mod fix_offer;
 pub mod hidden;
 pub mod linefold;
+pub mod rg_args;
 use std::io::{self, Read, Write};
 /// Maximum size of a single frame's payload, in bytes. A user paste of a
 /// chain should fit comfortably; anything bigger is refused with a clear

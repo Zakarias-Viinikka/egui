@@ -197,10 +197,12 @@ pub fn route(input: &str, session: &mut Session) -> Outcome {
                 Ok(a) => a,
                 Err(e) => return Outcome::Print(vec![Line::error(format!("rg: {e}"))]),
             };
-            if args.is_empty() || args.len() > 2 {
-                return Outcome::Print(vec![Line::error(
-                    "rg: usage is rg <pattern> [<path>]",
-                )]);
+            let hidden = zap_wire::hidden::HiddenSet::load();
+            if let Err(e) = zap_wire::rg_args::plan(&args, &session.cwd, &hidden) {
+                return Outcome::PrintAndCopy {
+                    lines: vec![Line::error(e.clone())],
+                    text: e,
+                };
             }
             let owned: Vec<String> = args.iter().map(|s| s.to_string()).collect();
             match crate::general_util::socket::send_rg(&session.cwd, &owned) {
@@ -237,6 +239,7 @@ pub fn route(input: &str, session: &mut Session) -> Outcome {
         "rm" => Outcome::Print(vec![Line::error("use delete")]),
         "mv" => Outcome::Print(vec![Line::error("use zapmv")]),
         "head" => core_commands::head::run(&args, session),
+        "read" => core_commands::read::run(&args, session),
         "tail" => core_commands::tail::run(&args, session),
         "wc" => core_commands::wc::run(&args, session),
         "last" => core_commands::last::run(&args, session),
@@ -330,11 +333,23 @@ fn first_word_is_chain_verb(input: &str) -> bool {
             .map(|rest| rest.starts_with(' ') || rest.starts_with('\t'))
             .unwrap_or(false);
     }
+    // Standalone built-in verbs. Never route to the chain parser, even
+    // when edit distance puts them near a chain verb. "read" is close
+    // to "create" and "rename", which would otherwise misroute.
+    if STANDALONE_VERBS.iter().any(|v| *v == first) {
+        return false;
+    }
     // A near-miss spelling of a chain verb (e.g. "craete" for "create")
     // routes to the chain parser so the error names a line and the repair
     // module can propose the fix.
     zap_wire::repair::closest_verb(first).is_some()
 }
+
+const STANDALONE_VERBS: &[&str] = &[
+    "ls", "cd", "cat", "head", "tail", "wc", "last", "t", "rg",
+    "read", "s", "settings", "help", "whitelist", "error", "copy",
+    "exit", "quit", "cl", "cls", "clear",
+];
 
 pub fn reply_outcome(result: Result<zap_wire::Reply, String>) -> Outcome {
     match result {
@@ -372,6 +387,41 @@ mod tests {
         Session {
             cwd: std::env::temp_dir(),
             pending_chain_repair: None,
+            pending_chain_input: None,
+        }
+    }
+
+    #[test]
+    fn read_is_not_a_chain_verb() {
+        assert!(!first_word_is_chain_verb("read /tmp/a.rs 1:5"));
+        assert!(!first_word_is_chain_verb("read /tmp/a.rs 1:5\n"));
+    }
+
+    #[test]
+    fn route_dispatches_read() {
+        let mut s = tmp_session();
+        let out = route("read", &mut s);
+        match out {
+            Outcome::Print(lines) => {
+                assert!(
+                    lines[0].text.contains("missing file"),
+                    "got: {}",
+                    lines[0].text
+                );
+            }
+            _ => panic!("expected Print"),
+        }
+    }
+
+    #[test]
+    fn rg_arm_plan_rejects_no_pattern() {
+        let mut s = tmp_session();
+        let out = route("rg", &mut s);
+        match out {
+            Outcome::PrintAndCopy { text, .. } => {
+                assert!(text.contains("no pattern given"), "got: {text}");
+            }
+            _ => panic!("expected PrintAndCopy from plan failure"),
         }
     }
 

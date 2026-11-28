@@ -1,5 +1,5 @@
 # commands
-Last updated: 2026-11-15
+Last updated: 2026-11-28
 
 Everything zapcli accepts. Dispatch lives in
 zapcli/app_core/src/command_router/mod.rs; one file per built-in verb
@@ -21,6 +21,17 @@ behaviour as head.
 wc <path> [<path>...] shows byte, word and line counts. Peek only, no
 copy.
 
+read <path> [<path>...] [A:B] reads lines from one or more files with
+a numbered gutter. The range token may be first, middle or last; it is
+1-based and inclusive, and A:B, A:, :B and A:A are all valid. Exactly
+one range is allowed. No range means the whole file. Lines beyond the
+end are clamped; a start past the end is an error. Body lines are
+`N: text` with N right-aligned to the width of the largest line number
+shown for that file. Headers name the range and the file's total.
+Lines longer than 4000 chars are truncated. Capped at 2000 output
+lines per call; the truncation note names any files that were not
+read. Binary files are refused, same as head. Output is peek-and-copy
+like head. For context around a pattern, use `rg -C N`.
 ls [<path>] lists a folder, 1000-entry cap. Copies the listing to the
 clipboard; the scrollback shows it in violet and marks it skip_copy so
 a later copy does not repeat it.
@@ -62,16 +73,39 @@ A paste whose first word is a chain verb goes through the parser first,
 then to zapgui on success. See docs/chain_grammar.md.
 
 ## Searching
-rg <pattern> [<path>] runs ripgrep in the current folder (or the
-given path), returning matches. Output is a plain blob of
-path:line:text lines, and the same blob is copied to the clipboard.
-No review: it is read-only. Hidden paths in hidden.txt are passed to
-rg as --glob exclusions, so rg does not open them. A result on a
-hidden path could only arrive through a symlink, and a belt-and-
-suspenders filter drops those too.
+rg [<flags>] <pattern> <path> [<path>...] runs ripgrep and returns
+matches. Read-only, no review.
 
-Entered as one command with one or two arguments. No shell operators,
-no flags. If you need flags, ask for them to be added.
+Flags are whitelisted: -i/-s/-S/-w/-x/-F/-v/-U, --hidden, --no-ignore,
+-l/-c (mutually exclusive), -e (repeatable), -A/-B/-C/-m (numbers),
+-t/-T (type names), -g (globs, repeatable, order preserved). -r/-R
+and -E are refused with their own hints. Anything else is refused
+with the supported list. -n/-H/--no-heading are accepted and ignored
+because they are forced anyway.
+
+If -e is given, every positional is a path. Otherwise the first
+positional is the pattern and the remaining ones are read from the
+end backwards, collecting path-ish tokens (hidden, or contains "/",
+or exists relative to cwd). Everything before that boundary joins
+into the pattern with single spaces, plus a note. So `rg TODO src
+tests` is pattern TODO with two paths; `rg fn main src` is pattern
+"fn main" with path src. A slash-token that does not exist is an
+error, not a pattern word.
+
+At least one pattern and at least one path are required. Paths must
+be at or below cwd; absolute paths inside are converted to relative.
+Hidden, missing, outside-cwd and symlink-in-the-way paths are refused
+with their own messages.
+
+Output is path:line:text for matches, path:line-text for context, one
+path per line for -l, path:count for -c. The body is capped at 1000
+lines. Every reply ends with bracketed [rg: ...] trailer lines
+(counts, cap notice, plan notes, stderr warnings).
+
+rg runs with --no-config and RIPGREP_CONFIG_PATH removed. Hidden
+paths are passed as --glob exclusions after every user -g, so
+`-g '*'` cannot re-include them; a format-aware post-filter drops
+anything still leaking through.
 
 ## Running
 cargo <args> runs cargo in the current folder, streaming output into

@@ -1,5 +1,5 @@
 # status
-Last updated: 2026-11-15
+Last updated: 2026-11-28
 
 ## Current state
 zap's main shape is built. Chains parse and play forward in memory,
@@ -7,15 +7,18 @@ write all-or-nothing, and go to review unless whitelisted. Runs
 stream their output. Retry rebuilds from the last review. Whitelist,
 hidden, extensions and protected files are all live and editable from
 the menu. zapgui classifies every reply so a client can act on the
-outcome without parsing English. The 18-step implementation plan
+outcome without parsing English. rg searches from zapcli with a
+whitelisted flag set and a fixed command order. read reads line
+ranges out of text files. t prints a filtered tree. astgrep renames
+Rust, JavaScript, TypeScript, HTML tag names, and CSS class names.
+The 18-step implementation plan
 (artifacts/implementation_plan_2026-10-16.md) and the two later
 batches (31, 32) are complete.
 
 ## What still needs building
-See docs/todo.md. Highlights there: rg-style search from zapcli, git
-read-only, fzf pickers, astgrep extended to non-Rust files, the
-replace-line visual refactor, copy-path-in-viewer, a few retry and
-preview improvements, overwrite-missing offering create on y.
+See docs/todo.md. Two open items: retry should say "retry by
+running retry ID" so retries are not gated to the last review; and
+CSS class rename via astgrep does not reach HTML class attributes.
 
 ## Log
 
@@ -35,6 +38,27 @@ FIRST_FILE_TO_READ.md at the root, everything else under docs/ with
 one file per topic. The old root-level README, cheat sheet, review
 UI, retry, file trust, protected files, contact and notes files are
 gone; their content is in docs/.
+
+### 2026-11-28 - rg, read, t
+rg is flag-aware with a whitelist, multi-path, at-or-below-cwd
+paths, and a bracketed trailer. The RgRun payload is the raw
+post-split tokens; both zapcli and zapgui run the shared planner in
+zap_wire::rg_args. Forced command order: --no-config, forced flags,
+whitelist flags, hidden-set globs after every user -g, then
+--regexp per pattern, --, and the cwd-relative paths. Format-aware
+post-filter on --null output. Users must name an absolute path (or
+one below cwd); outside-cwd and symlink-in-the-way are refused with
+their own messages.
+read <path>... [A:B] reads line ranges with a numbered gutter. The
+range token may appear anywhere among the arguments; one range only;
+1-based inclusive; A:B, A:, :B and A:A valid. Streaming single pass
+per file; lines past the end clamped; start past the end is an
+error. Binary refused, same as head. Peek-and-copy.
+t [<path>] prints a filtered tree, skipping the same folder names
+the user's shell t skips plus anything hidden.
+Hidden path entries under cwd are passed to rg as --glob exclusions
+before it runs. Belt-and-suspenders filter is now format-aware
+(drops --null-formatted entries whose leading path is still hidden).
 
 ### Earlier sessions
 See docs/status_archive.md.

@@ -1,5 +1,5 @@
 # spec
-Last updated: 2026-11-15
+Last updated: 2026-11-28
 
 zap lets an AI edit code and run commands while you review every write
 before it lands.
@@ -18,7 +18,8 @@ Whatever the AI sends either parses as a command zapcli understands,
 or fails with a message.
 
 ## What you can do
-- Read files: ls, cat, head, tail, wc.
+- Read files: ls, cat, head, tail, read, wc. Search with rg; browse
+  with t.
 - Read from zapgui's memory: last (what zapgui last wrote), retry
   (the last review's unapplied steps).
 - Send a chain (a paste) that edits files. Every write goes through
