@@ -1,4 +1,5 @@
-# FILE_TRUST
+# file_trust
+Last updated: 2026-11-15
 
 `.sh` and `.toml` files are sensitive. Even inside a whitelisted
 folder, a chain that writes one goes to review unless that exact write

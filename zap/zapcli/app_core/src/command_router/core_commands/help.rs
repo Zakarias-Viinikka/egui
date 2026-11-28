@@ -45,6 +45,6 @@ pub fn run() -> Outcome {
         Line::cli("one body per number, in the same order."),
         Line::cli("a chain that fails to parse may print a Proposed fix and offer"),
         Line::cli("'Type y to send the corrected chain.'"),
-        Line::cli("see ~/ProgStuff/egui/zap/CHAIN_CHEATSHEET.md"),
+        Line::cli("see ~/ProgStuff/egui/zap/docs/chain_grammar.md"),
     ])
 }

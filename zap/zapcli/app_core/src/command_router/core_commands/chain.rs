@@ -16,10 +16,10 @@ pub fn run(input: &str, session: &mut Session) -> Outcome {
         }
         let copy_request = format!("copy-error\n{message}");
         match crate::general_util::socket::send(&copy_request) {
-            Ok(reply) if reply.starts_with("zap error:") => {
+            Ok(reply) if reply.body.starts_with("zap error:") => {
                 return Outcome::Print(vec![
                     Line::error(message),
-                    Line::error(reply),
+                    Line::error(reply.body),
                 ]);
             }
             Ok(_) => {}

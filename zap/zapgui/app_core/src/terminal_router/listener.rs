@@ -2,7 +2,7 @@ use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::thread;
-use zap_wire::{read_frame, write_frame, Frame, FrameKind};
+use zap_wire::{read_frame, write_frame, Frame, FrameKind, ReplyKind};
 
 pub fn spawn(socket_path: &'static str) -> thread::JoinHandle<()> {
     thread::spawn(move || {
@@ -34,7 +34,7 @@ fn handle_one(mut stream: UnixStream) {
         Err(e) => {
             let _ = write_frame(
                 &mut stream,
-                &Frame::reply(format!(
+                &Frame::reply_classified(ReplyKind::Error, format!(
                     "zapgui: bad frame ({e}); is zapcli up to date?"
                 )),
             );
@@ -58,7 +58,7 @@ fn handle_one(mut stream: UnixStream) {
     if frame.kind != FrameKind::Request {
         let _ = write_frame(
             &mut stream,
-            &Frame::reply(format!(
+            &Frame::reply_classified(ReplyKind::Error, format!(
                 "zapgui: expected a request frame, got {:?}",
                 frame.kind
             )),
@@ -70,6 +70,6 @@ fn handle_one(mut stream: UnixStream) {
     if crate::terminal_router::route_requests::try_stream(&request, &mut stream) {
         return;
     }
-    let reply = crate::terminal_router::route_requests::route(&request);
-    let _ = write_frame(&mut stream, &Frame::reply(reply));
+    let (kind, reply) = crate::terminal_router::route_requests::route(&request);
+    let _ = write_frame(&mut stream, &Frame::reply_classified(kind, reply));
 }

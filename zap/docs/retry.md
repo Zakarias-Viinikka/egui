@@ -1,4 +1,5 @@
-# RETRY
+# retry
+Last updated: 2026-11-15
 
 The retry subsystem rebuilds a chain from the last review's unapplied
 steps. One slot in `terminal_router/retry.rs`, one verb in zapcli, one

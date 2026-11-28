@@ -7,7 +7,8 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use zap_wire::{read_frame, write_frame, Frame, FrameKind};
+use zap_wire::{read_frame, write_frame, Frame, ReplyKind};
+pub use zap_wire::Reply;
 
 const SOCKET: &str = "/run/user/1000/zap.sock";
 const GUI: &str = "zapgui";
@@ -287,9 +288,9 @@ pub fn open_run(cwd: &std::path::Path, args: &[String]) -> Result<Session, Strin
 /// Send a request and collect frames until the connection closes. Returns
 /// the text of the last Reply frame, or an error if nothing arrived.
 /// For a plain request this is exactly one Reply.
-pub fn send(payload: &str) -> Result<String, String> {
+pub fn send(payload: &str) -> Result<Reply, String> {
     let session = open(payload)?;
-    let mut reply = String::new();
+    let mut reply: Option<Reply> = None;
     let deadline = Instant::now() + REPLY_TIMEOUT;
     loop {
         let remaining = match deadline.checked_duration_since(Instant::now()) {
@@ -302,11 +303,16 @@ pub fn send(payload: &str) -> Result<String, String> {
         };
         match session.recv_timeout(remaining) {
             Ok(f) => {
-                if f.kind == FrameKind::Reply {
-                    reply = f.text;
+                if let Some(kind) = f.reply_kind() {
+                    reply = Some(Reply { kind, body: f.text });
                 }
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(reply),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return match reply {
+                    Some(r) => Ok(r),
+                    None => Ok(Reply { kind: ReplyKind::Ok, body: String::new() }),
+                };
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 return Err(
                     "zap: no reply from zapgui; is it up to date?".to_string()

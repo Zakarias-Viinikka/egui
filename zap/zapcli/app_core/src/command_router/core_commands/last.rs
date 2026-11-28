@@ -12,7 +12,7 @@ pub fn run(args: &[&str], session: &Session) -> Outcome {
     };
     match socket::send(&payload) {
         Ok(reply) => {
-            let trimmed = reply.trim_end();
+            let trimmed = reply.body.trim_end();
             if trimmed.is_empty() {
                 Outcome::Silent
             } else {

@@ -2,12 +2,13 @@ use app_core::command_router::{Line, LineStyle, Outcome, Session};
 use app_core::general_util::socket;
 use eframe::egui;
 use std::path::PathBuf;
-use zap_wire::FrameKind;
+use zap_wire::{FrameKind, ReplyKind};
 
 const WINDOW_BG: egui::Color32 = egui::Color32::from_rgb(16, 16, 20);
 const PROMPT: egui::Color32 = egui::Color32::from_rgb(140, 200, 140);
 const TEXT: egui::Color32 = egui::Color32::from_rgb(220, 220, 230);
 const ERROR: egui::Color32 = egui::Color32::from_rgb(220, 120, 120);
+const WARNING: egui::Color32 = egui::Color32::from_rgb(220, 180, 100);
 const FOLDER: egui::Color32 = egui::Color32::from_rgb(220, 200, 130);
 const PROMPT_HISTORY: egui::Color32 = egui::Color32::from_rgb(100, 150, 100);
 const ZAP: egui::Color32 = egui::Color32::from_rgb(120, 180, 220);
@@ -46,6 +47,7 @@ struct StreamState {
     title: String,
     folder: zap_wire::linefold::LineFolder,
     done: bool,
+    kind: Option<ReplyKind>,
     status: String,
 }
 
@@ -247,7 +249,15 @@ impl NecessaryStructForEgui {
                         FrameKind::StreamDone => {
                             stream.folder.finish();
                             stream.done = true;
+                            stream.kind = None;
                             stream.status = f.text;
+                        }
+                        FrameKind::StreamDoneClassified => {
+                            stream.folder.finish();
+                            stream.done = true;
+                            let (k, status) = f.decode_stream_done_classified();
+                            stream.kind = Some(k);
+                            stream.status = status.to_string();
                         }
                         FrameKind::StreamClose => {
                             stream.done = true;
@@ -335,6 +345,7 @@ impl NecessaryStructForEgui {
                     title: String::new(),
                     folder: zap_wire::linefold::LineFolder::default(),
                     done: false,
+                    kind: None,
                     status: String::new(),
                 });
             }
@@ -427,6 +438,7 @@ impl NecessaryStructForEgui {
                     let color = match line.style {
                         LineStyle::Normal => TEXT,
                         LineStyle::Error => ERROR,
+                        LineStyle::Warning => WARNING,
                         LineStyle::Folder => FOLDER,
                         LineStyle::Prompt => PROMPT_HISTORY,
                         LineStyle::Zap => ZAP,
@@ -578,10 +590,19 @@ impl NecessaryStructForEgui {
                 .color(PANE_TITLE),
             );
             if stream.done && !stream.status.is_empty() {
+                let colour = match stream.kind {
+                    Some(ReplyKind::Error)
+                    | Some(ReplyKind::Failed)
+                    | Some(ReplyKind::ParseError) => ERROR,
+                    Some(ReplyKind::Denied)
+                    | Some(ReplyKind::Cancelled)
+                    | Some(ReplyKind::Timedout) => WARNING,
+                    _ => PANE_STATUS,
+                };
                 ui.label(
                     egui::RichText::new(&stream.status)
                         .italics()
-                        .color(PANE_STATUS),
+                        .color(colour),
                 );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

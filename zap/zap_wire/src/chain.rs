@@ -1915,11 +1915,11 @@ mod tests {
         // Drift guard (step 17): if a verb is added but the cheat sheet
         // (which is what the AI is told to read) is not updated, this
         // fails.
-        let sheet = include_str!("../../CHAIN_CHEATSHEET.md");
+        let sheet = include_str!("../../docs/chain_grammar.md");
         for v in Verb::ALL {
             assert!(
                 sheet.contains(v.name()),
-                "verb {:?} ({}) not named in CHAIN_CHEATSHEET.md",
+                "verb {:?} ({}) not named in docs/chain_grammar.md",
                 v,
                 v.name()
             );

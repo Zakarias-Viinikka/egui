@@ -1,4 +1,5 @@
-# todo - immediate
+# todo
+Last updated: 2026-11-15
 
 ## Zed is stale after a zap edit. Either fix that or update the Zed fork
 ## so it runs a websocket I can talk to, so I can tell it "refresh x" when
@@ -12,4 +13,6 @@
 
 ##astgrep and the rename stuff should work on .css files and whatever else is relevant to my projects. idk what is. but i usually do leptos, egui or regular cli rust stuff and vanilla html/css/js ocassionally
 
-##vizually id like for it to be changed so the replace stuff is lined up. but delete and insert dont crate a bunch of empty space and whatnot. this doesn't need to be reinvented. my zakken/ project already figured that out for web, so it's just a matter of implementing that here too 
+##vizually id like for it to be changed so the replace stuff is lined up. but delete and insert dont crate a bunch of empty space and whatnot. this doesn't need to be reinvented. my zakken/ project already figured that out for web, so it's just a matter of implementing that here too
+
+##i want proper rg support so ai doesnt need terminal to do rg stuff 

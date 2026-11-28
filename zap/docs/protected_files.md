@@ -1,6 +1,6 @@
-# PROTECTED FILES
+# protected_files
 
-Last updated: 2026-11-12
+Last updated: 2026-11-15
 
 A protected file is one the AI may edit only when you are looking. It
 ignores the whitelist and can't ride along with other edits. The use

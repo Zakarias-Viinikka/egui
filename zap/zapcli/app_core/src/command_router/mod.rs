@@ -24,6 +24,9 @@ impl Default for Session {
 pub enum LineStyle {
     Normal,
     Error,
+    /// A classified reply that isn't an error and isn't a clean success:
+    /// denied, cancelled, timed out. Shown in amber.
+    Warning,
     Folder,
     /// A "~/dir > command" line, so past commands stand out from their output.
     Prompt,
@@ -35,6 +38,23 @@ pub enum LineStyle {
     /// Output of a peek command (head, tail, wc, last). Shown in a muted
     /// violet, and skipped by copy by default.
     Peek,
+}
+impl LineStyle {
+    pub fn from_reply_kind(kind: zap_wire::ReplyKind) -> Self {
+        use zap_wire::ReplyKind;
+        match kind {
+            ReplyKind::Ok
+            | ReplyKind::Applied
+            | ReplyKind::Partial
+            | ReplyKind::Whitelisted => LineStyle::Zap,
+            ReplyKind::Error
+            | ReplyKind::Failed
+            | ReplyKind::ParseError => LineStyle::Error,
+            ReplyKind::Denied
+            | ReplyKind::Cancelled
+            | ReplyKind::Timedout => LineStyle::Warning,
+        }
+    }
 }
 
 pub struct Line {
@@ -53,6 +73,7 @@ impl Line {
     pub fn zap(text: impl Into<String>) -> Self { Self { text: text.into(), style: LineStyle::Zap, skip_copy: false } }
     pub fn cli(text: impl Into<String>) -> Self { Self { text: text.into(), style: LineStyle::CliMessage, skip_copy: false } }
     pub fn peek(text: impl Into<String>) -> Self { Self { text: text.into(), style: LineStyle::Peek, skip_copy: true } }
+    pub fn styled(text: impl Into<String>, style: LineStyle) -> Self { Self { text: text.into(), style, skip_copy: false } }
 }
 
 pub enum Outcome {
@@ -170,8 +191,8 @@ pub fn route(input: &str, session: &mut Session) -> Outcome {
         },
         "error" if args.is_empty() => {
             match crate::general_util::socket::send("error") {
-                Ok(reply) if reply.starts_with("zap error:") => {
-                    Outcome::Print(vec![Line::error(reply)])
+                Ok(reply) if reply.body.starts_with("zap error:") => {
+                    Outcome::Print(vec![Line::error(reply.body)])
                 }
                 result => reply_outcome(result),
             }
@@ -203,10 +224,10 @@ pub fn route(input: &str, session: &mut Session) -> Outcome {
 /// distinct colour so the user can tell them apart from cli messages.
 /// Turn a zapgui reply into peek lines, so the scrollback copier skips
 /// them. Used by `last`.
-pub fn reply_outcome_peek(result: Result<String, String>) -> Outcome {
+pub fn reply_outcome_peek(result: Result<zap_wire::Reply, String>) -> Outcome {
     match result {
         Ok(reply) => {
-            let trimmed = reply.trim_end();
+            let trimmed = reply.body.trim_end();
             if trimmed.is_empty() {
                 Outcome::Silent
             } else {
@@ -281,14 +302,15 @@ fn first_word_is_chain_verb(input: &str) -> bool {
     zap_wire::repair::closest_verb(first).is_some()
 }
 
-pub fn reply_outcome(result: Result<String, String>) -> Outcome {
+pub fn reply_outcome(result: Result<zap_wire::Reply, String>) -> Outcome {
     match result {
         Ok(reply) => {
-            let trimmed = reply.trim_end();
+            let trimmed = reply.body.trim_end();
             if trimmed.is_empty() {
                 Outcome::Silent
             } else {
-                Outcome::Print(trimmed.lines().map(Line::zap).collect())
+                let style = LineStyle::from_reply_kind(reply.kind);
+                Outcome::Print(trimmed.lines().map(|l| Line::styled(l, style)).collect())
             }
         }
         Err(e) => Outcome::Print(vec![Line::error(e)]),
