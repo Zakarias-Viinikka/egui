@@ -35,6 +35,18 @@ Known gaps:
 - zap_integration.md documents `0x14` stream clear, and neither client path reads it.
   It doesn't occur for chains or retries today.
 ## Log
+### 2026-11-30: The model's reply draws larger
+- Done: the reply drew at the same size as the rest of the UI. Prose now draws a
+  fifteenth larger and code blocks scale with it, both read from the current style so
+  they follow the font size setting. The scale is one constant. The history view uses
+  the same drawing, so it gets the larger text too.
+- Done: the reply-size note landed in the middle of the bottom panel heading in ui.md,
+  because that heading shared a line with the paragraph after it. Restored.
+- Done: a long line in a fenced code block ran off the right edge and the block
+  scrolled sideways, so it could only be read by dragging. Code now wraps like prose.
+  The box and monospace font stay. The horizontal scroll area's index had no other
+  use, so the loop no longer enumerates.
+- Left: none.
 ### 2026-11-30: The app reopens the chat you were in
 - Done: startup always opened the newest saved chat. The id of the open chat is now
   written to last_chat in the config folder, next to the other settings, whenever a

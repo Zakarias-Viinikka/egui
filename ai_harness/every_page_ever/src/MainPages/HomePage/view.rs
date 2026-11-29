@@ -14,6 +14,9 @@ const PASTE_CHIP_CHARS: usize = 1000;
 const CHATBOX_FONT_SCALE: f32 = 1.1;
 /// Rows the chatbox starts at, before it grows or scrolls.
 const CHATBOX_ROWS: usize = 8;
+/// How much larger the model's reply draws than the rest of the UI. Read from
+/// the current style, so it follows the font size setting.
+const REPLY_FONT_SCALE: f32 = 1.15;
 
 struct RenameState {
     id: String,
@@ -1381,14 +1384,30 @@ fn draw_shell_output(
 /// the language named above it, and no wrapping so alignment survives.
 /// Long lines scroll sideways instead.
 fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
-    for (i, segment) in app_core::code_blocks::split(text).into_iter().enumerate() {
+    let body = ui
+        .style()
+        .text_styles
+        .get(&egui::TextStyle::Body)
+        .map(|font| font.size)
+        .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT);
+    let mono = ui
+        .style()
+        .text_styles
+        .get(&egui::TextStyle::Monospace)
+        .map(|font| font.size)
+        .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT);
+    for segment in app_core::code_blocks::split(text) {
         match segment {
             app_core::code_blocks::Segment::Text(prose) => {
                 ui.add(
-                    egui::Label::new(prose).wrap_mode(egui::TextWrapMode::Wrap),
+                    egui::Label::new(
+                        egui::RichText::new(prose)
+                            .size(body * REPLY_FONT_SCALE),
+                    )
+                    .wrap_mode(egui::TextWrapMode::Wrap),
                 );
             }
-            app_core::code_blocks::Segment::Code { lang, body } => {
+            app_core::code_blocks::Segment::Code { lang, body: code } => {
                 let mut frame = egui::Frame::group(ui.style());
                 frame.fill = egui::Color32::from_rgb(26, 28, 34);
                 frame.stroke =
@@ -1397,17 +1416,18 @@ fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
                     if !lang.is_empty() {
                         ui.weak(egui::RichText::new(&lang).small());
                     }
-                    egui::ScrollArea::horizontal()
-                        .id_salt(("code_block", i))
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(&body).monospace(),
-                                )
-                                .wrap_mode(egui::TextWrapMode::Extend),
-                            );
-                        });
+                    // Wrapped rather than scrolled sideways: a long line in a
+                    // reply ran off the right edge and could only be read by
+                    // dragging the block. Alignment of code is worth less than
+                    // being able to read it.
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(code)
+                                .monospace()
+                                .size(mono * REPLY_FONT_SCALE),
+                        )
+                        .wrap_mode(egui::TextWrapMode::Wrap),
+                    );
                 });
             }
         }

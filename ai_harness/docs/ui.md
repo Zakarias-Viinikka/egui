@@ -14,6 +14,11 @@ is empty and there is no chatbox until New chat + or Ctrl+N.
   after its number. Clicking a row shows that turn read-only with a Go back button and the
   same context label; the chatbox is hidden meanwhile.
 ### Main pane bottom panel
+The model's reply draws a fifteenth larger than the rest of the UI, prose and code
+alike, read from the current style so it follows the font size setting. A fenced code
+block keeps its own box and monospace font but wraps like prose, since a long line
+could only be read by dragging the block sideways.
+
 An egui::Panel::bottom, so the reply area never draws under it. It carries a
 minimum height equal to the chatbox's default height, because a panel reuses its
 previous height and the scroll area inside it shrinks to whatever it is given, so
