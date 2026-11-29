@@ -794,7 +794,18 @@ impl App {
         if let Some(idx) = new_plus {
             self.editor_overlay = None;
             match idx {
-                0 => self.page = Page::CreateText,
+                0 => {
+                    {
+                        let (n, m) = unwrap_or_bail!(
+                            load_category_lists(&self.db),
+                            "create_text",
+                            "load_category_lists"
+                        );
+                        self.available_normal_categories = n;
+                        self.available_meta_categories = m;
+                    }
+                    self.page = Page::CreateText;
+                }
                 1 => self.page = Page::CreateTemplate,
                 2 => {
                     self.projects_state.reload(&self.db);
