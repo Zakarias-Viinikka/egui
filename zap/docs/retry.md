@@ -1,9 +1,9 @@
 # retry
-Last updated: 2026-11-15
+Last updated: 2026-11-29
 
 The retry subsystem rebuilds a chain from the last review's unapplied
-steps. One slot in `terminal_router/retry.rs`, one verb in zapcli, one
-request handler in `route_requests.rs`.
+steps. One slot in `terminal_router/retry.rs`, one verb in zapcli, and a
+streaming handler in `route_requests.rs`.
 
 ## The record
 
@@ -32,11 +32,32 @@ From `chain::report::StepStatus`:
 - `Failed` — writer or play_forward failed on it. In the payload.
 - `Pending` — never reached. Only used mid-flight.
 
-## The verb
+## ## The verb
 
 `retry` sends a `retry` request. `retry N` sends `retry N`.
 `retry 2 5` sends `retry 2 5`. Handled by
-`route_requests::handle_retry`.
+`route_requests::handle_retry_stream`.
+
+## Holding the socket open
+
+A retry puts a chain in front of the reviewer, and the reviewer may take
+minutes, so the retry connection has to stay open until the window
+closes. `listener::handle_one` checks for a request whose first word is
+`retry` after `try_stream` and before `route`, and sends it to
+`handle_retry_stream`. That handler parses the arguments
+(`parse_retry_args`), builds the chain (`build_retry`), then hands it to
+`stash_and_report` — the same queue-wait-report tail `handle_chain` uses,
+so both paths write a classified reply on every branch: applied, denied,
+cancelled, timed out, replaced or superseded.
+
+Before this, `handle_retry` queued the chain and answered `queued` at
+once. The queued chain went into the pending slot with no `notify`
+channel, because only `handle_chain` set one. Approving or denying it
+therefore did nothing at all — `Chain::finish` found no sender — and the
+socket carrying the request had already been closed. The client saw an
+empty successful reply and no report. `route()` now refuses a retry with
+"zapgui: retry needs the streaming path", which is unreachable in normal
+operation and exists so the regression cannot come back silently.
 
 Payload:
 
@@ -83,3 +104,4 @@ A retry of a run or cargo step is refused: resend it as a chain. Runs
 are streams, not file writes, and can't be replayed from the record.
 
 A retry with an empty payload replies `zapgui: nothing to retry`.
+

@@ -16,6 +16,9 @@ pub struct ShellRun {
     pub pgid: i32,
     pub output: Arc<Mutex<String>>,
     pub done: Arc<AtomicBool>,
+    /// Set by the first interrupt. A second press skips the polite signals
+    /// and goes straight to SIGKILL.
+    pub killed: Arc<AtomicBool>,
 }
 
 /// Starts a bash process for `block` in its own process group so the whole
@@ -27,6 +30,11 @@ pub fn spawn_block(
     std::fs::create_dir_all(SCRATCH)
         .map_err(|e| format!("could not create {SCRATCH}: {e}"))?;
     let mut cmd = Command::new("bash");
+    // No `-i`. Interactive bash loads the user's whole rc, and every block
+    // hung once that was on: a block is not a terminal, and the rc can wait
+    // for input that never comes. A block also runs under `process_group(0)`
+    // so one killpg reaches the whole tree, which is only true while job
+    // control is off.
     cmd.arg("-c")
         .arg(block)
         .current_dir(SCRATCH)
@@ -40,6 +48,7 @@ pub fn spawn_block(
     let pgid = child.id() as i32;
     let output = Arc::new(Mutex::new(String::new()));
     let done = Arc::new(AtomicBool::new(false));
+    let killed = Arc::new(AtomicBool::new(false));
 
     let stdout = child.stdout.take().ok_or("no stdout pipe on bash")?;
     let stderr = child.stderr.take().ok_or("no stderr pipe on bash")?;
@@ -72,15 +81,51 @@ pub fn spawn_block(
         (*repaint_done)();
     });
 
-    Ok(ShellRun { pgid, output, done })
+    Ok(ShellRun {
+        pgid,
+        output,
+        done,
+        killed,
+    })
 }
 
-/// Sends SIGINT to the block's process group. Same effect as Ctrl+C in a
-/// real terminal — the process asks to quit; it can still ignore the signal.
+
+/// Stops the block's process group. The first call is polite: SIGINT, the
+/// same as Ctrl+C in a real terminal, then SIGTERM and SIGKILL on a short
+/// timer. A second call kills at once — interactive bash ignores SIGTERM,
+/// so the timer can come to nothing, and the user pressing cancel again
+/// means "stop being polite". Calling it on a block that already exited
+/// does nothing.
 pub fn interrupt(run: &ShellRun) {
-    // SAFETY: `run.pgid` is a live process group id we created. `killpg`
-    // doesn't dereference any pointer we own.
-    unsafe {
-        libc::killpg(run.pgid, libc::SIGINT);
+    if run.done.load(Ordering::SeqCst) {
+        return;
     }
+    let pgid = run.pgid;
+    let done = run.done.clone();
+    let already = run.killed.swap(true, Ordering::SeqCst);
+    // SAFETY: `pgid` is a process group id we created in `spawn_block` with
+    // `process_group(0)`, and the check above says it is still alive.
+    // `killpg` doesn't dereference any pointer we own.
+    unsafe {
+        libc::killpg(
+            pgid,
+            if already { libc::SIGKILL } else { libc::SIGINT },
+        );
+    }
+    if already {
+        return;
+    }
+    std::thread::spawn(move || {
+        for (wait_ms, signal) in [(400u64, libc::SIGTERM), (1000, libc::SIGKILL)] {
+            std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+            if done.load(Ordering::SeqCst) {
+                return;
+            }
+            // SAFETY: as above. The `done` check is what keeps a reused pgid
+            // from being signalled after the block exited.
+            unsafe {
+                libc::killpg(pgid, signal);
+            }
+        }
+    });
 }

@@ -12,7 +12,15 @@ impl Controller {
         res: Result<(crate::zap_client::ChainKind, String), String>,
     ) {
         use crate::zap_client::ChainKind;
+        crate::log::note(
+            "handle_zap_socket_result",
+            &format!("epoch={epoch} current={}", self.zap_epoch),
+        );
         if epoch != self.zap_epoch {
+            crate::log::note(
+                "handle_zap_socket_result",
+                &format!("dropped: stale epoch {epoch}, current {}", self.zap_epoch),
+            );
             return;
         }
         self.zap_running = false;
@@ -30,7 +38,12 @@ impl Controller {
                 self.status = Status::Failed(format!(
                     "{ZAP_ERROR_CAP} zap errors in a row. Waiting for you."
                 ));
+                crate::log::note(
+                    "handle_zap_socket_result",
+                    &format!("{ZAP_ERROR_CAP} errors in a row, holding the report"),
+                );
                 self.zap_result = Some(text);
+                self.approval_note.clear();
                 return;
             }
         } else {
@@ -45,6 +58,11 @@ impl Controller {
         } else {
             "zap report"
         };
+        let text = self.append_approval_note(text);
+        crate::log::note(
+            "handle_zap_socket_result",
+            &format!("sending label={label} len={}", text.len()),
+        );
         self.send_internal(text, Some(label.to_string()), Vec::new());
     }
 }

@@ -1,5 +1,5 @@
 # status
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 
 ## Current state
 zap's main shape is built. Chains parse and play forward in memory,
@@ -21,6 +21,21 @@ running retry ID" so retries are not gated to the last review; and
 CSS class rename via astgrep does not reach HTML class attributes.
 
 ## Log
+
+### 2026-11-29 - retry holds its socket open
+A retry now keeps its connection open through the review window and
+writes the outcome when the reviewer decides, the way a chain does. It
+used to queue the chain and answer "queued" immediately, which left the
+chain in the pending slot with no notify channel: approving or denying
+did nothing, and the client got an empty successful reply instead of a
+report. The queue-wait-report tail moved out of `handle_chain` into
+`stash_and_report`, used by both. `listener` sends a `retry` request to
+`handle_retry_stream` before it reaches `route`, and `route` refuses a
+retry outright so the old path can't come back. The text-side retry
+functions are deleted. See docs/retry.md.
+
+`c b` and `c b r` in the zap root now run `build_both.sh`; `c t` and
+`c c` still cover the three workspaces. See FIRST_FILE_TO_READ.md.
 
 ### 2026-11-15 - reply classification
 Every zapgui reply now carries a category on the wire alongside the

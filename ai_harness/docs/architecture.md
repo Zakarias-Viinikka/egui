@@ -66,11 +66,11 @@ Storage location is in `decisions.md`.
 
 ## Runners
 
-- **Zap:** the block goes to zapgui over a Unix socket and the report comes back. retry
-  and last route as plain text Request frames, which zapgui's text handler picks up. rg
-  routes as RgRun with the model's first absolute path as cwd; everything else routes as
-  ChainRun with the scratch folder as cwd. Read verbs (cat, ls, head, tail, wc, t) also
-  attempt the text route, but zapgui rejects them — that's the known-broken path.
+- **Zap:** the block goes to zapgui over a Unix socket and the report comes back. last
+  routes as a plain text Request frame, which zapgui's text handler picks up. rg routes as
+  RgRun with the model's first absolute path as cwd; everything else routes as ChainRun
+  with the scratch folder as cwd. Read verbs (cat, ls, head, tail, wc, t) run inside the
+  harness and never reach zapgui.
 - **Shell:** every block is a fresh process with no working-directory state. Output is
   shown to the user. A block is sent to the model automatically only when its command
   matches a pre-approved entry in the current chat.

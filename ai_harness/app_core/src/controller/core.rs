@@ -29,6 +29,9 @@ pub struct Controller {
     pub(crate) repaint: Arc<dyn Fn() + Send + Sync>,
     pub(crate) api_key: Option<String>,
     pub(crate) system_prompt: String,
+    /// The UI font size the app draws at. The getter is `font_size()`, so
+    /// the field needs a different name.
+    pub(crate) ui_font_size: f32,
     pub(crate) current: Option<Chat>,
     pub(crate) current_saved: bool,
     pub(crate) chats: Vec<ChatSummary>,
@@ -42,6 +45,14 @@ pub struct Controller {
     /// Text the model wrote above the block marker. Only meaningful while a
     /// pending block is showing.
     pub(crate) pending_header: Option<String>,
+    /// Text the model wrote below the closing marker. Shown after the
+    /// command in the pending block.
+    pub(crate) pending_footer: Option<String>,
+    /// Text typed in the chatbox at the moment of an approval. Appended to
+    /// the result that approval sets off, so approving and saying something
+    /// are not a choice. Only ever set by a user action, never by an
+    /// automatic reply.
+    pub(crate) approval_note: String,
     pub zap_running: bool,
     pub zap_result: Option<String>,
     pub(crate) zap_tx: mpsc::Sender<(
@@ -79,6 +90,7 @@ impl Controller {
             repaint,
             api_key: settings::load_api_key(),
             system_prompt: settings::load_system_prompt(),
+            ui_font_size: settings::load_font_size(),
             current: None,
             current_saved: false,
             chats: storage::list(),
@@ -90,6 +102,8 @@ impl Controller {
             reply: String::new(),
             pending: None,
             pending_header: None,
+            pending_footer: None,
+            approval_note: String::new(),
             zap_running: false,
             zap_result: None,
             zap_tx,
@@ -109,8 +123,10 @@ impl Controller {
             thinking_done: false,
             thinking_tick: std::time::Instant::now(),
         };
-        if let Some(oldest) = controller.chats.last().map(|c| c.id.clone()) {
-            controller.select_chat(&oldest);
+        // `storage::list` is newest first, so the first entry is the newest
+        // chat. That's what the app opens on at startup.
+        if let Some(newest) = controller.chats.first().map(|c| c.id.clone()) {
+            controller.select_chat(&newest);
         }
         controller
     }
@@ -122,6 +138,28 @@ impl Controller {
     /// The header the model wrote above the current pending block, if any.
     pub fn pending_header(&self) -> Option<&str> {
         self.pending_header.as_deref()
+    }
+
+    /// The footer the model wrote below the current pending block, if any.
+    pub fn pending_footer(&self) -> Option<&str> {
+        self.pending_footer.as_deref()
+    }
+
+    /// Text the user typed that is being held to ride along with the next
+    /// result. None when nothing is held.
+    pub fn approval_note(&self) -> Option<&str> {
+        let t = self.approval_note.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(t)
+        }
+    }
+
+    /// Hands the held text back, so the UI can put it in the chatbox again
+    /// instead of losing it.
+    pub fn take_approval_note(&mut self) -> String {
+        std::mem::take(&mut self.approval_note)
     }
 
     pub fn thinking(&self) -> &str {
@@ -155,6 +193,16 @@ impl Controller {
         }
     }
 
+    /// Puts the user's approval note after `text`, the same way chips go
+    /// ahead of the message. Consumed, so it can't leak into a later send.
+    pub(crate) fn append_approval_note(&mut self, text: String) -> String {
+        let note = std::mem::take(&mut self.approval_note);
+        if note.trim().is_empty() {
+            return text;
+        }
+        format!("{text}\n\n{}", note.trim())
+    }
+
     pub fn is_busy(&self) -> bool {
         self.streaming || self.shell_running || self.zap_running
     }
@@ -164,6 +212,16 @@ impl Controller {
         self.read_count = 0;
         self.zap_error_count = 0;
         self.empty_reply_count = 0;
+        self.reset_thinking();
+    }
+
+    /// Clears the reasoning trace and puts it back in the "still coming"
+    /// state. Separate from `reset_chain_counters` because the automatic
+    /// sends (zap report, shell output, format correction) must not reset
+    /// the caps but must reset this: otherwise `thinking_done` stays true
+    /// from the last turn and the UI says "Stopped Thinking" while the
+    /// model is reasoning.
+    pub(crate) fn reset_thinking(&mut self) {
         self.thinking.clear();
         self.thinking_buffer.clear();
         self.thinking_full.clear();

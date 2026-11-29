@@ -4,12 +4,13 @@ use super::super::core::{Controller, Status};
 use crate::reply::{self, ParsedReply, Reply};
 
 const FORMAT_ERROR_CAP: u32 = 3;
-const READ_CHAIN_CAP: u32 = 10;
+const READ_CHAIN_CAP: u32 = 20;
 const EMPTY_REPLY_CAP: u32 = 2;
 
 impl Controller {
     pub(crate) fn dispatch_parsed_reply(&mut self, parsed: ParsedReply) {
         self.pending_header = parsed.header;
+        self.pending_footer = parsed.footer;
         let reply = parsed.reply;
         let is_reasoning_only = if let Reply::Text(_) = &reply {
             self.reply.trim().is_empty() && !self.thinking_full.trim().is_empty()
@@ -47,7 +48,11 @@ impl Controller {
                     .and_then(|c| c.turns.last())
                     .and_then(|t| t.auto_sent.as_deref())
                     == Some("zap error report");
-                if after_error {
+                // Zapgui applies chains inside a whitelisted folder with no
+                // review window of its own, so asking here as well meant
+                // clicking twice for work it already trusts.
+                let trusted = crate::zap_whitelist_copied_from_zapgui::chain_auto_runs(&block);
+                if after_error || trusted {
                     self.start_zap(block);
                 } else {
                     self.pending = Some(Reply::Zap(block));
@@ -157,6 +162,7 @@ impl Controller {
         }
         if self.pending.is_none() {
             self.pending_header = None;
+            self.pending_footer = None;
         }
     }
 }

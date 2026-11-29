@@ -6,7 +6,7 @@ use std::path::Path;
 const MAX_OUTPUT_LINES: usize = 2000;
 const MAX_LINE_CHARS: usize = 4000;
 const BINARY_PROBE_BYTES: usize = 8 * 1024;
-const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
+pub(super) const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
 
 pub fn run(args: &[String], cwd: &Path) -> Result<String, String> {
     let (count, files) = parse_args(args, 10)?;
@@ -40,7 +40,7 @@ pub fn run(args: &[String], cwd: &Path) -> Result<String, String> {
     Ok(out.join("\n"))
 }
 
-fn parse_args(args: &[String], default: usize) -> Result<(usize, Vec<String>), String> {
+pub(super) fn parse_args(args: &[String], default: usize) -> Result<(usize, Vec<String>), String> {
     let mut count = default;
     let mut files: Vec<String> = Vec::new();
     let mut i = 0;
@@ -77,7 +77,7 @@ fn parse_args(args: &[String], default: usize) -> Result<(usize, Vec<String>), S
     Ok((count, files))
 }
 
-fn tail_one(path: &Path, count: usize) -> Result<Vec<String>, String> {
+pub(super) fn tail_one(path: &Path, count: usize) -> Result<Vec<String>, String> {
     let meta = std::fs::metadata(path).map_err(|e| format!("tail: {}: {e}", path.display()))?;
     if meta.is_dir() {
         return Err(format!("tail: {}: is a directory", path.display()));

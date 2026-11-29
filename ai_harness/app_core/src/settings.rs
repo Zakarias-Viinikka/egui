@@ -9,6 +9,13 @@ use std::path::{Path, PathBuf};
 const APP_DIR: &str = "ai_harness";
 const KEY_FILE: &str = "api_key";
 const PROMPT_FILE: &str = "system_prompt.md";
+const FONT_SIZE_FILE: &str = "font_size";
+
+/// Smallest and largest UI font size the settings window will accept.
+pub const FONT_SIZE_MIN: f32 = 8.0;
+pub const FONT_SIZE_MAX: f32 = 32.0;
+/// What the app uses when nothing is saved.
+pub const FONT_SIZE_DEFAULT: f32 = 14.0;
 
 pub fn config_dir() -> Option<PathBuf> {
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
@@ -72,6 +79,41 @@ pub fn save_system_prompt(text: &str) -> Result<(), String> {
             .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
     }
     fs::write(&path, text).map_err(|e| format!("could not write {}: {e}", path.display()))
+}
+
+pub fn font_size_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join(FONT_SIZE_FILE))
+}
+
+/// The saved UI font size, or FONT_SIZE_DEFAULT. A file that isn't a
+/// number in range counts as unset.
+pub fn load_font_size() -> f32 {
+    let Some(path) = font_size_path() else {
+        return FONT_SIZE_DEFAULT;
+    };
+    let Ok(text) = fs::read_to_string(&path) else {
+        return FONT_SIZE_DEFAULT;
+    };
+    match text.trim().parse::<f32>() {
+        Ok(v) if (FONT_SIZE_MIN..=FONT_SIZE_MAX).contains(&v) => v,
+        _ => FONT_SIZE_DEFAULT,
+    }
+}
+
+pub fn save_font_size(size: f32) -> Result<(), String> {
+    if !(FONT_SIZE_MIN..=FONT_SIZE_MAX).contains(&size) {
+        return Err(format!(
+            "font size must be between {FONT_SIZE_MIN} and {FONT_SIZE_MAX}"
+        ));
+    }
+    let path =
+        font_size_path().ok_or("could not find the config folder (HOME is not set)")?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)
+            .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    }
+    fs::write(&path, format!("{size}"))
+        .map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
 #[cfg(unix)]

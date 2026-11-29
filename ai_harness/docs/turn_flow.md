@@ -10,7 +10,7 @@ nothing pending), which sends "continue".
 - The read itself runs inside the harness, not in zapgui. See zap_integration.md.
 - The report goes straight back and the next reply arrives automatically. The turn is
   marked auto.
-- **Cap: 10 reads in a row** (requests, not files). The 11th is not run; a red message
+- **Cap: 20 reads in a row** (requests, not files). The 21st is not run; a red message
   shows and the chain waits. Continue lets it go on.
 - Resets on a non-read reply, any user message (including Continue and deny), and
   new/select/delete chat.

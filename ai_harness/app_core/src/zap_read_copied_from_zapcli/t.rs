@@ -11,7 +11,7 @@ const SKIP: &[&str] = &[
     ".externalNativeBuild", "gradle", ".kotlin",
 ];
 
-fn skipped(name: &str) -> bool {
+pub(super) fn skipped(name: &str) -> bool {
     SKIP.contains(&name) || name.ends_with(".iml")
 }
 
@@ -107,22 +107,5 @@ fn walk(
         text.push_str(&format!("{prefix}{branch}{name}"));
         text.push('\n');
         *lines += 1;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn skip_list_covers_the_shell_t_excludes() {
-        for name in [
-            "target", ".git", ".vscode", ".idea", "node_modules", "Cargo.lock", "pkg", "dist",
-            "build", ".gradle", ".cxx", "captures", ".externalNativeBuild", "gradle", ".kotlin",
-        ] {
-            assert!(skipped(name), "{name}");
-        }
-        assert!(skipped("foo.iml"));
-        assert!(!skipped("src"));
     }
 }

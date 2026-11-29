@@ -19,14 +19,34 @@ impl Controller {
         let tx = self.zap_tx.clone();
         let repaint = self.repaint.clone();
         let route = route_for(&block);
+        crate::log::note(
+            "start_zap",
+            &format!("epoch={epoch} route={} block={:?}", route.name(), first_word(&block)),
+        );
         self.runtime.spawn_blocking(move || {
+            let route_name = route.name();
             let res = match route {
                 Route::Request => crate::zap_client::send_request(&block),
                 Route::Read => crate::zap_read_copied_from_zapcli::run_block(&block)
                     .map(|text| (ChainKind::Ok, text)),
                 Route::Chain => crate::zap_client::run_chain(&block),
             };
-            let _ = tx.send((epoch, res));
+            match &res {
+                Ok((kind, text)) => crate::log::note(
+                    "zap_client returned",
+                    &format!("route={route_name} kind={kind:?} len={}", text.len()),
+                ),
+                Err(e) => crate::log::note(
+                    "zap_client returned",
+                    &format!("route={route_name} error={e}"),
+                ),
+            }
+            if let Err(e) = tx.send((epoch, res)) {
+                crate::log::note(
+                    "start_zap",
+                    &format!("could not hand back epoch={epoch}: {e}"),
+                );
+            }
             (*repaint)();
         });
     }
@@ -68,6 +88,16 @@ fn first_word(block: &str) -> &str {
 }
 
 /// Where a block goes.
+impl Route {
+    fn name(&self) -> &'static str {
+        match self {
+            Route::Request => "request",
+            Route::Read => "read",
+            Route::Chain => "chain",
+        }
+    }
+}
+
 enum Route {
     /// A plain text Request. `retry` and `last` have handlers on zapgui's
     /// text side that its chain parser doesn't know about.
@@ -98,7 +128,11 @@ fn route_for(block: &str) -> Route {
     {
         return Route::Read;
     }
-    if verbs.len() == 1 && matches!(verbs[0], "retry" | "last") {
+    // retry and last go to zapgui's text handler, which knows them and their
+    // arguments. A retry can carry replacement bodies, so this looks at the
+    // first word only: "retry 2 5 <body>" is still one text request, and
+    // sending it down the chain path would reach a parser with no retry verb.
+    if matches!(verbs[0], "retry" | "last") {
         return Route::Request;
     }
     Route::Chain

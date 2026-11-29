@@ -39,3 +39,33 @@ impl Controller {
         Ok(())
     }
 }
+
+impl Controller {
+    pub fn font_size(&self) -> f32 {
+        self.ui_font_size
+    }
+
+    pub fn font_size_location(&self) -> String {
+        settings::font_size_path()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "(unknown)".to_string())
+    }
+
+    /// Saves the new size and applies it. The caller redraws with it.
+    pub fn save_font_size(&mut self, size: f32) -> Result<(), String> {
+        settings::save_font_size(size)?;
+        self.ui_font_size = size;
+        Ok(())
+    }
+}
+
+impl Controller {
+    /// Change the size on screen without saving it, so dragging the
+    /// slider in the settings window shows the result straight away.
+    pub fn preview_font_size(&mut self, size: f32) {
+        self.ui_font_size = size.clamp(
+            settings::FONT_SIZE_MIN,
+            settings::FONT_SIZE_MAX,
+        );
+    }
+}

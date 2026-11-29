@@ -47,7 +47,7 @@ Older entries from `status.md`, condensed. Newest on top, same as status.md.
 ### 2026-11-27: Marks for auto-run reads and app-written messages
 - `Turn.auto` and `Turn.auto_sent` (serde default), labels in the main pane, right column and history view. Labelled: zap report, zap error report, format correction. Not labelled: typed messages, Continue, deny, sent shell output.
 ### 2026-11-27: Auto-run zap reads and zap error cap
-- `reply.rs` `is_read`; read cap 10; zap error cap 3 via `zap_client::is_error_report`; Stop also drops a running zap chain's result (`zap_epoch`); `is_busy` includes `zap_running`.
+- `reply.rs` `is_read`; read cap 10 at the time of writing, later raised to 20; zap error cap 3 via `zap_client::is_error_report`; Stop also drops a running zap chain's result (`zap_epoch`); `is_busy` includes `zap_running`.
 ### 2026-11-26: Shell flow, full history send, format-error correction
 - `shell::run_block` (fresh `bash -c`, cwd `/tmp/ai_harness_scratch`) and the `shell output` group with Send to model / Dismiss.
 - Ctrl+Space sends pending shell output; Esc denies or dismisses.

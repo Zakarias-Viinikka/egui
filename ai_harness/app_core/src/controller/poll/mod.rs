@@ -16,6 +16,7 @@ impl Controller {
             self.handle_stream_event(event);
         }
         while let Ok((epoch, res)) = self.zap_rx.try_recv() {
+            crate::log::note("poll", &format!("zap result arrived epoch={epoch}"));
             self.handle_zap_socket_result(epoch, res);
         }
         self.handle_finished_shell_run_if_any();

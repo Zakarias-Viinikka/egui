@@ -22,10 +22,14 @@ impl Controller {
         chips: Vec<String>,
     ) {
         if self.streaming {
+            crate::log::note("send_internal", "dropped: a reply is still streaming");
             return;
         }
         self.pending = None;
         self.pending_header = None;
+        self.pending_footer = None;
+        self.approval_note.clear();
+        self.reset_thinking();
         self.zap_result = None;
         self.shell_output = None;
         if !deepseek::USE_FAKE_RESPONSES && self.api_key.is_none() {

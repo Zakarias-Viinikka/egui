@@ -5,7 +5,7 @@ use std::io::BufRead;
 use std::path::Path;
 
 const MAX_OUTPUT_LINES: usize = 2000;
-const MAX_LINE_CHARS: usize = 4000;
+pub(super) const MAX_LINE_CHARS: usize = 4000;
 const BINARY_PROBE_BYTES: usize = 8 * 1024;
 
 pub fn run(args: &[String], cwd: &Path) -> Result<String, String> {
@@ -40,7 +40,7 @@ pub fn run(args: &[String], cwd: &Path) -> Result<String, String> {
     Ok(out.join("\n"))
 }
 
-fn parse_args(args: &[String], default: usize) -> Result<(usize, Vec<String>), String> {
+pub(super) fn parse_args(args: &[String], default: usize) -> Result<(usize, Vec<String>), String> {
     let mut count = default;
     let mut files: Vec<String> = Vec::new();
     let mut i = 0;
@@ -77,7 +77,7 @@ fn parse_args(args: &[String], default: usize) -> Result<(usize, Vec<String>), S
     Ok((count, files))
 }
 
-fn head_one(path: &Path, count: usize) -> Result<Vec<String>, String> {
+pub(super) fn head_one(path: &Path, count: usize) -> Result<Vec<String>, String> {
     let meta = std::fs::metadata(path).map_err(|e| format!("head: {}: {e}", path.display()))?;
     if meta.is_dir() {
         return Err(format!("head: {}: is a directory", path.display()));
@@ -107,7 +107,7 @@ fn head_one(path: &Path, count: usize) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-fn truncate_line(s: &str) -> String {
+pub(super) fn truncate_line(s: &str) -> String {
     if s.chars().count() <= MAX_LINE_CHARS {
         return s.to_string();
     }

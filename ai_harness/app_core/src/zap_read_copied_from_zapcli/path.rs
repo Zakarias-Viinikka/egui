@@ -27,15 +27,3 @@ pub fn resolve(path: &str, cwd: &Path) -> PathBuf {
         cwd.join(p)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn relative_paths_join_the_cwd() {
-        let cwd = Path::new("/tmp/scratch");
-        assert_eq!(resolve("a.txt", cwd), PathBuf::from("/tmp/scratch/a.txt"));
-        assert_eq!(resolve("/etc/hosts", cwd), PathBuf::from("/etc/hosts"));
-    }
-}

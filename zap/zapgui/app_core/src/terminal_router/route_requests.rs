@@ -1,5 +1,6 @@
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
 use zap_wire::{read_frame, write_frame, Frame, FrameKind, ReplyKind};
@@ -185,66 +186,15 @@ pub fn route(request: &str) -> (ReplyKind, String) {
     if let Some(rest) = request.strip_prefix("last ") {
         return handle_last(Some(rest.trim()));
     }
-    if request == "retry" {
-        return handle_retry(None, None, None);
-    }
-    if let Some(rest) = request.strip_prefix("retry ") {
-        let (nums_part, body) = match rest.find('\n') {
-            Some(nl) => (&rest[..nl], Some(&rest[nl + 1..])),
-            None => (rest, None),
-        };
-        let tokens: Vec<&str> = nums_part.split_whitespace().collect();
-        if tokens.is_empty() {
-            return retry_arg_error("zapgui: retry takes step numbers or nothing".to_string());
-        }
-        if tokens.iter().any(|t| t.starts_with('-'))
-            && tokens.iter().any(|t| !t.starts_with('-'))
-        {
-            return retry_mixed(&tokens, body);
-        }
-        let is_exclude = tokens[0].starts_with('-');
-        let mut idx: Vec<usize> = Vec::new();
-        for tok in &tokens {
-            let parsed = if is_exclude {
-                match tok.strip_prefix('-') {
-                    Some(n) => n,
-                    None => {
-                        return retry_arg_error(format!(
-                            "zapgui: retry can't mix included and dropped step numbers (got {tok})"
-                        ));
-                    }
-                }
-            } else {
-                if tok.starts_with('-') {
-                    return retry_arg_error(format!(
-                        "zapgui: retry can't mix included and dropped step numbers (got {tok})"
-                    ));
-                }
-                tok
-            };
-            match parsed.parse::<usize>() {
-                Ok(n) if n >= 1 => idx.push(n - 1),
-                Ok(_) => {
-                    return retry_arg_error(format!(
-                        "zapgui: step numbers are 1-based (got {tok})"
-                    ));
-                }
-                Err(_) => {
-                    return retry_arg_error(format!("zapgui: bad step number {tok}"));
-                }
-            }
-        }
-        let had_body = body.map(|b| !b.trim().is_empty()).unwrap_or(false);
-        if is_exclude && had_body {
-            return retry_arg_error(
-                "zapgui: retry -N doesn't take replacement bodies".to_string(),
-            );
-        }
-        return if is_exclude {
-            handle_retry(None, Some(idx), body)
-        } else {
-            handle_retry(Some(idx), None, body)
-        };
+    if request == "retry" || request.starts_with("retry ") {
+        // A retry has to hold its socket open until the reviewer decides,
+        // like a chain does, so listener.rs hands it to handle_retry_stream
+        // before route is reached. Getting here would mean the chain was
+        // queued with nothing waiting on it, which is the bug this avoids.
+        return (
+            ReplyKind::Error,
+            "zapgui: retry needs the streaming path".to_string(),
+        );
     }
     if let Some(rest) = request.strip_prefix("surfacereview ") {
         return handle_surface_review(rest);
@@ -372,176 +322,9 @@ fn _unused() {
 /// a bare `retry 2 5` the human typed (print only, nothing copied). The
 /// returned string is what goes on screen, and on the clipboard when the
 /// copy happens, so screen and paste-back always agree.
-fn retry_failure(kind: ReplyKind, sentence: String, had_body: bool) -> (ReplyKind, String) {
-    if had_body {
-        crate::chain::popup::notify_copied("Retry failed", &sentence);
-        (kind, sentence)
-    } else {
-        // Strip the leading "zap: " so the terminal line reads like the
-        // other zapgui errors and doesn't pretend a chain was attempted.
-        let rest = sentence.strip_prefix("zap: ").unwrap_or(&sentence);
-        (kind, format!("zapgui: {rest}"))
-    }
-}
-/// Copy a retry argument error to the clipboard and pop a short notice,
-/// matching the pattern retry_failure uses for retry-body failures.
 fn retry_arg_error(msg: String) -> (ReplyKind, String) {
     crate::chain::popup::notify_copied("Retry failed", &msg);
     (ReplyKind::Error, msg)
-}
-/// `retry 2 -5 <body>`: slot 2 takes the body, slot 5 is dropped, every
-/// other unapplied step is resent unchanged.
-fn retry_mixed(tokens: &[&str], body: Option<&str>) -> (ReplyKind, String) {
-    let mut keeps: Vec<usize> = Vec::new();
-    let mut drops: Vec<usize> = Vec::new();
-    for tok in tokens {
-        let (dropping, digits) = match tok.strip_prefix('-') {
-            Some(d) => (true, d),
-            None => (false, *tok),
-        };
-        match digits.parse::<usize>() {
-            Ok(n) if n >= 1 => {
-                if dropping {
-                    drops.push(n - 1);
-                } else {
-                    keeps.push(n - 1);
-                }
-            }
-            Ok(_) => {
-                return retry_arg_error(format!(
-                    "zapgui: step numbers are 1-based (got {tok})"
-                ));
-            }
-            Err(_) => {
-                return retry_arg_error(format!("zapgui: bad step number {tok}"));
-            }
-        }
-    }
-    handle_retry(Some(keeps), Some(drops), body)
-}
-fn handle_retry(
-    only: Option<Vec<usize>>,
-    exclude: Option<Vec<usize>>,
-    body: Option<&str>,
-) -> (ReplyKind, String) {
-    let Some(rec) = crate::terminal_router::retry::current() else {
-        return retry_arg_error("zapgui: nothing to retry".to_string());
-    };
-    if let Some(ex) = &exclude {
-        for &i in ex {
-            if i >= rec.steps.len() {
-                return retry_arg_error(format!(
-                    "zapgui: no step {} in the last review",
-                    i + 1
-                ));
-            }
-        }
-    }
-    let had_body = body.map(|b| !b.trim().is_empty()).unwrap_or(false);
-    // Steps carried over from the record were parsed before any hidden
-    // entry that might exist now. Refuse one that has become hidden.
-    let hidden = zap_wire::hidden::HiddenSet::load();
-    for (i, step) in rec.steps.iter().enumerate() {
-        for p in std::iter::once(&step.path).chain(step.dest.as_ref()) {
-            if p.is_empty() {
-                continue;
-            }
-            if let Some(msg) = hidden.refusal(std::path::Path::new(p)) {
-                return retry_failure(
-                    ReplyKind::Failed,
-                    format!(
-                        "zap: nothing was written. step {} can't be retried: {}",
-                        i + 1,
-                        msg
-                    ),
-                    had_body,
-                );
-            }
-        }
-        if step.verb.is_run() {
-            if let Some(arg) = step.args.first() {
-                if let Some(msg) = hidden.refusal(std::path::Path::new(arg)) {
-                    return retry_failure(
-                        ReplyKind::Failed,
-                        format!(
-                            "zap: nothing was written. step {} can't be retried: {}",
-                            i + 1,
-                            msg
-                        ),
-                        had_body,
-                    );
-                }
-            }
-        }
-    }
-    let replacements = match body {
-        Some(b) if had_body => match crate::chain::parse(b) {
-            Ok(steps) => Some(steps),
-            Err(e) => {
-                return retry_failure(
-                    ReplyKind::ParseError,
-                    format!("zap: nothing was written. {}.", e),
-                    had_body,
-                );
-            }
-        },
-        _ => None,
-    };
-    let chain = match crate::terminal_router::retry::build_retry_chain(
-        &rec,
-        only.as_deref(),
-        exclude.as_deref(),
-        replacements.as_deref(),
-    ) {
-        Ok(c) => c,
-        Err(e) => {
-            return retry_failure(
-                ReplyKind::Failed,
-                format!("zap: nothing was written. {}.", e),
-                had_body,
-            );
-        }
-    };
-    {
-        let protected = crate::chain::protected::ProtectedSet::load();
-        let clashes = crate::chain::protected::isolation_failures(&chain, &protected);
-        if !clashes.is_empty() {
-            return retry_failure(
-                ReplyKind::Failed,
-                format!("zap: nothing was written. {}.", clashes.join("; ")),
-                had_body,
-            );
-        }
-    }
-    let drop_note = if let Some(ex) = &exclude {
-        let mut nums: Vec<usize> = ex.iter().copied().collect();
-        nums.sort_unstable();
-        nums.dedup();
-        let s: Vec<String> = nums.iter().map(|i| (i + 1).to_string()).collect();
-        Some(format!("dropped step(s) {}", s.join(", ")))
-    } else {
-        None
-    };
-    match super::stash_pending_chain(chain) {
-        Some(displaced) => {
-            let first = displaced
-                .steps
-                .first()
-                .map(|s| s.path.display().to_string())
-                .unwrap_or_default();
-            let mut sentence = format!("zap: replaced unconfirmed chain ({first}).");
-            if let Some(note) = drop_note {
-                sentence.push_str(&format!(" ({note})"));
-            }
-            crate::chain::popup::show("Replaced");
-            let _ = crate::clipboard::copy_to_clipboard(&sentence);
-            (ReplyKind::Failed, sentence)
-        }
-        None => match drop_note {
-            Some(note) => (ReplyKind::Ok, format!("zapgui: retry queued, {note}")),
-            None => (ReplyKind::Ok, String::new()),
-        },
-    }
 }
 /// Return a text reply showing the last change zapgui made to a file.
 /// `path_opt` is None for "the most recently changed file".
@@ -705,24 +488,7 @@ pub fn handle_rg_run(stream: &mut UnixStream, text: &str) {
     crate::terminal_router::rg_run::handle(stream, text);
 }
 pub fn handle_chain(stream: &mut UnixStream, text: &str) {
-    use std::sync::mpsc;
-    let cancel = Arc::new(AtomicBool::new(false));
-    if let Ok(mut reader) = stream.try_clone() {
-        let cf = cancel.clone();
-        std::thread::spawn(move || loop {
-            match read_frame(&mut reader) {
-                Ok(f) if f.kind == FrameKind::Cancel => {
-                    cf.store(true, Ordering::SeqCst);
-                    break;
-                }
-                Ok(_) => {}
-                Err(_) => {
-                    cf.store(true, Ordering::SeqCst);
-                    break;
-                }
-            }
-        });
-    }
+    let cancel = watch_for_cancel(stream);
     let Some(nl) = text.find('\n') else {
         send_report(stream, ReplyKind::Error, "chain", "zapgui: chain needs a newline after cwd");
         return;
@@ -837,10 +603,7 @@ pub fn handle_chain(stream: &mut UnixStream, text: &str) {
     if needing.len() < chain.steps.len() {
         chain.review_indices = needing;
     }
-    let (tx, rx) = mpsc::channel();
-    chain.notify = Some(std::sync::Mutex::new(tx));
-    let mut mine = Arc::new(chain);
-    if let Some((verb, folder, args)) = run_if_trusted(&mine) {
+    if let Some((verb, folder, args)) = run_if_trusted(&chain) {
         let res = match verb {
             Verb::Cargo => crate::terminal_router::cargo_run::run(
                 stream,
@@ -864,6 +627,47 @@ pub fn handle_chain(stream: &mut UnixStream, text: &str) {
         }
         return;
     }
+    stash_and_report(stream, chain, cancel, None);
+}
+
+/// Watches an open stream for a Cancel frame while a review window is up.
+/// A read error counts as cancel: the peer closing means nothing is left to
+/// report to.
+fn watch_for_cancel(stream: &UnixStream) -> Arc<AtomicBool> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Ok(mut reader) = stream.try_clone() {
+        let cf = cancel.clone();
+        std::thread::spawn(move || loop {
+            match read_frame(&mut reader) {
+                Ok(f) if f.kind == FrameKind::Cancel => {
+                    cf.store(true, Ordering::SeqCst);
+                    break;
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    cf.store(true, Ordering::SeqCst);
+                    break;
+                }
+            }
+        });
+    }
+    cancel
+}
+
+/// Queues `chain` for review and blocks until the reviewer decides, then
+/// writes the outcome to the stream. The caller must have a live socket:
+/// every branch here writes a classified reply, so none of them can return
+/// silently and leave the sender waiting.
+fn stash_and_report(
+    stream: &mut UnixStream,
+    chain: crate::chain::Chain,
+    cancel: Arc<AtomicBool>,
+    drop_note: Option<String>,
+) {
+    let (tx, rx) = mpsc::channel();
+    let mut chain = chain;
+    chain.notify = Some(std::sync::Mutex::new(tx));
+    let mut mine = Arc::new(chain);
     if let Some(displaced) = crate::terminal_router::stash_pending_arc(mine.clone()) {
         displaced.finish(crate::chain::ChainOutcome::Replaced);
         let first = displaced
@@ -871,7 +675,10 @@ pub fn handle_chain(stream: &mut UnixStream, text: &str) {
             .first()
             .map(|s| s.path.display().to_string())
             .unwrap_or_default();
-        let sentence = format!("zap: replaced unconfirmed chain ({first}).");
+        let mut sentence = format!("zap: replaced unconfirmed chain ({first}).");
+        if let Some(note) = &drop_note {
+            sentence.push_str(&format!(" ({note})"));
+        }
         crate::chain::popup::show("Replaced");
         let _ = crate::clipboard::copy_to_clipboard(&sentence);
     }
@@ -968,6 +775,173 @@ pub fn handle_chain(stream: &mut UnixStream, text: &str) {
             send_report(stream, ReplyKind::Failed, "chain", "zap: chain was edited");
         }
     }
+}
+
+/// Parsed retry arguments: which steps to keep, which to drop, and the
+/// optional replacement body.
+struct RetryArgs {
+    only: Option<Vec<usize>>,
+    exclude: Option<Vec<usize>>,
+    body: Option<String>,
+}
+
+/// Parses the part of a retry request after the verb. Lives here rather
+/// than in route() because the streaming handler and the old text route
+/// must agree on what a retry means.
+fn parse_retry_args(rest: &str) -> Result<RetryArgs, (ReplyKind, String)> {
+    let (nums_part, body) = match rest.find('\n') {
+        Some(nl) => (&rest[..nl], Some(rest[nl + 1..].to_string())),
+        None => (rest, None),
+    };
+    let tokens: Vec<&str> = nums_part.split_whitespace().collect();
+    if tokens.is_empty() {
+        return Ok(RetryArgs { only: None, exclude: None, body });
+    }
+    let had_body = body.as_deref().map(|b| !b.trim().is_empty()).unwrap_or(false);
+    let any_drop = tokens.iter().any(|t| t.starts_with('-'));
+    let any_keep = tokens.iter().any(|t| !t.starts_with('-'));
+    let mut keeps: Vec<usize> = Vec::new();
+    let mut drops: Vec<usize> = Vec::new();
+    for tok in &tokens {
+        let (dropping, digits) = match tok.strip_prefix('-') {
+            Some(d) => (true, d),
+            None => (false, *tok),
+        };
+        match digits.parse::<usize>() {
+            Ok(n) if n >= 1 => {
+                if dropping {
+                    drops.push(n - 1);
+                } else {
+                    keeps.push(n - 1);
+                }
+            }
+            Ok(_) => {
+                return Err(retry_arg_error(format!(
+                    "zapgui: step numbers are 1-based (got {tok})"
+                )));
+            }
+            Err(_) => {
+                return Err(retry_arg_error(format!("zapgui: bad step number {tok}")));
+            }
+        }
+    }
+    if any_drop && had_body {
+        return Err(retry_arg_error(
+            "zapgui: retry -N doesn't take replacement bodies".to_string(),
+        ));
+    }
+    if any_drop && any_keep {
+        return Ok(RetryArgs { only: Some(keeps), exclude: Some(drops), body });
+    }
+    if any_drop {
+        return Ok(RetryArgs { only: None, exclude: Some(drops), body });
+    }
+    Ok(RetryArgs { only: Some(keeps), exclude: None, body })
+}
+
+/// Handle a retry request on an open stream. A retry puts a chain in front
+/// of the reviewer, and the reviewer may take minutes, so the socket has to
+/// stay open: the outcome is written here once the window closes. The old
+/// text route queued the chain and answered "queued" immediately, which left
+/// the queued chain with no waiter — approving it did nothing and the
+/// harness got an empty reply.
+pub fn handle_retry_stream(stream: &mut UnixStream, request: &str) {
+    let cancel = watch_for_cancel(stream);
+    let skip = "retry".len();
+    let rest = request[skip..].trim_start_matches(' ');
+    let args = match parse_retry_args(rest) {
+        Ok(a) => a,
+        Err((kind, msg)) => {
+            send_report(stream, kind, "retry", &msg);
+            return;
+        }
+    };
+    let chain = match build_retry(args.only.as_deref(), args.exclude.as_deref(), args.body.as_deref()) {
+        Ok(c) => c,
+        Err((kind, msg)) => {
+            send_report(stream, kind, "retry", &msg);
+            return;
+        }
+    };
+    let drop_note = args.exclude.map(|ex| {
+        let mut nums: Vec<usize> = ex.iter().copied().collect();
+        nums.sort_unstable();
+        nums.dedup();
+        let s: Vec<String> = nums.iter().map(|i| (i + 1).to_string()).collect();
+        format!("dropped step(s) {}", s.join(", "))
+    });
+    stash_and_report(stream, chain, cancel, drop_note);
+}
+
+/// Builds the retry chain from the last review. Returns the same
+/// (kind, message) pair the old text handler produced so the streaming path
+/// reports failures identically.
+fn build_retry(
+    only: Option<&[usize]>,
+    exclude: Option<&[usize]>,
+    body: Option<&str>,
+) -> Result<crate::chain::Chain, (ReplyKind, String)> {
+    let Some(rec) = crate::terminal_router::retry::current() else {
+        return Err((ReplyKind::Error, "zapgui: nothing to retry".to_string()));
+    };
+    if let Some(ex) = exclude {
+        for &i in ex {
+            if i >= rec.steps.len() {
+                return Err((
+                    ReplyKind::Error,
+                    format!("zapgui: no step {} in the last review", i + 1),
+                ));
+            }
+        }
+    }
+    let had_body = body.map(|b| !b.trim().is_empty()).unwrap_or(false);
+    let hidden = zap_wire::hidden::HiddenSet::load();
+    for (i, step) in rec.steps.iter().enumerate() {
+        for p in std::iter::once(&step.path).chain(step.dest.as_ref()) {
+            if p.is_empty() {
+                continue;
+            }
+            if let Some(msg) = hidden.refusal(std::path::Path::new(p)) {
+                return Err((
+                    ReplyKind::Failed,
+                    format!("zap: nothing was written. step {} can't be retried: {}", i + 1, msg),
+                ));
+            }
+        }
+        if step.verb.is_run() {
+            if let Some(arg) = step.args.first() {
+                if let Some(msg) = hidden.refusal(std::path::Path::new(arg)) {
+                    return Err((
+                        ReplyKind::Failed,
+                        format!("zap: nothing was written. step {} can't be retried: {}", i + 1, msg),
+                    ));
+                }
+            }
+        }
+    }
+    let replacements = match body {
+        Some(b) if had_body => match crate::chain::parse(b) {
+            Ok(steps) => Some(steps),
+            Err(e) => {
+                return Err((
+                    ReplyKind::ParseError,
+                    format!("zap: nothing was written. {}.", e),
+                ));
+            }
+        },
+        _ => None,
+    };
+    let chain = crate::terminal_router::retry::build_retry_chain(&rec, only, exclude, replacements.as_deref())
+        .map_err(|e| (ReplyKind::Failed, format!("zap: nothing was written. {}.", e)))?;
+    let protected = crate::chain::protected::ProtectedSet::load();
+    let clashes = crate::chain::protected::isolation_failures(&chain, &protected);
+    if !clashes.is_empty() {
+        return Err((
+            ReplyKind::Failed,
+            format!("zap: nothing was written. {}.", clashes.join("; ")),
+        ));
+    }
+    Ok(chain)
 }
 fn send_report(stream: &mut UnixStream, kind: ReplyKind, title: &str, text: &str) {
     let _ = write_frame(stream, &Frame::stream_open(title));

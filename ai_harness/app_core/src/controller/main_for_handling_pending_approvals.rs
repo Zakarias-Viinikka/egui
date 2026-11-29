@@ -5,7 +5,10 @@ use super::core::Controller;
 use crate::reply::Reply;
 
 impl Controller {
-    pub fn approve_pending(&mut self) {
+    /// Approves the pending action. `note` is whatever the user had typed in
+    /// the chatbox: it rides along with the result this approval sets off
+    /// instead of becoming a message of its own.
+    pub fn approve_pending(&mut self, note: String) {
         if let Some(Reply::ProposePreApprove(command)) = &self.pending {
             let cmd = command.trim();
             if !cmd.is_empty()
@@ -15,11 +18,9 @@ impl Controller {
                     .is_some_and(|c| c.pre_approved.iter().any(|c| c.as_str() == cmd))
             {
                 self.pending = None;
-                self.send_internal(
-                    "already approved".to_string(),
-                    Some("already approved".to_string()),
-                    Vec::new(),
-                );
+                self.approval_note = note;
+                let text = self.append_approval_note("already approved".to_string());
+                self.send_internal(text, Some("already approved".to_string()), Vec::new());
                 return;
             }
         }
@@ -27,12 +28,17 @@ impl Controller {
             return;
         };
         self.pending_header = None;
+        self.pending_footer = None;
         match pending {
-            Reply::Zap(block) => self.start_zap(block),
+            Reply::Zap(block) => {
+                self.approval_note = note;
+                self.start_zap(block)
+            }
             Reply::Shell(block) => {
                 if self.shell_running {
                     return;
                 }
+                self.approval_note = note;
                 self.shell_output = Some(String::new());
                 self.shell_auto_send = false;
                 match crate::shell::spawn_block(&block, self.repaint.clone()) {
@@ -57,7 +63,9 @@ impl Controller {
                     }
                 }
                 self.save_current();
-                self.send("pre-approved".to_string());
+                self.approval_note = note;
+                let text = self.append_approval_note("pre-approved".to_string());
+                self.send(text);
             }
             _ => {}
         }
@@ -68,6 +76,7 @@ impl Controller {
             return;
         };
         self.pending_header = None;
+        self.pending_footer = None;
         let reason = reason.trim();
         let text = match pending {
             Reply::ProposePreApprove(_) => {

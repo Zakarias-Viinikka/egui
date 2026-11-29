@@ -41,8 +41,10 @@ and drop zapcli's Line styling and clipboard copy. The module depends on `zap_wi
 `HiddenSet`, so a change to zap's hidden rules reaches both sides; a change to zapcli's
 verb bodies only shows up here when someone edits the copy.
 
-`retry` and `last` still go to zapgui as plain text Request frames (`0x01`). `rg` still
-goes as RgRun.
+`last` still goes to zapgui as a plain text Request frame (`0x01`). `retry` also goes out
+as a text Request, but on zapgui's side it is now handled as a stream that stays open
+through the review window, so the harness sees a normal classified reply when the reviewer
+decides. `rg` still goes as RgRun.
 
 Reads auto-run, so the model can read anything zap's `hidden.txt` doesn't hide, including
 `~/.config/ai_harness/api_key`, and the content goes to DeepSeek. Adding that path to

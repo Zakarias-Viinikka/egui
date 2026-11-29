@@ -54,5 +54,7 @@ edits.
 - Tests go in the same chain as the edit when they exercise the same
   thing. A test that needs a built binary tests after.
 - Build with ~/ProgStuff/egui/zap/build_both.sh. From the zap root,
-  c t / c c / c b run tests / check / build across all three
-  workspaces.
+  c b and c b r both run that script: it builds zapgui, zapcli and
+  fading_popup in release, installs them, and restarts zapgui. c t and
+  c c run tests and check across all three workspaces. local_cargo.sh
+  recognizes the short forms; anything else is passed to cargo.

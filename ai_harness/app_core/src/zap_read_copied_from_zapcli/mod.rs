@@ -18,6 +18,9 @@ mod t;
 mod tail;
 mod wc;
 
+#[cfg(test)]
+mod tests;
+
 use std::path::PathBuf;
 
 /// The folder zap runs chains in. Relative paths resolve against it, the
@@ -93,20 +96,4 @@ fn tokenize(line: &str) -> Vec<String> {
         out.push(current);
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tokenize_keeps_a_quoted_space() {
-        assert_eq!(tokenize("cat \"/a b.txt\""), vec!["cat", "/a b.txt"]);
-    }
-
-    #[test]
-    fn run_block_rejects_a_line_that_is_not_a_read() {
-        let err = run_block("create /tmp/x").unwrap_err();
-        assert!(err.contains("not a read verb"), "got: {err}");
-    }
 }

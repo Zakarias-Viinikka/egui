@@ -74,6 +74,14 @@ fn handle_one(mut stream: UnixStream) {
     if crate::terminal_router::route_requests::try_stream(&request, &mut stream) {
         return;
     }
+    // A retry opens a review window, so its socket has to stay open until
+    // the reviewer decides. Sending it through route() would queue the chain
+    // and answer "queued" at once, leaving it with no waiter: approving it
+    // would do nothing and the sender would get an empty reply.
+    if request == "retry" || request.starts_with("retry ") {
+        crate::terminal_router::route_requests::handle_retry_stream(&mut stream, &request);
+        return;
+    }
     let (kind, reply) = crate::terminal_router::route_requests::route(&request);
     let _ = write_frame(&mut stream, &Frame::reply_classified(kind, reply));
 }

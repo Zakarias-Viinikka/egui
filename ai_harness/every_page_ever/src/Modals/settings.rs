@@ -7,6 +7,9 @@ pub struct SettingsModal {
     key_input: String,
     prompt_input: String,
     prompt_loaded: bool,
+    /// The slider's value while the window is open.
+    font_size: f32,
+    font_loaded: bool,
     /// (is_error, text)
     message: Option<(bool, String)>,
 }
@@ -16,6 +19,7 @@ impl SettingsModal {
         self.open = true;
         self.key_input.clear();
         self.prompt_loaded = false;
+        self.font_loaded = false;
         self.message = None;
     }
 
@@ -101,6 +105,48 @@ impl SettingsModal {
                         Err(error) => self.message = Some((true, error)),
                     }
                 }
+                ui.separator();
+                ui.label("Font size");
+                if !self.font_loaded {
+                    self.font_size = controller.font_size();
+                    self.font_loaded = true;
+                }
+                let mut size = self.font_size;
+                let slider = ui.add(
+                    egui::Slider::new(
+                        &mut size,
+                        app_core::settings::FONT_SIZE_MIN
+                            ..=app_core::settings::FONT_SIZE_MAX,
+                    )
+                    .step_by(1.0)
+                    .suffix(" px"),
+                );
+                if slider.changed() {
+                    self.font_size = size;
+                    // Applied on drag so the change is visible behind the
+                    // window, but not saved until the button is pressed.
+                    controller.preview_font_size(size);
+                }
+                ui.weak(format!(
+                    "Saved in {}",
+                    controller.font_size_location()
+                ));
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Save size").clicked() {
+                        match controller.save_font_size(self.font_size) {
+                            Ok(()) => {
+                                self.message =
+                                    Some((false, "Font size saved.".to_string()));
+                            }
+                            Err(error) => self.message = Some((true, error)),
+                        }
+                    }
+                    if ui.button("Reset").clicked() {
+                        self.font_size = app_core::settings::FONT_SIZE_DEFAULT;
+                        controller.preview_font_size(self.font_size);
+                    }
+                });
                 if let Some((is_error, text)) = &self.message {
                     let color = if *is_error {
                         egui::Color32::LIGHT_RED

@@ -39,7 +39,7 @@ pub fn run(args: &[String], cwd: &Path) -> Result<String, String> {
 /// Header line, then one name per entry. Copied from zapcli's
 /// build_listing minus the scrollback lines and its clipboard cap: the
 /// model gets the whole list.
-fn build_listing(target: &Path, items: &[(String, bool)]) -> String {
+pub(super) fn build_listing(target: &Path, items: &[(String, bool)]) -> String {
     let mut text = format!("=== {} ===\n", target.display());
     for (name, is_dir) in items {
         text.push_str(name);
@@ -52,20 +52,4 @@ fn build_listing(target: &Path, items: &[(String, bool)]) -> String {
         text.pop();
     }
     text
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn listing_has_header_and_sorted_names() {
-        let target = Path::new("/tmp/list_test");
-        let items = vec![
-            ("alpha.txt".to_string(), false),
-            ("beta_dir".to_string(), true),
-        ];
-        let text = build_listing(target, &items);
-        assert_eq!(text, "=== /tmp/list_test ===\nalpha.txt\nbeta_dir/");
-    }
 }

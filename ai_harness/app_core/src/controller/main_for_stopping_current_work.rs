@@ -1,19 +1,14 @@
-//! Stop: abort an in-flight request, orphan a running zap chain's result,
-//! and interrupt a running shell.
+//! Stopping: the model's reply, a running shell, a running zap chain, or
+//! all of them at once.
 
 use super::core::{Controller, Status};
 
 impl Controller {
-    pub fn stop(&mut self) {
-        if self.zap_running {
-            self.zap_epoch += 1;
-            self.zap_running = false;
-        }
-        if self.shell_running {
-            if let Some(run) = &self.shell_run {
-                crate::shell::interrupt(run);
-            }
-        }
+    /// Cancels only the in-flight model reply. The reply is saved with the
+    /// turn marked interrupted. Anything else that is running is left alone,
+    /// so cancelling the AI can't kill a shell block or orphan a zap chain
+    /// the user wants to keep.
+    pub fn stop_streaming(&mut self) {
         if !self.streaming {
             return;
         }
@@ -35,5 +30,25 @@ impl Controller {
         if matches!(self.status, Status::Streaming) {
             self.status = Status::Idle;
         }
+    }
+
+    /// Stops whatever is running: the shell block's process group, the zap
+    /// chain, and the model's reply. This is the Stop button and Ctrl+S.
+    pub fn stop(&mut self) {
+        if self.zap_running {
+            self.zap_epoch += 1;
+            self.zap_running = false;
+        }
+        // Keyed on the run, not on `shell_running`. Clearing that flag here
+        // used to hide the Stop button and turn Esc into "dismiss", so a
+        // process that survived the first signal could never be signalled
+        // again. `shell_running` now goes false in `poll`, when the process
+        // has actually exited. A second press escalates to SIGKILL.
+        if let Some(run) = &self.shell_run {
+            crate::shell::interrupt(run);
+            self.shell_auto_send = false;
+        }
+        self.approval_note.clear();
+        self.stop_streaming();
     }
 }

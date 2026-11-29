@@ -40,7 +40,14 @@ run_in_all() {
 }
 
 case "$cmd" in
-    test|check|build)
+    build)
+        # c b and c b r rebuild and install everything rather than running
+        # cargo build in each workspace, so what runs afterwards is what was
+        # just built. Extra args are dropped: the script builds all three
+        # in release and restarts zapgui.
+        exec "$ROOT/build_both.sh"
+        ;;
+    test|check)
         run_in_all "$cmd" "$@"
         ;;
     run)
@@ -54,6 +61,8 @@ case "$cmd" in
     *)
         echo "local_cargo.sh at $ROOT: no Cargo.toml here." >&2
         echo "cd into zapgui, zapcli, or zap_wire, or use 't', 'c', or 'b'." >&2
+        echo "'b' runs build_both.sh (installs and restarts zapgui)." >&2
+        echo "cd into a workspace for a plain cargo build." >&2
         exit 1
         ;;
 esac
