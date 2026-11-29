@@ -5,8 +5,8 @@ chats the main pane is empty and there is no chatbox until New chat + or Ctrl+N.
 - **Left sidebar:** saved chats, with the current unsaved chat pinned above them (a chat is
   saved on its first message). Header: New chat +, the gear Settings button, and a Fake
   button while the fake model is on (see testing.md). Click selects. Double-click,
-  right-click or the ... menu renames or deletes (inline Yes/No). New, select and
-  delete-current are blocked while busy.
+  right-click or the ... menu renames or deletes; delete acts at once, with no
+  confirmation. New, select and delete-current are blocked while busy.
 - **Main pane:** shows only the latest turn. Top right: context: N turns. The reply scroll
   area fills the space above the bottom panel.
 - **Right column:** one row per turn, scrolled to the newest. An interrupted turn shows a x
@@ -24,7 +24,9 @@ spinner, Stop button (while busy), chatbox.
   history view.
 - Auto-run turns have a dashed border.
 ## Chatbox
-- Enter sends. Capped at 150 pt, then scrolls.
+- Enter sends. Shift+Enter breaks the line, and Ctrl+Shift+Enter does the same:
+  its Ctrl is dropped so the box's own line-break handling sees Shift+Enter.
+  Capped at 150 pt, then scrolls.
 - A single paste of 1000 characters or more becomes a chip instead of going into the
   text. Chips sit at the top of the chatbox inside its border; the box grows to fit them.
   Each shows "pasted N chars" with a small x. Click a chip to preview the full text in a

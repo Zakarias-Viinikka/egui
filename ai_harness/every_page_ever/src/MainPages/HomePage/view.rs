@@ -22,7 +22,6 @@ pub struct HomePageState {
     pub input: String,
     pub settings: SettingsModal,
     renaming: Option<RenameState>,
-    pending_delete: Option<String>,
     focus_chatbox: bool,
     viewing_turn: Option<usize>,
     show_triggers: bool,
@@ -254,7 +253,6 @@ fn draw_chat_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut
     let new_chat = egui::Button::new("New chat +").min_size(egui::vec2(ui.available_width(), 0.0));
     if ui.add_enabled(!busy, new_chat).clicked() {
         state.renaming = None;
-        state.pending_delete = None;
         state.focus_chatbox = true;
         state.viewing_turn = None;
         state.input.clear();
@@ -275,24 +273,6 @@ fn draw_chat_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut
             let renaming_this = state.renaming.as_ref().is_some_and(|r| r.id == entry.id);
             if renaming_this {
                 draw_rename_row(ui, state, controller);
-                continue;
-            }
-
-            if state.pending_delete.as_deref() == Some(entry.id.as_str()) {
-                ui.horizontal(|ui| {
-                    ui.label("Delete?");
-                    if ui.button("Yes").clicked() {
-                        state.pending_delete = None;
-                        if entry.is_current {
-                            state.viewing_turn = None;
-                            state.pending_chips.clear();
-                        }
-                        controller.delete_chat(&entry.id);
-                    }
-                    if ui.button("No").clicked() {
-                        state.pending_delete = None;
-                    }
-                });
                 continue;
             }
 
@@ -329,14 +309,12 @@ fn draw_chat_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut
 
             if select && !busy && !entry.is_current {
                 state.renaming = None;
-                state.pending_delete = None;
                 state.viewing_turn = None;
                 state.pending_chips.clear();
                 controller.select_chat(&entry.id);
             }
             match action {
                 Some(RowAction::Rename) => {
-                    state.pending_delete = None;
                     state.renaming = Some(RenameState {
                         id: entry.id.clone(),
                         buffer: entry.name.clone(),
@@ -345,7 +323,11 @@ fn draw_chat_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut
                 }
                 Some(RowAction::Delete) => {
                     state.renaming = None;
-                    state.pending_delete = Some(entry.id.clone());
+                    if entry.is_current {
+                        state.viewing_turn = None;
+                        state.pending_chips.clear();
+                    }
+                    controller.delete_chat(&entry.id);
                 }
                 None => {}
             }
@@ -463,7 +445,6 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
         && !controller.is_busy()
     {
         state.renaming = None;
-        state.pending_delete = None;
         state.focus_chatbox = true;
         state.viewing_turn = None;
         state.input.clear();
@@ -791,9 +772,53 @@ fn chatbox(ui: &mut egui::Ui, state: &mut HomePageState, busy: bool) -> Option<S
             }
         }
     }
-    // Consume Enter before the TextEdit sees it, so it doesn't insert a newline.
+    // Bare Enter sends. The check refuses anything with a modifier held, so
+    // Shift+Enter reaches the TextEdit and its own return_key breaks the line.
+    // consume_key can't be used here: it ignores an extra Shift, which is why
+    // Shift+Enter was sending the message.
     let enter = ui.ctx().memory(|m| m.has_focus(id))
-        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        && ui.input_mut(|i| {
+            let mut found = false;
+            i.events.retain(|ev| match ev {
+                egui::Event::Key {
+                    key: egui::Key::Enter,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if !modifiers.shift
+                    && !modifiers.ctrl
+                    && !modifiers.command
+                    && !modifiers.alt =>
+                {
+                    found = true;
+                    false
+                }
+                _ => true,
+            });
+            found
+        });
+    // Ctrl+Shift+Enter reads as Shift+Enter: the Ctrl is dropped so the
+    // TextEdit's return_key (Modifiers::NONE + Enter) sees a plain Shift+Enter
+    // and inserts the line break. That check does look at Ctrl, so without
+    // this the key was matched by nobody and did nothing at all.
+    if ui.ctx().memory(|m| m.has_focus(id)) {
+        ui.input_mut(|i| {
+            for ev in &mut i.events {
+                if let egui::Event::Key {
+                    key: egui::Key::Enter,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = ev
+                {
+                    if modifiers.shift && (modifiers.ctrl || modifiers.command) {
+                        modifiers.ctrl = false;
+                        modifiers.command = false;
+                    }
+                }
+            }
+        });
+    }
 
     let mut frame = egui::Frame::group(ui.style());
     frame.inner_margin = egui::Margin::same(6);

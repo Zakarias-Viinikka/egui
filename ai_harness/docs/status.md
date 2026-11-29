@@ -24,9 +24,9 @@ Works:
   Both auto-run.
 - cat, head, tail, wc, ls and t run inside the harness (zap_read_copied_from_zapcli),
   copied from zapcli. zap's wire has no read verbs, so zapgui never sees them.
-- Copy reply button in the main pane and the history view. Ctrl+Shift inserts a linebreak
-  in the chatbox; plain Enter sends. Ctrl+Space sends typed text (or "continue" when the
-  chatbox is empty).
+- Copy reply button in the main pane and the history view. Shift+Enter, and Ctrl+Shift+Enter
+  with it, inserts a linebreak in the chatbox; plain Enter sends. Ctrl+Space sends typed text
+  (or "continue" when the chatbox is empty).
 Known gaps:
 - Pasting into the chatbox doesn't move the cursor to the end (a big paste becomes a chip
   and does place the caret; a small one may not).
@@ -35,6 +35,23 @@ Known gaps:
 - zap_integration.md documents `0x14` stream clear, and neither client path reads it.
   It doesn't occur for chains or retries today.
 ## Log
+### 2026-11-30: Shift+Enter breaks the line, delete is instant
+- Done: Shift+Enter sent the message. The chatbox consumed Enter with
+  Modifiers::NONE, and egui's consume_key matches through matches_logically,
+  which ignores an extra Shift. The check now looks at the event's own
+  modifiers and takes bare Enter only, so Shift+Enter reaches the TextEdit and
+  its return_key inserts the line break.
+- Done: Ctrl+Shift+Enter did nothing. The send check looks at Ctrl so it
+  refused it, and the TextEdit's return_key check looks at Ctrl too, so neither
+  claimed the key. Events carrying Shift+Enter with Ctrl or Cmd now have those
+  two flags cleared before the TextEdit draws, which leaves a Shift+Enter the
+  box already knows how to break.
+- Done: deleting a chat asked Delete? Yes/No in the sidebar row. The
+  confirmation is gone: Rename and Delete in the row menu act at once.
+  pending_delete is removed from HomePageState along with the row that drew it.
+  Delete-current is still blocked while busy, through the same disabled menu
+  entry as before.
+- Left: none.
 ### 2026-11-29: A pending block survives a restart
 - Done: `pending` lived only in Controller, so closing the app while a block waited for
   Approve/Deny threw the decision away, and with a zap block it also abandoned the chain
