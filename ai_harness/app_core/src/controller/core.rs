@@ -44,6 +44,10 @@ pub struct Controller {
 
     pub zap_running: bool,
     pub zap_result: Option<String>,
+    /// A zap report the app is holding instead of sending: denials and
+    /// cancellations, so the user gets to type a note first. Lives only in
+    /// memory, like shell output.
+    pub(crate) held_zap_report: Option<(String, String)>,
     pub(crate) zap_tx: mpsc::Sender<(
         u64,
         Result<(crate::zap_client::ChainKind, String), String>,
@@ -92,6 +96,7 @@ impl Controller {
 
             zap_running: false,
             zap_result: None,
+            held_zap_report: None,
             zap_tx,
             zap_rx,
             shell_running: false,
@@ -273,6 +278,29 @@ impl Controller {
             return text;
         }
         format!("{text}\n\n{}", note.trim())
+    }
+
+    /// The held zap report as its label and text, if one is waiting.
+    pub fn held_zap_report(&self) -> Option<(&str, &str)> {
+        self.held_zap_report
+            .as_ref()
+            .map(|(label, text)| (label.as_str(), text.as_str()))
+    }
+
+    /// Sends the held zap report, with the user's note after it when there is
+    /// one. Nothing is sent when no report is held.
+    pub fn send_held_zap_report(&mut self, note: String) {
+        let Some((label, text)) = self.held_zap_report.take() else {
+            return;
+        };
+        let note = note.trim();
+        let text = if note.is_empty() {
+            text
+        } else {
+            format!("{text}\n\n{note}")
+        };
+        crate::log::note("send_held_zap_report", &format!("label={label} len={}", text.len()));
+        self.send_internal(text, Some(label), Vec::new());
     }
 
     pub fn is_busy(&self) -> bool {

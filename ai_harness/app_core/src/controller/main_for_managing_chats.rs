@@ -40,6 +40,7 @@ impl Controller {
         self.last_user_message.clear();
         self.reply.clear();
         self.shell_output = None;
+        self.held_zap_report = None;
         self.reset_chain_counters();
         // A new chat has no file yet, so there is nothing to reopen. Clearing
         // the remembered id keeps the next start off whatever was open before.
@@ -61,6 +62,7 @@ impl Controller {
                 self.current_saved = true;
                 self.storage_error = None;
                 self.status = Status::Idle;
+                self.held_zap_report = None;
                 self.reset_chain_counters();
                 self.show_latest_turn();
                 if let Err(error) = settings::save_last_chat(id) {
@@ -124,6 +126,7 @@ impl Controller {
         self.storage_error = None;
         self.last_user_message.clear();
         self.reply.clear();
+        self.held_zap_report = None;
         self.reset_chain_counters();
         // The chat is gone, so it must not be remembered for the next start.
         if let Err(error) = settings::clear_last_chat() {

@@ -29,6 +29,7 @@ impl Controller {
         self.clear_approval_note();
         self.reset_thinking();
         self.zap_result = None;
+        self.held_zap_report = None;
         self.shell_output = None;
         if !deepseek::USE_FAKE_RESPONSES && self.api_key.is_none() {
             self.status = Status::Failed(

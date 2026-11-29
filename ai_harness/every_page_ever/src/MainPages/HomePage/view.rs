@@ -44,6 +44,11 @@ pub struct HomePageState {
     deny_reason_open: bool,
     deny_reason: String,
     deny_reason_needs_focus: bool,
+    /// What the user typed to go with a held zap report.
+    zap_note: String,
+    /// The report's field has taken the caret once, so it doesn't take it
+    /// back every frame.
+    zap_note_armed: bool,
     /// "Reset convo to here" was clicked once and is waiting for a Yes/No.
     reset_confirm: bool,
 }
@@ -504,8 +509,22 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
         }
         state.viewing_turn = None;
     }
+    // Ctrl+W asks for the last reply again in plainer words. Only the one word
+    // goes out; the system prompt says what it means.
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W))
+        && !controller.is_busy()
+        && controller.pending().is_none()
+    {
+        controller.send("rephrase".to_string());
+        state.focus_chatbox = true;
+    }
     if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Space)) {
-        if state.deny_reason_open {
+        if controller.held_zap_report().is_some() {
+            let note = std::mem::take(&mut state.zap_note);
+            state.zap_note_armed = false;
+            controller.send_held_zap_report(note);
+            state.focus_chatbox = true;
+        } else if state.deny_reason_open {
             append_to_deny_reason(state);
             let reason = std::mem::take(&mut state.deny_reason);
             state.deny_reason_open = false;
@@ -532,6 +551,16 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             } else {
                 controller.send("continue".to_string());
             }
+            state.focus_chatbox = true;
+        }
+    }
+    if controller.held_zap_report().is_some() {
+        // Esc on a held report sends it without a reason, the same as
+        // Dismiss. The field is a single line, so it has no other use here.
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            state.zap_note.clear();
+            state.zap_note_armed = false;
+            controller.send_held_zap_report(String::new());
             state.focus_chatbox = true;
         }
     }
@@ -599,6 +628,12 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             }
             if let Some(error) = &controller.storage_error {
                 ui.colored_label(egui::Color32::LIGHT_RED, error);
+            }
+            if let Some((label, text)) = controller
+                .held_zap_report()
+                .map(|(label, text)| (label.to_string(), text.to_string()))
+            {
+                draw_held_zap_report(ui, state, controller, &label, &text);
             }
             if controller.shell_running {
                 let output = controller.shell_output.clone().unwrap_or_default();
@@ -1310,6 +1345,79 @@ fn draw_pending(
                     }
                 });
         });
+    });
+}
+
+/// A zap result the user decided on: denied or cancelled. It waits here with a
+/// field for a reason, because the model needs to hear why, and the app must
+/// not answer on the user's behalf.
+fn draw_held_zap_report(
+    ui: &mut egui::Ui,
+    state: &mut HomePageState,
+    controller: &mut Controller,
+    label: &str,
+    text: &str,
+) {
+    let mut frame = egui::Frame::group(ui.style());
+    frame.fill = egui::Color32::from_rgb(40, 34, 34);
+    frame.stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(200, 140, 140));
+    frame.show(ui, |ui| {
+        ui.strong(label);
+        egui::ScrollArea::vertical()
+            .id_salt("held_zap_report_scroll")
+            .max_height(120.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(text).monospace())
+                        .wrap_mode(egui::TextWrapMode::Wrap),
+                );
+            });
+        ui.add_space(4.0);
+        let note_id = egui::Id::new("held_zap_note_input");
+        let enter = ui.ctx().memory(|m| m.has_focus(note_id))
+            && ui
+                .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        // The field takes the caret as the report appears, so the reason can
+        // be typed without clicking. `zap_note_armed` keeps it from stealing
+        // focus back on every frame.
+        let mut send = false;
+        let mut send_bare = false;
+        ui.horizontal(|ui| {
+            ui.label("Reason (optional):");
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut state.zap_note)
+                    .id(note_id)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Enter or Ctrl+Space to send, Esc to send without"),
+            );
+            if !state.zap_note_armed {
+                resp.request_focus();
+                state.zap_note_armed = true;
+            }
+            if ui.button("Dismiss").clicked() {
+                send_bare = true;
+            }
+            if ui.button("Send").clicked() {
+                send = true;
+            }
+        });
+        if enter {
+            send = true;
+        }
+        if send || send_bare {
+            let note = if send {
+                std::mem::take(&mut state.zap_note)
+            } else {
+                String::new()
+            };
+            // Cleared either way, so a note can't ride along with a later,
+            // unrelated send.
+            state.zap_note.clear();
+            state.zap_note_armed = false;
+            controller.send_held_zap_report(note);
+            state.focus_chatbox = true;
+        }
     });
 }
 

@@ -35,6 +35,26 @@ Known gaps:
 - zap_integration.md documents `0x14` stream clear, and neither client path reads it.
   It doesn't occur for chains or retries today.
 ## Log
+### 2026-11-30: Deny and cancel wait for a reason
+- Done: a zap result that came back denied or cancelled went to the model at once, so a
+  block the user stopped in zapgui's review window was answered without them getting to
+  say why. Denied, cancelled and timed out results are now held with their label, and the
+  bottom panel shows them with a one-line Reason (optional) field. Enter, Ctrl+Space or
+  Send sends the report with the reason after it; Dismiss or Esc sends it bare.
+- Done: the held report lives in Controller next to zap_result, cleared on send, New
+  chat, chat select and deleting the current chat, so it can't outlive its chat. It is
+  memory only, like shell output.
+- Done: a cancelled or denied result is not a zap error and never was, so the zap error
+  cap is untouched. Noted in turn_flow.md where the deny path is described.
+- Done: Ctrl+W sends rephrase, defined in the system prompt. It is ignored while busy or
+  while a block is waiting, since neither has a reply to redo.
+- Left: none.
+### 2026-11-30: Ctrl+W asks for the reply again, plainer
+- Done: Ctrl+W sends the single word rephrase as a message, which the system prompt
+  defines as an instruction to restate the last reply with nothing extra and nothing
+  hard to parse. The shortcut sends nothing while busy or while a block is waiting,
+  since neither has a reply to redo.
+- Left: none.
 ### 2026-11-30: The model's reply draws larger
 - Done: the reply drew at the same size as the rest of the UI. Prose now draws a
   fifteenth larger and code blocks scale with it, both read from the current style so

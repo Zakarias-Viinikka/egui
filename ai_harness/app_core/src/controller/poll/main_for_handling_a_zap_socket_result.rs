@@ -59,6 +59,21 @@ impl Controller {
             "zap report"
         };
         let text = self.append_approval_note(text);
+        // A denial or a cancellation is the user's own decision, and the model
+        // needs to hear why. Those are held here so the screen can offer a
+        // note, instead of going out the moment they arrive. Everything else
+        // is a result with no decision behind it and is sent straight away.
+        if matches!(
+            kind,
+            ChainKind::Denied | ChainKind::Cancelled | ChainKind::Timedout
+        ) {
+            crate::log::note(
+                "handle_zap_socket_result",
+                &format!("holding label={label} len={}", text.len()),
+            );
+            self.held_zap_report = Some((label.to_string(), text));
+            return;
+        }
         crate::log::note(
             "handle_zap_socket_result",
             &format!("sending label={label} len={}", text.len()),

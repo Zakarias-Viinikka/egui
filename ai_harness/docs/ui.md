@@ -68,6 +68,14 @@ Below the body, a right-aligned row has Approve and Deny. Clicking Deny (or pres
 on the pending block) swaps the buttons for an inline reason box: "Reason (optional):"
 plus a single-line text field. Ctrl+Space or Enter sends denied, not run. reason: <reason>,
 or bare denied, not run when the box is empty. Esc cancels back to Approve/Deny.
+## Held zap report
+A zap result that came back as denied, cancelled or timed out is not sent to the model
+on arrival. It waits in a tinted box in the bottom panel, above the shell output, with
+the report in monospace and a one-line Reason (optional) field under it. The field takes
+the caret as the box appears. Enter, Ctrl+Space or Send sends the report with the reason
+after it as a separate paragraph; Dismiss, or Esc, sends it with no reason. The typed note
+is cleared either way. The box lives in memory only, like the shell output, and is cleared
+on send, New chat, chat select and deleting the current chat.
 ## Shell output
 Two states. Running: the group reads "shell running" with a spinner and "Esc to interrupt"
 on the right, with live output streaming into a scroll area capped at 180 pt, stuck to the
@@ -90,10 +98,11 @@ background and text highlight on hover, and the cursor switches to a pointing ha
 | Key | Action |
 |---|---|
 | Enter | Send (in the chatbox); also sends the deny reason when the reason box is open |
-| Ctrl+Space | In the deny reason box: send the deny. Else approve the pending block; else send pending shell output; else send continue |
-| Esc | In the deny reason box: cancel. Else a pending block: open the reason box. Else a running shell: interrupt. Else dismiss shell output |
+| Ctrl+Space | On a held zap report: send it with the reason. In the deny reason box: send the deny. Else approve the pending block; else send pending shell output; else send continue |
+| Esc | In the deny reason box: cancel. On a held zap report: send it without a reason. Else a pending block: open the reason box. Else a running shell: interrupt. Else dismiss shell output |
 | Ctrl+S | Stop (interrupts streaming, a running shell, or a running zap chain) |
 | Ctrl+F | Focus the chatbox (leaves an old-turn view) |
+| Ctrl+W | Send rephrase: the model redoes its last reply in plainer words |
 | Ctrl+N | New chat |
 ## Scroll areas
 Every scroll area has an explicit id_salt (egui's debug-build ID-clash warning otherwise)

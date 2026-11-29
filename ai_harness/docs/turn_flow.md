@@ -33,6 +33,12 @@ nothing pending), which sends "continue".
 3. **Deny:** opens an inline reason box in the pending block. Ctrl+Space or Enter sends
    denied, not run. reason: <reason> (or bare denied, not run if the box is empty).
    Esc cancels the box back to Approve/Deny.
+4. Approved blocks also pass through zapgui's own review window. Closing that window
+   comes back as cancelled (or timed out), and zapgui's own Deny comes back as denied.
+   Both, like a harness Deny, are held instead of sent, so the user gets a reason box
+   before the model hears about it. See the held zap report in ui.md. This is the only
+   path where a zap error report is counted differently: denied, cancelled and timed out
+   are decisions, not errors, so none of them touch the zap error cap.
 The next reply may be another command. It still needs approval unless it is a read.
 ## Shell block
 Pre-approved commands in the current chat skip the pending block and run immediately;
