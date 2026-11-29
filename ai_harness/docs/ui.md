@@ -29,6 +29,9 @@ spinner, Stop button (while busy), chatbox.
   Capped at 150 pt, then scrolls.
 - A single paste of 1000 characters or more becomes a chip instead of going into the
   text. Chips sit at the top of the chatbox inside its border; the box grows to fit them.
+  A paste is cut at its last visible character, so trailing blank lines are dropped
+  before the length is checked, and a paste that goes into the text is followed by one
+  line break. A paste with nothing visible in it is ignored.
   Each shows "pasted N chars" with a small x. Click a chip to preview the full text in a
   window; click x to remove it. Chips are cleared on send, New chat, select chat, and
   delete current chat.

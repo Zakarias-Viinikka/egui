@@ -755,19 +755,28 @@ fn chatbox(ui: &mut egui::Ui, state: &mut HomePageState, busy: bool) -> Option<S
             taken
         });
         if let Some(text) = pasted {
-            if text.chars().count() >= PASTE_CHIP_CHARS {
-                state.pending_chips.push(text);
-            } else {
-                state.input.push_str(&text);
-                // The paste is appended to the end of the text, so put the
-                // caret there too. Without this the caret stays where it was
-                // and the next keystroke lands in front of what was pasted.
-                let end = state.input.chars().count();
-                if let Some(mut edit) = egui::TextEdit::load_state(ui.ctx(), id) {
-                    edit.cursor.set_char_range(Some(egui::text::CCursorRange::one(
-                        egui::text::CCursor::new(end),
-                    )));
-                    edit.store(ui.ctx(), id);
+            // Trailing blank lines are noise, in the composer and in a chip
+            // alike, so the paste is cut at its last visible character. A
+            // paste that lands in the text gets one line break back, which
+            // puts the caret on a fresh line instead of a stack of empty ones.
+            let text = text.trim_end().to_string();
+            if !text.is_empty() {
+                if text.chars().count() >= PASTE_CHIP_CHARS {
+                    state.pending_chips.push(text);
+                } else {
+                    state.input.push_str(&text);
+                    state.input.push('\n');
+                    // The paste is appended to the end of the text, so put
+                    // the caret there too. Without this the caret stays where
+                    // it was and the next keystroke lands in front of what
+                    // was pasted.
+                    let end = state.input.chars().count();
+                    if let Some(mut edit) = egui::TextEdit::load_state(ui.ctx(), id) {
+                        edit.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                            egui::text::CCursor::new(end),
+                        )));
+                        edit.store(ui.ctx(), id);
+                    }
                 }
             }
         }

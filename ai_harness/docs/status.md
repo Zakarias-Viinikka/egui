@@ -35,6 +35,14 @@ Known gaps:
 - zap_integration.md documents `0x14` stream clear, and neither client path reads it.
   It doesn't occur for chains or retries today.
 ## Log
+### 2026-11-30: Pastes lose their trailing blank lines
+- Done: a paste kept whatever trailing blank lines it arrived with, so the composer
+  filled with empty lines and the caret sat at the bottom of them. The paste is cut at
+  its last visible character before the chip length check, and one line break is put
+  back when it goes into the text, so the caret sits on a fresh line. A chip is cut the
+  same way, since the same blank lines were riding along to the model. A paste with
+  nothing visible in it is ignored.
+- Left: none.
 ### 2026-11-30: Shift+Enter breaks the line, delete is instant
 - Done: Shift+Enter sent the message. The chatbox consumed Enter with
   Modifiers::NONE, and egui's consume_key matches through matches_logically,
