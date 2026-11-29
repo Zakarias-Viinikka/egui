@@ -38,6 +38,8 @@ pub struct HomePageState {
     deny_reason_open: bool,
     deny_reason: String,
     deny_reason_needs_focus: bool,
+    /// "Reset convo to here" was clicked once and is waiting for a Yes/No.
+    reset_confirm: bool,
 }
 
 impl HomePageState {
@@ -504,10 +506,12 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
         state.focus_chatbox = true;
     }
     if let Some(index) = state.viewing_turn {
-        let turns = controller.turns();
-        let n = turns.len();
+        let n = controller.turns().len();
         if index < n {
-            draw_history_turn(ui, state, &turns[index], n);
+            // Cloned so the reset button can call back into the controller
+            // while the turn is still drawn.
+            let turn = controller.turns()[index].clone();
+            draw_history_turn(ui, state, controller, &turn, index, n);
             return;
         }
         state.viewing_turn = None;
@@ -914,6 +918,7 @@ fn draw_turn_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Con
             }
             if response.inner {
                 state.viewing_turn = Some(index);
+                state.reset_confirm = false;
             }
         }
     });
@@ -923,12 +928,41 @@ fn draw_turn_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Con
 fn draw_history_turn(
     ui: &mut egui::Ui,
     state: &mut HomePageState,
+    controller: &mut Controller,
     turn: &Turn,
+    index: usize,
     turn_count: usize,
 ) {
     ui.horizontal(|ui| {
         if ui.button("← Go back").clicked() {
             state.viewing_turn = None;
+            state.reset_confirm = false;
+        }
+        // Re-anchoring: drop every turn after this one, so the next request
+        // carries this prefix and nothing past it. Hidden on the last turn,
+        // where it would do nothing.
+        if index + 1 < turn_count {
+            if state.reset_confirm {
+                ui.label("Drop every turn after this one?");
+                let busy = controller.is_busy();
+                if ui.add_enabled(!busy, egui::Button::new("Yes")).clicked() {
+                    controller.reset_chat_to_turn(index);
+                    state.viewing_turn = None;
+                    state.reset_confirm = false;
+                    state.focus_chatbox = true;
+                }
+                if ui.add_enabled(!busy, egui::Button::new("No")).clicked() {
+                    state.reset_confirm = false;
+                }
+            } else if ui
+                .button("Reset convo to here")
+                .on_hover_text(
+                    "Drops every turn after this one. The model sees only what is left.",
+                )
+                .clicked()
+            {
+                state.reset_confirm = true;
+            }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("Copy reply").clicked() && !turn.reply.is_empty() {

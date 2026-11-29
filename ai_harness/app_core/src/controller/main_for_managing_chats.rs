@@ -118,6 +118,31 @@ impl Controller {
         self.reset_chain_counters();
     }
 
+    /// Drops every turn after `index`, so `index` becomes the chat's last
+    /// turn. Used to re-anchor a conversation at a point before the model
+    /// went wrong: the full history is sent on every request, so the
+    /// dropped turns are gone from its context as well.
+    pub fn reset_chat_to_turn(&mut self, index: usize) {
+        if self.is_busy() {
+            return;
+        }
+        let Some(current) = self.current.as_mut() else {
+            return;
+        };
+        if index + 1 >= current.turns.len() {
+            return;
+        }
+        current.turns.truncate(index + 1);
+        // The pending block and the held note belonged to what was just
+        // dropped, so they go too rather than outliving their turns.
+        self.clear_pending();
+        self.clear_approval_note();
+        self.status = Status::Idle;
+        self.show_latest_turn();
+        self.save_current();
+        self.reset_chain_counters();
+    }
+
     pub(crate) fn show_latest_turn(&mut self) {
         let latest = self.current.as_ref().and_then(|chat| chat.turns.last());
         self.last_user_message = latest.map(|turn| turn.user.clone()).unwrap_or_default();
