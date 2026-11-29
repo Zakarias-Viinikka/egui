@@ -7,6 +7,7 @@ The chain stops and waits. The user types a reply or presses Continue (Ctrl+Spac
 nothing pending), which sends "continue".
 ## Zap read
 - Auto-runs with no approval. Read or edit is decided by reply.rs is_read.
+- The read itself runs inside the harness, not in zapgui. See zap_integration.md.
 - The report goes straight back and the next reply arrives automatically. The turn is
   marked auto.
 - **Cap: 10 reads in a row** (requests, not files). The 11th is not run; a red message

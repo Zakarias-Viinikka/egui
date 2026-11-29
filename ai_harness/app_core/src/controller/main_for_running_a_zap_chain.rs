@@ -2,6 +2,7 @@
 //! `poll()`.
 
 use super::core::Controller;
+use crate::zap_client::ChainKind;
 
 impl Controller {
     pub(crate) fn start_zap(&mut self, block: String) {
@@ -17,12 +18,13 @@ impl Controller {
         let epoch = self.zap_epoch;
         let tx = self.zap_tx.clone();
         let repaint = self.repaint.clone();
-        let is_request = is_text_request(&block);
+        let route = route_for(&block);
         self.runtime.spawn_blocking(move || {
-            let res = if is_request {
-                crate::zap_client::send_request(&block)
-            } else {
-                crate::zap_client::run_chain(&block)
+            let res = match route {
+                Route::Request => crate::zap_client::send_request(&block),
+                Route::Read => crate::zap_read_copied_from_zapcli::run_block(&block)
+                    .map(|text| (ChainKind::Ok, text)),
+                Route::Chain => crate::zap_client::run_chain(&block),
             };
             let _ = tx.send((epoch, res));
             (*repaint)();
@@ -65,15 +67,41 @@ fn first_word(block: &str) -> &str {
         .unwrap_or("")
 }
 
-/// Whether this block goes to zapgui as a plain text Request rather than a
-/// chain. `retry` and `last` have handlers on zapgui's text side that its
-/// chain parser doesn't know about. The read verbs are placeholders — they
-/// only work once zapgui accepts them.
-fn is_text_request(block: &str) -> bool {
-    matches!(
-        first_word(block),
-        "retry" | "last" | "cat" | "ls" | "head" | "tail" | "wc" | "t"
-    )
+/// Where a block goes.
+enum Route {
+    /// A plain text Request. `retry` and `last` have handlers on zapgui's
+    /// text side that its chain parser doesn't know about.
+    Request,
+    /// Handled here, in zap_read_copied_from_zapcli. zap's wire has no
+    /// read verbs, so a read sent to zapgui comes back as "zapgui: got ...".
+    Read,
+    /// Run by zapgui as a chain.
+    Chain,
+}
+
+/// Decided from every non-blank line, not the first word, so a block mixing
+/// verbs never has half of it run. A mixed block is neither a read nor a
+/// text request, so it goes to zapgui as a chain, which rejects it.
+fn route_for(block: &str) -> Route {
+    let verbs: Vec<&str> = block
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| l.split_whitespace().next().unwrap_or(""))
+        .collect();
+    if verbs.is_empty() {
+        return Route::Chain;
+    }
+    if verbs
+        .iter()
+        .all(|v| crate::zap_read_copied_from_zapcli::VERBS.contains(v))
+    {
+        return Route::Read;
+    }
+    if verbs.len() == 1 && matches!(verbs[0], "retry" | "last") {
+        return Route::Request;
+    }
+    Route::Chain
 }
 
 /// Resolves the cwd for an rg call and checks any other absolute path sits

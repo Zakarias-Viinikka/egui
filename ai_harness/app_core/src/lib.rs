@@ -11,4 +11,5 @@ pub mod settings;
 pub mod storage;
 pub mod reply;
 pub mod zap_client;
+pub mod zap_read_copied_from_zapcli;
 pub mod shell;

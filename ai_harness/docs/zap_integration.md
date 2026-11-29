@@ -2,10 +2,14 @@
 
 ## Zap socket (`app_core/src/zap_client.rs`)
 
-- Socket: `/run/user/1000/zap.sock` (const; the user id is hardcoded). zapgui must be
-  running.
-- Frame: `[kind: u8][length: u32 LE][UTF-8 bytes]`, max 16 MiB. The format is inlined, not
-  shared with `zap_wire`, so there's no build-time coupling to zap.
+- Socket: `/run/user/1000/zap.sock` (const; the user id is hardcoded). The socket only
+  exists while zapgui runs. `connect()` tries it first; on failure it spawns
+  `~/.local/bin/zapgui --hidden` (the path zapcli uses) and retries for up to 3 seconds.
+  This mirrors zapcli's `connect_or_launch`. If zapgui dies during the launch, or the
+  socket never appears, the error names the launch attempt and the child's status.
+- Frame: `[kind: u8][length: u32 LE][UTF-8 bytes]`, max 16 MiB. The format is inlined in
+  zap_client.rs, not taken from `zap_wire`, so a wire change there doesn't break the build.
+  app_core does depend on `zap_wire` for `hidden`, used by the read copies.
 - Request: kind `0x05` (ChainRun). The payload is `/tmp/ai_harness_scratch`, a newline,
   then the block. The first line is the working directory. It is a scratch folder the
   harness keeps empty; the model uses absolute paths.
@@ -17,9 +21,28 @@
 
 ## Read or edit
 
-`reply::is_read(block)`: every non-blank line starts with `cat`, `ls`, `head`, `tail`, `wc`
-or `last`. Reads auto-run; everything else waits for Approve. zapgui may still show its own
-review window for an approved edit, per the user's whitelist.
+`reply::is_read(block)`: every non-blank line starts with `cat`, `ls`, `head`, `tail`, `wc`,
+`last`, `rg` or `t`. Reads auto-run; everything else waits for Approve. zapgui may still
+show its own review window for an approved edit, per the user's whitelist.
+
+## Where a read runs (`app_core/src/zap_read_copied_from_zapcli/`)
+
+Reads do not go to zapgui. zap's wire has no read verbs: the chain parser knows create,
+replace, overwrite, append, delete, zapmv, mkdir, rmdir, cargo, run, chmod, rename and
+astgrep, and zapgui's text side only handles last, retry, copy-error, surfacereview and
+overwrite. A read sent over the socket came back as `zapgui: got "..."`, the command
+echoed with nothing run.
+
+The harness now runs the six reads itself: cat, head, tail, wc, ls, t. The code is copied
+from zapcli's `command_router/core_commands/` and `general_util/path_parsing.rs`, keeping
+their messages, limits and `hidden.txt` checks. Relative paths resolve against
+`/tmp/ai_harness_scratch`, the same folder zap runs chains in. The copies return the text
+and drop zapcli's Line styling and clipboard copy. The module depends on `zap_wire` for
+`HiddenSet`, so a change to zap's hidden rules reaches both sides; a change to zapcli's
+verb bodies only shows up here when someone edits the copy.
+
+`retry` and `last` still go to zapgui as plain text Request frames (`0x01`). `rg` still
+goes as RgRun.
 
 Reads auto-run, so the model can read anything zap's `hidden.txt` doesn't hide, including
 `~/.config/ai_harness/api_key`, and the content goes to DeepSeek. Adding that path to

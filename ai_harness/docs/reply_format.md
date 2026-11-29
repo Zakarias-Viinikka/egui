@@ -58,7 +58,8 @@ ProposePreApprove, ListPreApprovals, FormatError, and an optional footer.
 
 Zap blocks are further classified as read or not-a-read by reply.rs is_read: every
 non-blank line must start with cat, ls, head, tail, wc, last, rg or t. Anything else,
-including an empty block, is an edit.
+including an empty block, is an edit. Of those, cat, ls, head, tail, wc and t run in the
+harness itself; last, retry and rg go to zapgui. See zap_integration.md.
 
 ## On a format error
 

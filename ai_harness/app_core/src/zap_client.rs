@@ -6,9 +6,21 @@
 
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
 
 const SOCKET: &str = "/run/user/1000/zap.sock";
 const MAX_FRAME_BYTES: u32 = 16 * 1024 * 1024;
+
+/// zapgui in the user's install location, relative to HOME. zapcli launches
+/// the same binary when its own connect fails.
+const GUI_REL_PATH: &str = ".local/bin/zapgui";
+/// How long to wait for the socket after launching zapgui. zapcli waits this
+/// long too.
+const LAUNCH_WAIT: Duration = Duration::from_secs(3);
+const LAUNCH_POLL: Duration = Duration::from_millis(50);
 
 /// Working directory zapgui sees in the payload. The model writes
 /// absolute paths, so this only decides where a stray relative path
@@ -106,8 +118,7 @@ fn decode_classified(text: &str) -> ChainKind {
 /// stream. Returns the classification and whatever zapgui sent back.
 pub fn run_chain(block: &str) -> Result<(ChainKind, String), String> {
     let payload = format!("{CWD_PREFIX}\n{block}");
-    let mut stream = UnixStream::connect(SOCKET)
-        .map_err(|e| format!("could not connect to {SOCKET}: {e}"))?;
+    let mut stream = connect()?;
     write_frame(&mut stream, KIND_CHAIN_RUN, &payload)
         .map_err(|e| format!("write failed: {e}"))?;
     let mut out = String::new();
@@ -156,8 +167,7 @@ pub fn run_chain(block: &str) -> Result<(ChainKind, String), String> {
 /// handlers on zapgui's text side that its chain parser doesn't know about.
 /// No cwd prefix — the caller passes the same text zapcli would, verbatim.
 pub fn send_request(text: &str) -> Result<(ChainKind, String), String> {
-    let mut stream = UnixStream::connect(SOCKET)
-        .map_err(|e| format!("could not connect to {SOCKET}: {e}"))?;
+    let mut stream = connect()?;
     write_frame(&mut stream, KIND_REQUEST, text)
         .map_err(|e| format!("write failed: {e}"))?;
     let mut out = String::new();
@@ -197,8 +207,7 @@ pub fn send_rg_run(cwd: &str, args: &[String]) -> Result<(ChainKind, String), St
         }
     }
     let text = parts.join("\0");
-    let mut stream = UnixStream::connect(SOCKET)
-        .map_err(|e| format!("could not connect to {SOCKET}: {e}"))?;
+    let mut stream = connect()?;
     write_frame(&mut stream, KIND_RG_RUN, &text)
         .map_err(|e| format!("write failed: {e}"))?;
     let mut out = String::new();
@@ -251,4 +260,65 @@ fn read_frame(stream: &mut UnixStream) -> io::Result<(u8, String)> {
     let text = String::from_utf8(buf)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     Ok((kind, text))
+}
+
+/// Connect to zapgui's socket, launching zapgui first if nothing is
+/// listening. The socket only exists while zapgui runs, so a plain connect
+/// fails on a machine where zapgui hasn't been started yet.
+fn connect() -> Result<UnixStream, String> {
+    let first_err = match UnixStream::connect(SOCKET) {
+        Ok(stream) => return Ok(stream),
+        Err(e) => e,
+    };
+    let home = match std::env::var_os("HOME") {
+        Some(h) if !h.is_empty() => h,
+        _ => {
+            return Err(format!(
+                "could not connect to {SOCKET}: {first_err} (HOME is unset, so zapgui can't be launched)"
+            ))
+        }
+    };
+    let gui = PathBuf::from(home).join(GUI_REL_PATH);
+    let mut child = match Command::new(&gui).arg("--hidden").spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return Err(format!(
+                "could not connect to {SOCKET}: {first_err}; could not launch {}: {e}",
+                gui.display()
+            ))
+        }
+    };
+    let deadline = Instant::now() + LAUNCH_WAIT;
+    let mut last_err = first_err;
+    while Instant::now() < deadline {
+        match UnixStream::connect(SOCKET) {
+            Ok(stream) => return Ok(stream),
+            Err(e) => last_err = e,
+        }
+        match child.try_wait() {
+            // A zapgui that exits may still have brought the socket up, so
+            // try once more before calling it a failure.
+            Ok(Some(status)) => {
+                return match UnixStream::connect(SOCKET) {
+                    Ok(stream) => Ok(stream),
+                    Err(e) => Err(format!(
+                        "could not connect to {SOCKET}: {e}; {} exited during launch ({status})",
+                        gui.display()
+                    )),
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                return Err(format!(
+                    "could not connect to {SOCKET}: {last_err}; could not check on {}: {e}",
+                    gui.display()
+                ))
+            }
+        }
+        thread::sleep(LAUNCH_POLL);
+    }
+    Err(format!(
+        "could not connect to {SOCKET}: {last_err}; launched {} but the socket never appeared",
+        gui.display()
+    ))
 }
