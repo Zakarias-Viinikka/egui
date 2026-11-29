@@ -981,6 +981,48 @@ fn draw_side_note(ui: &mut egui::Ui, text: &str) {
     });
 }
 
+/// Splits a shell command at each `&&` so a chained command draws one step
+/// per line. The `&&` stays at the end of the line it closes, which is how
+/// a shell line continuation reads. A `&&` inside single or double quotes
+/// is part of an argument, not a chain, so it is left alone.
+fn shell_display_lines(body: &str) -> String {
+    let chars: Vec<char> = body.chars().collect();
+    let mut out = String::with_capacity(body.len() + 8);
+    let mut quote: Option<char> = None;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if let Some(q) = quote {
+            out.push(c);
+            if c == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if c == '\'' || c == '"' {
+            quote = Some(c);
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        if c == '&' && chars.get(i + 1) == Some(&'&') {
+            out.push_str("&&");
+            i += 2;
+            // The space after `&&` would indent the next line by one and
+            // read as a mistake once it starts the line.
+            while i < chars.len() && chars[i] == ' ' {
+                i += 1;
+            }
+            out.push('\n');
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
 fn draw_pending(
     ui: &mut egui::Ui,
     state: &mut HomePageState,
@@ -1138,9 +1180,16 @@ fn draw_pending(
                     cmd_frame.stroke =
                         egui::Stroke::new(1.0, egui::Color32::from_gray(70));
                     cmd_frame.inner_margin = egui::Margin::same(8);
+                    // A shell command split at its `&&` reads as steps, one
+                    // per line. What runs is still `body` unchanged.
+                    let shown = if is_shell {
+                        shell_display_lines(body)
+                    } else {
+                        body.to_string()
+                    };
                     cmd_frame.show(ui, |ui| {
                         ui.add(
-                            egui::Label::new(egui::RichText::new(body).monospace())
+                            egui::Label::new(egui::RichText::new(shown).monospace())
                                 .wrap_mode(egui::TextWrapMode::Wrap),
                         );
                     });

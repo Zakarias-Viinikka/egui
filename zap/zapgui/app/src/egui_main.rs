@@ -15,6 +15,10 @@ pub fn run() -> eframe::Result<()> {
         return Ok(());
     }
 
+    // Move an oversized log aside before any handler can append to it, so
+    // rotation never races a write.
+    app_core::log::rotate_at_startup();
+    app_core::log::note("startup", "zapgui starting");
     let _listener = app_core::terminal_router::listener::spawn(
         app_core::terminal_router::SOCKET_PATH,
     );

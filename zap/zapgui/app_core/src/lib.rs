@@ -1,6 +1,7 @@
 pub mod chain;
 pub mod clipboard;
 pub mod last_change;
+pub mod log;
 pub mod runner;
 pub mod run_trust;
 pub mod surface;

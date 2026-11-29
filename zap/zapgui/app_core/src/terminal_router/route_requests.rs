@@ -654,6 +654,17 @@ fn watch_for_cancel(stream: &UnixStream) -> Arc<AtomicBool> {
     cancel
 }
 
+/// One-word name for an outcome, for the log only.
+fn outcome_name(o: &crate::chain::ChainOutcome) -> &'static str {
+    use crate::chain::ChainOutcome;
+    match o {
+        ChainOutcome::Applied(_) => "applied",
+        ChainOutcome::AllDenied => "all-denied",
+        ChainOutcome::Replaced => "replaced",
+        ChainOutcome::Superseded(_) => "superseded",
+    }
+}
+
 /// Queues `chain` for review and blocks until the reviewer decides, then
 /// writes the outcome to the stream. The caller must have a live socket:
 /// every branch here writes a classified reply, so none of them can return
@@ -668,6 +679,7 @@ fn stash_and_report(
     let mut chain = chain;
     chain.notify = Some(std::sync::Mutex::new(tx));
     let mut mine = Arc::new(chain);
+    crate::log::note("stash", &format!("stashing {} step(s)", mine.steps.len()));
     if let Some(displaced) = crate::terminal_router::stash_pending_arc(mine.clone()) {
         displaced.finish(crate::chain::ChainOutcome::Replaced);
         let first = displaced
@@ -682,6 +694,7 @@ fn stash_and_report(
         crate::chain::popup::show("Replaced");
         let _ = crate::clipboard::copy_to_clipboard(&sentence);
     }
+    crate::log::note("stash", "waiting for a decision");
     let deadline = std::time::Instant::now() + Duration::from_secs(600);
     let outcome = loop {
         if cancel.load(Ordering::SeqCst) {
@@ -710,6 +723,7 @@ fn stash_and_report(
             }
         }
     };
+    crate::log::note("stash", &format!("outcome: {}", outcome_name(&outcome)));
     match outcome {
         crate::chain::ChainOutcome::Applied(wanted) => {
             let run_idx = mine
@@ -852,17 +866,29 @@ pub fn handle_retry_stream(stream: &mut UnixStream, request: &str) {
     let args = match parse_retry_args(rest) {
         Ok(a) => a,
         Err((kind, msg)) => {
+            crate::log::note("retry", &format!("arg error: {msg}"));
             send_report(stream, kind, "retry", &msg);
             return;
         }
     };
+    crate::log::note(
+        "retry",
+        &format!(
+            "args ok: only={:?} exclude={:?} has_body={}",
+            args.only,
+            args.exclude,
+            args.body.as_deref().map(|b| !b.trim().is_empty()).unwrap_or(false)
+        ),
+    );
     let chain = match build_retry(args.only.as_deref(), args.exclude.as_deref(), args.body.as_deref()) {
         Ok(c) => c,
         Err((kind, msg)) => {
+            crate::log::note("retry", &format!("build error: {msg}"));
             send_report(stream, kind, "retry", &msg);
             return;
         }
     };
+    crate::log::note("retry", &format!("built chain with {} step(s)", chain.steps.len()));
     let drop_note = args.exclude.map(|ex| {
         let mut nums: Vec<usize> = ex.iter().copied().collect();
         nums.sort_unstable();

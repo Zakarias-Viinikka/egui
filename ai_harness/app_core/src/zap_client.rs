@@ -178,17 +178,34 @@ pub fn send_request(text: &str) -> Result<(ChainKind, String), String> {
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
             Err(e) => return Err(format!("read failed: {e}")),
         };
-        if let Some(k) = ChainKind::from_frame_kind(frame_kind) {
-            kind = k;
-            out.push_str(&body);
-            break;
-        }
-        if frame_kind == KIND_REPLY {
-            out.push_str(&body);
-            break;
-        }
-        if frame_kind == KIND_STREAM_DATA {
-            out.push_str(&body);
+        match frame_kind {
+            KIND_STREAM_DATA => out.push_str(&body),
+            KIND_NOTICE => {
+                if !out.is_empty() && !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push_str(&body);
+                if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+            }
+            KIND_STREAM_DONE => break,
+            KIND_STREAM_DONE_CLASSIFIED => {
+                kind = decode_classified(&body);
+                break;
+            }
+            KIND_STREAM_CLOSE => break,
+            KIND_REPLY => {
+                out.push_str(&body);
+                break;
+            }
+            other => {
+                if let Some(k) = ChainKind::from_frame_kind(other) {
+                    kind = k;
+                    out.push_str(&body);
+                    break;
+                }
+            }
         }
     }
     Ok((kind, out))

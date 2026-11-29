@@ -28,6 +28,7 @@ pub fn spawn(socket_path: &'static str) -> thread::JoinHandle<()> {
 }
 
 fn handle_one(mut stream: UnixStream) {
+    crate::log::note("listener", "connection accepted");
     let frame = match read_frame(&mut stream) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return,
@@ -50,6 +51,7 @@ fn handle_one(mut stream: UnixStream) {
         crate::terminal_router::route_requests::handle_run_file(&mut stream, &frame.text);
         return;
     }
+    crate::log::note("listener", &format!("frame kind={:?}", frame.kind));
     if frame.kind == FrameKind::ChainRun {
         crate::terminal_router::route_requests::handle_chain(&mut stream, &frame.text);
         return;
@@ -79,7 +81,9 @@ fn handle_one(mut stream: UnixStream) {
     // and answer "queued" at once, leaving it with no waiter: approving it
     // would do nothing and the sender would get an empty reply.
     if request == "retry" || request.starts_with("retry ") {
+        crate::log::note("listener", &format!("retry request: {request:?}"));
         crate::terminal_router::route_requests::handle_retry_stream(&mut stream, &request);
+        crate::log::note("listener", "retry handler returned");
         return;
     }
     let (kind, reply) = crate::terminal_router::route_requests::route(&request);

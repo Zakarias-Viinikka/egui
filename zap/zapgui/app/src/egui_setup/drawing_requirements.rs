@@ -631,11 +631,16 @@ impl eframe::App for NecessaryStructForEgui {
                 self.shown_step = ordered.first().copied().unwrap_or(0);
                 self.scroll_block_into_view = true;
             }
+            app_core::log::note(
+                "ui",
+                &format!("pending changed: shown={}", self.shown.is_some()),
+            );
             if self.shown.is_some() {
                 self.menu_open = false;
                 ui.ctx()
                     .send_viewport_cmd(egui::ViewportCommand::Visible(true));
                 app_core::terminal_router::route_requests::focus_window();
+                app_core::log::note("ui", "asked for visible + focus");
             }
         }
 
