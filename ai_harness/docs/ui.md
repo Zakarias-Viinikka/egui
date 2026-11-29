@@ -13,7 +13,11 @@ chats the main pane is empty and there is no chatbox until New chat + or Ctrl+N.
   after its number. Clicking a row shows that turn read-only with a Go back button and the
   same context label; the chatbox is hidden meanwhile.
 ### Main pane bottom panel
-An egui::Panel::bottom, so the reply area never draws under it. Top to bottom: red status
+An egui::Panel::bottom, so the reply area never draws under it. It carries a
+minimum height equal to the chatbox's default height, because a panel reuses its
+previous height and the scroll area inside it shrinks to whatever it is given, so
+the two could settle at nothing. Sizing the floor to the box means the box always
+fits and no gap is left under it. Top to bottom: red status
 line, storage error, shell output (or the running shell), pending block, zap-running
 spinner, Stop button (while busy), chatbox.
 ## Auto turns
@@ -26,7 +30,9 @@ spinner, Stop button (while busy), chatbox.
 ## Chatbox
 - Enter sends. Shift+Enter breaks the line, and Ctrl+Shift+Enter does the same:
   its Ctrl is dropped so the box's own line-break handling sees Shift+Enter.
-  Capped at 150 pt, then scrolls.
+  The text draws a tenth larger than the UI font size, so it follows the font
+  size setting.
+  Capped at 450 pt, then scrolls.
 - A single paste of 1000 characters or more becomes a chip instead of going into the
   text. Chips sit at the top of the chatbox inside its border; the box grows to fit them.
   A paste is cut at its last visible character, so trailing blank lines are dropped
@@ -86,7 +92,7 @@ background and text highlight on hover, and the cursor switches to a pointing ha
 ## Scroll areas
 Every scroll area has an explicit id_salt (egui's debug-build ID-clash warning otherwise)
 and a height cap, so a runaway piece of content is at worst slightly ugly, not a broken
-layout. Caps: pending body 180 pt, shell output 180 pt, chatbox 150 pt, status line 80 pt.
-bottom panel above the chatbox 300 pt, sidebar chat list 600 pt, settings window 500 pt,
+layout. Caps: pending body 180 pt, shell output 180 pt, chatbox 450 pt, status line 80 pt.
+bottom panel above the chatbox 600 pt, sidebar chat list 600 pt, settings window 500 pt,
 Fake triggers list 400 pt. The turn list sticks to the bottom. New UI that can grow with
 content gets a cap too.

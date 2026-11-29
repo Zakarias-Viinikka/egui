@@ -35,6 +35,13 @@ Known gaps:
 - zap_integration.md documents `0x14` stream clear, and neither client path reads it.
   It doesn't occur for chains or retries today.
 ## Log
+### 2026-11-30: A bigger chatbox
+- Done: the chatbox was drawn at the same size as everything else and capped at
+  150 pt. Its text now draws a tenth larger than the UI font size, read from the
+  current style so it follows the font size setting. The box starts eight rows tall
+  and the cap is 450 pt. The bottom panel it sits in was capped at 300 pt and now
+  allows 600.
+- Left: none.
 ### 2026-11-30: Pastes lose their trailing blank lines
 - Done: a paste kept whatever trailing blank lines it arrived with, so the composer
   filled with empty lines and the caret sat at the bottom of them. The paste is cut at

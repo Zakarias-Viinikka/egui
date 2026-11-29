@@ -10,6 +10,10 @@ const RIGHT_COLUMN_WIDTH: f32 = 180.0;
 const NAME_CHARS: usize = 22;
 /// A single paste at or above this many characters becomes a chip.
 const PASTE_CHIP_CHARS: usize = 1000;
+/// How much larger the chatbox text draws than the rest of the UI.
+const CHATBOX_FONT_SCALE: f32 = 1.1;
+/// Rows the chatbox starts at, before it grows or scrolls.
+const CHATBOX_ROWS: usize = 8;
 
 struct RenameState {
     id: String,
@@ -565,13 +569,20 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
     let auto_label = controller.turns().last().and_then(|t| t.auto_sent.clone());
     // Everything below the reply lives in a bottom panel, so the reply area
     // only gets the space that is left and can never be drawn under it.
+    // A panel remembers the size it had last frame, and the content here is a
+    // ScrollArea that shrinks to whatever it is given, so the two can settle at
+    // almost nothing and stay there. A minimum is a floor the stored size can't
+    // fall below. The floor is the chatbox's own height, so the box always has
+    // room to draw in and no gap is left under it.
+    let chatbox_height = chatbox_min_height(ui);
     egui::Panel::bottom("main_bottom")
         .resizable(false)
+        .min_size(chatbox_height)
         .show(ui, |ui| {
             let busy = controller.is_busy();
             egui::ScrollArea::vertical()
                 .id_salt("bottom_panel_scroll")
-                .max_height(300.0)
+                .max_height(600.0)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
             if let Status::Failed(message) = &controller.status {
@@ -733,6 +744,23 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
         });
 }
 
+/// The height the chatbox takes at its default size: the rows it asks for, in
+/// its own font, plus the frame drawn around it. The bottom panel is held to
+/// at least this, so the box gets its room on the first frame as well.
+fn chatbox_min_height(ui: &egui::Ui) -> f32 {
+    let body = ui
+        .style()
+        .text_styles
+        .get(&egui::TextStyle::Body)
+        .map(|font| font.size)
+        .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT);
+    let font = egui::FontId::proportional(body * CHATBOX_FONT_SCALE);
+    let row =
+        ui.fonts_mut(|f| f.row_height(&font)) + ui.spacing().extra_text_line_spacing;
+    // Room for the box's inner margin and the frame around it.
+    row * CHATBOX_ROWS as f32 + 24.0
+}
+
 /// Returns the message when the user pressed Enter in the box.
 fn chatbox(ui: &mut egui::Ui, state: &mut HomePageState, busy: bool) -> Option<String> {
     let id = egui::Id::new("chatbox_input");
@@ -861,14 +889,24 @@ fn chatbox(ui: &mut egui::Ui, state: &mut HomePageState, busy: bool) -> Option<S
         }
         egui::ScrollArea::vertical()
             .id_salt("chatbox_scroll")
-            .max_height(150.0)
+            .max_height(450.0)
             .auto_shrink([false, true])
             .show(ui, |ui| {
+                // The composer reads a little larger than the UI, so what is
+                // being written stands out from the reply above it. Taken from
+                // the current style, so it follows the font size setting.
+                let body = ui
+                    .style()
+                    .text_styles
+                    .get(&egui::TextStyle::Body)
+                    .map(|font| font.size)
+                    .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT);
                 ui.add(
                     egui::TextEdit::multiline(&mut state.input)
                         .id(id)
-                        .desired_rows(3)
+                        .desired_rows(CHATBOX_ROWS)
                         .desired_width(f32::INFINITY)
+                        .font(egui::FontId::proportional(body * CHATBOX_FONT_SCALE))
                         .hint_text("Message DeepSeek")
                         .frame(egui::Frame::NONE),
                 );
