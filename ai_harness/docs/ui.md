@@ -1,7 +1,8 @@
 # UI
 ## Layout
-Full screen. On startup the oldest saved chat is opened if there is one; with no saved
-chats the main pane is empty and there is no chatbox until New chat + or Ctrl+N.
+Full screen. On startup the chat that was open when the app last closed is reopened if
+it still exists, and the newest saved chat otherwise; with no saved chats the main pane
+is empty and there is no chatbox until New chat + or Ctrl+N.
 - **Left sidebar:** saved chats, with the current unsaved chat pinned above them (a chat is
   saved on its first message). Header: New chat +, the gear Settings button, and a Fake
   button while the fake model is on (see testing.md). Click selects. Double-click,

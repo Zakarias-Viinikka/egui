@@ -18,8 +18,10 @@
 - The DeepSeek system prompt is written and stored by the user, not in this project.
 - Zap is a black box. Changes to zap are separate work.
 - A turn is one user message plus its reply (a struct, not a flat list).
-- current is Option<Chat>. At startup the oldest saved chat is opened if there is one;
-  after deleting the current chat the main pane is empty. Ctrl+N opens a new chat.
+- current is Option<Chat>. At startup the chat that was open when the app last closed
+  is reopened if it still exists, and the newest saved chat otherwise; with no saved
+  chats the main pane is empty. After deleting the current chat the main pane is empty.
+  Ctrl+N opens a new chat.
 - Full history is sent on every request.
 - The zap socket client inlines the frame format. The scratch working folder is
   /tmp/ai_harness_scratch. Details in zap_integration.md.

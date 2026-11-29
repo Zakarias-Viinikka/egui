@@ -109,10 +109,16 @@ impl Controller {
             thinking_done: false,
             thinking_tick: std::time::Instant::now(),
         };
-        // `storage::list` is newest first, so the first entry is the newest
-        // chat. That's what the app opens on at startup.
-        if let Some(newest) = controller.chats.first().map(|c| c.id.clone()) {
-            controller.select_chat(&newest);
+        // Reopen whatever was open last time, if it still exists. The saved id
+        // can point at a chat that was deleted outside the app, so it is only
+        // used when the chat list still has it. Falling back to the newest
+        // chat keeps the first run, and a stale id, from opening nothing.
+        // `storage::list` is newest first, so the first entry is the newest.
+        let reopen = settings::load_last_chat()
+            .filter(|id| controller.chats.iter().any(|c| &c.id == id))
+            .or_else(|| controller.chats.first().map(|c| c.id.clone()));
+        if let Some(id) = reopen {
+            controller.select_chat(&id);
         }
         controller
     }

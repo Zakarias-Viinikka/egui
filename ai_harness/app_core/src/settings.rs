@@ -3,13 +3,14 @@
 //! `<config>` is `$XDG_CONFIG_HOME`, or `$HOME/.config` if that is unset.
 
 use std::fs;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 const APP_DIR: &str = "ai_harness";
 const KEY_FILE: &str = "api_key";
 const PROMPT_FILE: &str = "system_prompt.md";
 const FONT_SIZE_FILE: &str = "font_size";
+const LAST_CHAT_FILE: &str = "last_chat";
 
 /// Smallest and largest UI font size the settings window will accept.
 pub const FONT_SIZE_MIN: f32 = 8.0;
@@ -114,6 +115,43 @@ pub fn save_font_size(size: f32) -> Result<(), String> {
     }
     fs::write(&path, format!("{size}"))
         .map_err(|e| format!("could not write {}: {e}", path.display()))
+}
+
+pub fn last_chat_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join(LAST_CHAT_FILE))
+}
+
+/// The id of the chat that was open when the app last closed, if there was one.
+pub fn load_last_chat() -> Option<String> {
+    let path = last_chat_path()?;
+    let text = fs::read_to_string(&path).ok()?;
+    let id = text.trim().to_string();
+    if id.is_empty() {
+        None
+    } else {
+        Some(id)
+    }
+}
+
+pub fn save_last_chat(id: &str) -> Result<(), String> {
+    let path =
+        last_chat_path().ok_or("could not find the config folder (HOME is not set)")?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)
+            .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    }
+    fs::write(&path, id).map_err(|e| format!("could not write {}: {e}", path.display()))
+}
+
+pub fn clear_last_chat() -> Result<(), String> {
+    let Some(path) = last_chat_path() else {
+        return Ok(());
+    };
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("could not delete {}: {e}", path.display())),
+    }
 }
 
 #[cfg(unix)]

@@ -21,7 +21,7 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 | `deepseek` | SSE streaming client and the fake model (see `testing.md`) |
 | `zap_client` | Socket client to zapgui (see `zap_integration.md`). Carries `ChainKind` and handles three request frame kinds: request (0x01, plain text), chain_run (0x05), rg_run (0x06), plus reply frame decoding for 0x17 and 0x20-0x29. |
 | `shell` | Shell block runner (see `zap_integration.md`) |
-| `settings` | API key load and save |
+| `settings` | API key, system prompt, font size and last-open chat: load and save |
 
 `core.rs` exists but isn't described here.
 

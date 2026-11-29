@@ -35,6 +35,16 @@ Known gaps:
 - zap_integration.md documents `0x14` stream clear, and neither client path reads it.
   It doesn't occur for chains or retries today.
 ## Log
+### 2026-11-30: The app reopens the chat you were in
+- Done: startup always opened the newest saved chat. The id of the open chat is now
+  written to last_chat in the config folder, next to the other settings, whenever a
+  chat is selected or saved to disk, and cleared on New chat and when the current chat
+  is deleted. Startup reopens that id when the chat list still has it and falls back to
+  the newest chat otherwise, so a first run, or an id whose file was deleted outside
+  the app, still opens something.
+- Done: a failure to write or clear the file goes to storage_error, the same as the
+  other settings failures.
+- Left: none.
 ### 2026-11-30: A bigger chatbox
 - Done: the chatbox was drawn at the same size as everything else and capped at
   150 pt. Its text now draws a tenth larger than the UI font size, read from the

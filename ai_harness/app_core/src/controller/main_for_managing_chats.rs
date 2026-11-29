@@ -3,6 +3,7 @@
 
 use super::core::{Controller, SidebarEntry, Status};
 use crate::chat::{Chat, ChatSummary};
+use crate::settings;
 use crate::storage;
 
 impl Controller {
@@ -40,6 +41,11 @@ impl Controller {
         self.reply.clear();
         self.shell_output = None;
         self.reset_chain_counters();
+        // A new chat has no file yet, so there is nothing to reopen. Clearing
+        // the remembered id keeps the next start off whatever was open before.
+        if let Err(error) = settings::clear_last_chat() {
+            self.storage_error = Some(error);
+        }
     }
 
     pub fn select_chat(&mut self, id: &str) {
@@ -57,6 +63,9 @@ impl Controller {
                 self.status = Status::Idle;
                 self.reset_chain_counters();
                 self.show_latest_turn();
+                if let Err(error) = settings::save_last_chat(id) {
+                    self.storage_error = Some(error);
+                }
             }
             Err(error) => self.storage_error = Some(error),
         }
@@ -116,6 +125,10 @@ impl Controller {
         self.last_user_message.clear();
         self.reply.clear();
         self.reset_chain_counters();
+        // The chat is gone, so it must not be remembered for the next start.
+        if let Err(error) = settings::clear_last_chat() {
+            self.storage_error = Some(error);
+        }
     }
 
     /// Drops every turn after `index`, so `index` becomes the chat's last
@@ -157,6 +170,11 @@ impl Controller {
             Ok(()) => {
                 self.current_saved = true;
                 self.storage_error = None;
+                // A chat that just reached disk is the one to reopen next time.
+                // This also covers a new chat's first save.
+                if let Err(error) = settings::save_last_chat(&current.id) {
+                    self.storage_error = Some(error);
+                }
                 let summary = ChatSummary {
                     id: current.id.clone(),
                     name: current.name.clone(),
