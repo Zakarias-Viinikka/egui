@@ -22,6 +22,26 @@ CSS class rename via astgrep does not reach HTML class attributes.
 
 ## Log
 
+### 2026-11-29 - zapgui keeps a log
+zapgui had no logging at all, so a request that stalled left nothing
+behind: the caller saw a hanging stream and there was no way to tell
+which step it had reached. app_core/src/log.rs now appends
+`[spot] message` lines with a millisecond timestamp to
+`<config>/zapgui.log` (the zap config folder, so
+`~/.config/zap/zapgui.log`), falling back to stderr if the folder can't
+be written. Rotation happens once at startup, before the listener is
+spawned: a log past 512 KB is renamed to `zapgui.log.1`, replacing any
+older one. Nothing truncates mid-run, so rotation can't race a write.
+
+Instrumented: the listener (connection accepted, frame kind, retry
+entry and return), the retry handler (parsed args, build failure, step
+count), `stash_and_report` (stashing, waiting, the outcome), and the
+UI's pending-changed branch including the ask for visible and focus.
+
+This is what found the retry hang. The zap side was right — the handler
+returned at once — but the client sat waiting, because it only knew
+how to read reply frames and a retry report arrives as stream frames.
+
 ### 2026-11-29 - retry holds its socket open
 A retry now keeps its connection open through the review window and
 writes the outcome when the reviewer decides, the way a chain does. It

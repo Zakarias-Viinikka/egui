@@ -7,6 +7,9 @@ use crate::egui_setup::{
 };
 
 pub fn run() -> eframe::Result<()> {
+    // Move an oversized log aside before anything appends to it, so the
+    // rotation can never race a write.
+    app_core::log::rotate_at_startup();
     let options = config::normal_menu();
 
     let post_init_options = get_all_post_init_options();

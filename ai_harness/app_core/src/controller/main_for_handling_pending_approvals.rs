@@ -1,5 +1,11 @@
 //! Approve or deny the pending action: zap chain, shell block, or
 //! propose-pre-approval block.
+//!
+//! The pending block lives on the chat, so approving or denying one here
+//! also decides what is on disk: `clear_pending` takes it off the chat and
+//! saves, `put_pending` puts one back and saves. A block restored from disk
+//! goes through exactly this path, which is why a restored zap chain is sent
+//! to zapgui fresh.
 
 use super::core::Controller;
 use crate::reply::Reply;
@@ -9,36 +15,38 @@ impl Controller {
     /// the chatbox: it rides along with the result this approval sets off
     /// instead of becoming a message of its own.
     pub fn approve_pending(&mut self, note: String) {
-        if let Some(Reply::ProposePreApprove(command)) = &self.pending {
-            let cmd = command.trim();
-            if !cmd.is_empty()
-                && self
-                    .current
-                    .as_ref()
-                    .is_some_and(|c| c.pre_approved.iter().any(|c| c.as_str() == cmd))
-            {
-                self.pending = None;
-                self.approval_note = note;
-                let text = self.append_approval_note("already approved".to_string());
-                self.send_internal(text, Some("already approved".to_string()), Vec::new());
-                return;
-            }
+        // Pulled out as an owned string so `self` is free again for the
+        // calls below. Only a propose block can be "already approved".
+        let proposed = match self.pending() {
+            Some(Reply::ProposePreApprove(command)) => command.trim().to_string(),
+            _ => String::new(),
+        };
+        if !proposed.is_empty()
+            && self
+                .current
+                .as_ref()
+                .is_some_and(|c| c.pre_approved.iter().any(|c| proposed == c.as_str()))
+        {
+            self.clear_pending();
+            self.set_approval_note(note);
+            let text = self.append_approval_note("already approved".to_string());
+            self.send_internal(text, Some("already approved".to_string()), Vec::new());
+            return;
         }
-        let Some(pending) = self.pending.take() else {
+        let Some(pending) = self.pending().cloned() else {
             return;
         };
-        self.pending_header = None;
-        self.pending_footer = None;
+        self.clear_pending();
         match pending {
             Reply::Zap(block) => {
-                self.approval_note = note;
+                self.set_approval_note(note);
                 self.start_zap(block)
             }
             Reply::Shell(block) => {
                 if self.shell_running {
                     return;
                 }
-                self.approval_note = note;
+                self.set_approval_note(note);
                 self.shell_output = Some(String::new());
                 self.shell_auto_send = false;
                 match crate::shell::spawn_block(&block, self.repaint.clone()) {
@@ -63,7 +71,7 @@ impl Controller {
                     }
                 }
                 self.save_current();
-                self.approval_note = note;
+                self.set_approval_note(note);
                 let text = self.append_approval_note("pre-approved".to_string());
                 self.send(text);
             }
@@ -72,11 +80,10 @@ impl Controller {
     }
 
     pub fn deny_pending_with_reason(&mut self, reason: &str) {
-        let Some(pending) = self.pending.take() else {
+        let Some(pending) = self.pending().cloned() else {
             return;
         };
-        self.pending_header = None;
-        self.pending_footer = None;
+        self.clear_pending();
         let reason = reason.trim();
         let text = match pending {
             Reply::ProposePreApprove(_) => {

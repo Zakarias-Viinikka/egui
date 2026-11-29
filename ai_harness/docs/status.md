@@ -20,19 +20,74 @@ Works:
   pre-approval list, shell output, reasoning forwarded, format correction.
 - Pre-approved shell commands: propose block, list block, per-chat list, Commands window.
 - rg routes as Frame::RgRun with the model's first absolute path as cwd. retry and last
-  route as plain text Request frames so zapgui's text handler picks them up. Both auto-run.
+  route as plain text Request frames and read stream-framed replies like a chain does.
+  Both auto-run.
 - cat, head, tail, wc, ls and t run inside the harness (zap_read_copied_from_zapcli),
   copied from zapcli. zap's wire has no read verbs, so zapgui never sees them.
 - Copy reply button in the main pane and the history view. Ctrl+Shift inserts a linebreak
   in the chatbox; plain Enter sends. Ctrl+Space sends typed text (or "continue" when the
   chatbox is empty).
 Known gaps:
-- Pasting into the chatbox doesn't move the cursor to the end.
-- A retry block after a zap error asks for approval when it should auto-run.
-- After zapgui's review window returns (approve or deny), the harness drops the result
-  instead of forwarding it. Needs zap-side work to hold the socket open through the
-  review.
+- Pasting into the chatbox doesn't move the cursor to the end (a big paste becomes a chip
+  and does place the caret; a small one may not).
+- A restored zap block is sent to zapgui as a fresh chain, so `retry` has nothing to
+  retry from after a restart. Accepted.
+- zap_integration.md documents `0x14` stream clear, and neither client path reads it.
+  It doesn't occur for chains or retries today.
 ## Log
+### 2026-11-29: A pending block survives a restart
+- Done: `pending` lived only in Controller, so closing the app while a block waited for
+  Approve/Deny threw the decision away, and with a zap block it also abandoned the chain
+  zapgui was holding. The pending reply now lives on the Chat with its header, footer and
+  the held chatbox text in `approval_note`, all `#[serde(default)]`, so old chat files
+  still load. `Reply` derives Serialize/Deserialize and every variant round-trips.
+  No load-on-start code was needed: chats already load, and the block goes back in front
+  of the user as if the model had just sent it. Restoring runs nothing.
+- Done: the controller stopped keeping copies of those four fields. Two helpers replace
+  the direct writes — `put_pending` stores a block with its notes and saves,
+  `clear_pending` clears and saves — and every call site now goes through them or through
+  `set_approval_note` / `clear_approval_note`, so the on-disk state can't drift from what
+  is on screen.
+- Done: approving a restored zap block sends the chain to zapgui fresh. You approved this
+  trade: `retry` after a restart has no zapgui-side chain to retry from.
+- Done: an unparseable chain no longer goes to the user as an approval request.
+  `chain_auto_runs` returned a bool, and a block the harness's parser couldn't read
+  collapsed into "not auto-runnable", which means "ask". That parser is deliberately
+  narrower than zapgui's, so the two can disagree, and the user was being asked to approve
+  something only the model can fix. It is now `chain_verdict`, three-way: AutoRun, Ask, or
+  Unparseable with the parser's message. Unparseable goes back to the model as a zap error
+  report, so it hits the same label and the same 3-in-a-row cap, and never reaches the
+  screen as a pending block.
+- Left: none.
+### 2026-11-29: The harness log rotates too
+- Done: the harness log grew for the life of the install. `log::rotate_at_startup` moves
+  it to `ai_harness.log.1` when it passes 512 KB, replacing any older one, and is called
+  once from the app's startup before anything can append. Same shape and cap as zapgui's.
+- Left: none.
+### 2026-11-29: Retry reaches the screen, zapgui gets a log
+- Done: the retry fix from the entry below was right on zap's side but still hung the
+  app. `send_request` — the plain-Request path retry and last go out on — only stopped
+  reading on a plain Reply frame or a `0x20`-`0x29` classified one. zapgui answers a retry
+  report with stream frames (`0x13` data, `0x17` done-classified), which `run_chain` already
+  handled and `send_request` did not, so it looped until EOF. EOF never came: zapgui's
+  cancel watcher holds a clone of the socket. `send_request` now reads the same frame set
+  as `run_chain`.
+- Done: zapgui kept no log at all, so a request that stalled left nothing behind. Added
+  app_core/src/log.rs there (same shape as the harness's), rotating once at startup past
+  512 KB into zapgui.log.1, written to the zap config folder. Instrumented the listener
+  (accept, frame kind, retry entry and return), the retry handler (args, build, step
+  count), the stash-and-report tail (stashing, waiting, outcome) and the UI's pending-changed
+  branch. `log.rs` is called from app/src/egui_main.rs and drawing_requirements.rs.
+- Done: the todo item saying a retry after a zap error asks for approval is a false
+  report. Tested twice: the retry auto-runs, no popup. The error-report turn exists before
+  the model can answer it, so the after-error check reads true. Item removed.
+- Done: `c b` in the harness folder now installs and restarts, the same as `c b r`; the
+  release flag is no longer required. `c b` used to run a plain dev cargo build.
+- Done: a shell block chained with `&&` draws one step per line in the approval box. The
+  split is display only and skips `&&` inside quotes; the block that runs is unchanged.
+- Done: a shell run no longer appends `exit 0` to its output. A non-zero code is still
+  appended, since the model needs to know a block failed.
+- Left: the harness log still has no size cap.
 ### 2026-11-29: A log file, and why retry was silent
 - Done: app_core had no logging at all, so a problem that only shows up in the running app
   left no trace. app_core/src/log.rs appends `[spot] message` lines with a millisecond

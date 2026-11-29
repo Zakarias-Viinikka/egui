@@ -48,7 +48,7 @@ impl Controller {
             crate::shell::interrupt(run);
             self.shell_auto_send = false;
         }
-        self.approval_note.clear();
+        self.clear_approval_note();
         self.stop_streaming();
     }
 }

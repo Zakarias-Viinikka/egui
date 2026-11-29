@@ -5,7 +5,7 @@ use super::core::Controller;
 impl Controller {
     pub fn dismiss_shell_output(&mut self) {
         self.shell_output = None;
-        self.approval_note.clear();
+        self.clear_approval_note();
     }
 
     /// Sends the finished output back to the model. `extra` is whatever is
@@ -13,7 +13,7 @@ impl Controller {
     /// doesn't have to choose between reporting and commenting.
     pub fn send_shell_output(&mut self, extra: String) {
         if let Some(mut text) = self.shell_output.take() {
-            let note = std::mem::take(&mut self.approval_note);
+            let note = self.take_approval_note();
             let mut tail = String::new();
             for part in [note.trim(), extra.trim()] {
                 if part.is_empty() {

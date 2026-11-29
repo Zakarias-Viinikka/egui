@@ -43,7 +43,7 @@ impl Controller {
                     &format!("{ZAP_ERROR_CAP} errors in a row, holding the report"),
                 );
                 self.zap_result = Some(text);
-                self.approval_note.clear();
+                self.clear_approval_note();
                 return;
             }
         } else {

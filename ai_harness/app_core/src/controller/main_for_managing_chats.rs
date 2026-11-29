@@ -38,9 +38,6 @@ impl Controller {
         self.storage_error = None;
         self.last_user_message.clear();
         self.reply.clear();
-        self.pending = None;
-        self.pending_header = None;
-        self.pending_footer = None;
         self.shell_output = None;
         self.reset_chain_counters();
     }
@@ -118,9 +115,6 @@ impl Controller {
         self.storage_error = None;
         self.last_user_message.clear();
         self.reply.clear();
-        self.pending = None;
-        self.pending_header = None;
-        self.pending_footer = None;
         self.reset_chain_counters();
     }
 

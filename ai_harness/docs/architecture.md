@@ -35,21 +35,28 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 
 ## Data
 
-A chat is an id, a name, `created_ms`, a list of pre-approved shell commands, and an
-append-only list of turns. A turn is one user
-message plus its reply:
+A chat is an id, a name, `created_ms`, a list of pre-approved shell commands, an
+append-only list of turns, and whatever the turn in progress needs to survive a restart:
 
 ```
+Chat { id, name, created_ms, turns, pre_approved,
+       pending, pending_header, pending_footer, approval_note }
+
 Turn { user, reply, auto, auto_sent }
 ```
 
 - `auto`: the reply was a zap read the app ran without approval.
 - `auto_sent`: `Some(label)` when the app wrote the user message (`zap report`,
   `zap error report`, `format correction`).
+- `pending`: the block waiting for Approve or Deny, header and footer around it, and
+  `approval_note` — the text held in the chatbox at the moment of the approval, which
+  rides along with the result instead of becoming a message of its own. These live on
+  the chat so they are saved with it and come back on load; nothing else restores them.
 - New fields use `#[serde(default)]` so older chat files still load.
 
-The controller carries `pending_header` and `pending_footer` as `Option<String>` next to
-`pending`; all three are cleared together.
+The controller reads all four from the chat and never keeps its own copy. Writes go
+through `put_pending` / `clear_pending` (which save) and `set_approval_note` /
+`clear_approval_note` (which also save), so what is on disk can't drift from the screen.
 
 Zap reports, denials, "continue", shell output and corrections are all plain user messages.
 Storage location is in `decisions.md`.

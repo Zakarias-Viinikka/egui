@@ -32,7 +32,7 @@ From `chain::report::StepStatus`:
 - `Failed` — writer or play_forward failed on it. In the payload.
 - `Pending` — never reached. Only used mid-flight.
 
-## ## The verb
+## The verb
 
 `retry` sends a `retry` request. `retry N` sends `retry N`.
 `retry 2 5` sends `retry 2 5`. Handled by
@@ -58,6 +58,14 @@ socket carrying the request had already been closed. The client saw an
 empty successful reply and no report. `route()` now refuses a retry with
 "zapgui: retry needs the streaming path", which is unreachable in normal
 operation and exists so the regression cannot come back silently.
+
+The zap side was only half of it. A client that reads replies one frame
+at a time has to know that a retry report arrives as stream frames
+(`0x13` data, then `0x17` done-classified), not as a single reply frame.
+The harness's plain-request path knew only the reply kinds and looped
+waiting for more; it could not fall back on EOF either, because the
+cancel watcher holds a clone of the socket. Both paths there now read
+the same frame set a chain does.
 
 Payload:
 

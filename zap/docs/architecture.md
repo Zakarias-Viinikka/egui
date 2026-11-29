@@ -1,5 +1,5 @@
 # architecture
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 
 ## Top-level shape
 Three cargo workspaces:
@@ -53,6 +53,10 @@ zapgui/app_core/src/:
   moves.rs, move_display.rs.
 - last_change.rs, run_trust.rs, clipboard.rs, surface.rs, trust.rs,
   runner.rs.
+- log.rs - the append-only log at <config>/zapgui.log. Rotated once at
+  startup past 512 KB into zapgui.log.1. Never rotates mid-run, so a
+  write can't race it. Called from the listener, the retry handler,
+  the stash-and-report tail and the UI's pending-changed branch.
 
 zapgui/every_page_ever/src/ReusableComponents/diff_viewer/:
 - ui.rs - the three-pass renderer. Read the file top to bottom once

@@ -9,8 +9,8 @@ const EMPTY_REPLY_CAP: u32 = 2;
 
 impl Controller {
     pub(crate) fn dispatch_parsed_reply(&mut self, parsed: ParsedReply) {
-        self.pending_header = parsed.header;
-        self.pending_footer = parsed.footer;
+        let header = parsed.header;
+        let footer = parsed.footer;
         let reply = parsed.reply;
         let is_reasoning_only = if let Reply::Text(_) = &reply {
             self.reply.trim().is_empty() && !self.thinking_full.trim().is_empty()
@@ -22,7 +22,7 @@ impl Controller {
         }
         match reply {
             Reply::Zap(block) if reply::is_read(&block) => {
-                self.pending = None;
+                self.clear_pending();
                 self.format_error_count = 0;
                 if self.read_count < READ_CHAIN_CAP {
                     self.read_count += 1;
@@ -51,11 +51,35 @@ impl Controller {
                 // Zapgui applies chains inside a whitelisted folder with no
                 // review window of its own, so asking here as well meant
                 // clicking twice for work it already trusts.
-                let trusted = crate::zap_whitelist_copied_from_zapgui::chain_auto_runs(&block);
-                if after_error || trusted {
+                if after_error {
+                    self.clear_pending();
                     self.start_zap(block);
-                } else {
-                    self.pending = Some(Reply::Zap(block));
+                    return;
+                }
+                use crate::zap_whitelist_copied_from_zapgui::ChainVerdict;
+                match crate::zap_whitelist_copied_from_zapgui::chain_verdict(&block) {
+                    ChainVerdict::AutoRun => {
+                        self.clear_pending();
+                        self.start_zap(block);
+                    }
+                    ChainVerdict::Ask => {
+                        self.put_pending(Reply::Zap(block), header, footer);
+                    }
+                    ChainVerdict::Unparseable(e) => {
+                        self.clear_pending();
+                        // Sending the block anyway would reach zapgui's own
+                        // parser, which is the one that actually decides.
+                        // But the user shouldn't be asked to approve a block
+                        // the harness could not read, so this goes back to
+                        // the model the same way a socket error does: same
+                        // label, same cap.
+                        self.handle_zap_socket_result(
+                            self.zap_epoch,
+                            Err(format!(
+                                "{e} (the harness could not parse this block, so it was not sent to zapgui)"
+                            )),
+                        );
+                    }
                 }
             }
             Reply::Shell(block) => {
@@ -67,7 +91,7 @@ impl Controller {
                     .as_ref()
                     .is_some_and(|c| c.pre_approved.iter().any(|cmd| cmd == trimmed));
                 if matched && !self.shell_running {
-                    self.pending = None;
+                    self.clear_pending();
                     match crate::shell::spawn_block(&block, self.repaint.clone()) {
                         Ok(run) => {
                             self.shell_running = true;
@@ -85,11 +109,11 @@ impl Controller {
                         }
                     }
                 } else {
-                    self.pending = Some(Reply::Shell(block));
+                    self.put_pending(Reply::Shell(block), header, footer);
                 }
             }
             Reply::Text(_) => {
-                self.pending = None;
+                self.clear_pending();
                 self.format_error_count = 0;
                 self.read_count = 0;
                 if is_reasoning_only {
@@ -117,7 +141,7 @@ impl Controller {
                 }
             }
             Reply::FormatError(e) => {
-                self.pending = None;
+                self.clear_pending();
                 self.format_error_count += 1;
                 if self.format_error_count < FORMAT_ERROR_CAP {
                     let correction = format!(
@@ -135,12 +159,12 @@ impl Controller {
                 }
             }
             Reply::ProposePreApprove(command) => {
-                self.pending = Some(Reply::ProposePreApprove(command));
+                self.put_pending(Reply::ProposePreApprove(command), header, footer);
                 self.format_error_count = 0;
                 self.read_count = 0;
             }
             Reply::ListPreApprovals => {
-                self.pending = None;
+                self.clear_pending();
                 self.format_error_count = 0;
                 self.read_count = 0;
                 let list = self
@@ -159,10 +183,6 @@ impl Controller {
                     Vec::new(),
                 );
             }
-        }
-        if self.pending.is_none() {
-            self.pending_header = None;
-            self.pending_footer = None;
         }
     }
 }

@@ -1,5 +1,5 @@
 # Start here
-Last updated: 2026-11-15
+Last updated: 2026-11-29
 
 Read in this order: docs/spec.md, docs/architecture.md,
 docs/reply_format.md, docs/chain_grammar.md, docs/commands.md,
@@ -34,6 +34,15 @@ has the user-facing picture, docs/architecture.md the internals.
   here because these docs are read by an AI, not pasted into a chain.
   When pasting a chain, marker lines that are content still need the
   extra at-sign (@@end for a literal @end).
+
+## Diagnosing a hang
+zapgui keeps a log at `~/.config/zap/zapgui.log` (or under
+`XDG_CONFIG_HOME`). It rotates to `zapgui.log.1` once at startup when it
+passes 512 KB. A request that never answers is usually visible there: the
+listener logs the frame kind, the retry handler logs its parsed arguments
+and the built step count, and `stash_and_report` logs the stashing, the
+wait and the outcome. A handler that logged its outcome but whose client
+never came back points at the client's frame loop, not at zapgui.
 
 ## How the docs stay current
 Each session that changes behaviour updates docs/status.md with a

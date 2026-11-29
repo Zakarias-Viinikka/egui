@@ -13,9 +13,15 @@
 - Request: kind `0x05` (ChainRun). The payload is `/tmp/ai_harness_scratch`, a newline,
   then the block. The first line is the working directory. It is a scratch folder the
   harness keeps empty; the model uses absolute paths.
-- Response frames: `0x10` reply (append, then stop), `0x11` notice (own line), `0x13` stream
-  data (append), `0x15` close and `0x16` done (stop). EOF also ends it. Other kinds are
-  ignored.
+- Response frames: `0x10` reply (append, then stop), `0x11` notice (own line), `0x12` stream
+  open (ignore), `0x13` stream data (append), `0x14` stream clear (drop what has been
+  collected so far), `0x15` close and `0x16` done (stop), `0x17` done-classified (decode
+  the kind from the first char, then stop), and `0x20`-`0x29` reply-classified (append, then
+  stop). EOF also ends it. Other kinds are ignored.
+- `run_chain` and `send_request` read the same frame set. They must: zapgui answers a
+  retry report with the stream frames, not a reply frame, and a reader that only knew the
+  reply kinds would loop forever. EOF is not a way out either, because zapgui's cancel
+  watcher holds a clone of the socket open.
 - `run_chain` blocks, so the controller runs it on `spawn_blocking`. The result comes back
   through a channel tagged with an epoch, so Stop can orphan a running chain.
 
@@ -41,10 +47,10 @@ and drop zapcli's Line styling and clipboard copy. The module depends on `zap_wi
 `HiddenSet`, so a change to zap's hidden rules reaches both sides; a change to zapcli's
 verb bodies only shows up here when someone edits the copy.
 
-`last` still goes to zapgui as a plain text Request frame (`0x01`). `retry` also goes out
-as a text Request, but on zapgui's side it is now handled as a stream that stays open
-through the review window, so the harness sees a normal classified reply when the reviewer
-decides. `rg` still goes as RgRun.
+`last` still goes to zapgui as a plain text Request frame (`0x01`), and gets a plain
+classified reply back. `retry` also goes out as a text Request, but on zapgui's side it is
+handled as a stream that stays open through the review window, so the harness sees stream
+frames ending in a done-classified one when the reviewer decides. `rg` still goes as RgRun.
 
 Reads auto-run, so the model can read anything zap's `hidden.txt` doesn't hide, including
 `~/.config/ai_harness/api_key`, and the content goes to DeepSeek. Adding that path to
@@ -60,5 +66,7 @@ as success.
 ## Shell runner (`app_core/src/shell.rs`)
 
 `run_block` runs the block as a fresh `bash -c` with `current_dir` set to
-`/tmp/ai_harness_scratch`. The result (exit code, stdout, stderr) is shown in the
-`shell output` group. No timeout or output size limit yet (open in `decisions.md`).
+`/tmp/ai_harness_scratch`. Output (stdout and stderr together) is shown in the
+`shell output` group. A non-zero exit code is appended to that output as `exit N`; a
+clean exit adds no line, since it says nothing the output doesn't already say. No timeout
+or output size limit yet (open in `decisions.md`).

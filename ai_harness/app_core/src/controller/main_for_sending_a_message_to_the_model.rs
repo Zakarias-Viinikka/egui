@@ -25,10 +25,8 @@ impl Controller {
             crate::log::note("send_internal", "dropped: a reply is still streaming");
             return;
         }
-        self.pending = None;
-        self.pending_header = None;
-        self.pending_footer = None;
-        self.approval_note.clear();
+        self.clear_pending();
+        self.clear_approval_note();
         self.reset_thinking();
         self.zap_result = None;
         self.shell_output = None;

@@ -12,7 +12,10 @@ pub const PROPOSE_MARKER: &str = "€€";
 /// Marker for a list-pre-approvals block.
 pub const LIST_MARKER: &str = "§§";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A parsed reply. Saved with a chat when it is waiting for approval, so a
+/// pending block survives a restart; every variant round-trips through a
+/// chat file.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Reply {
     Text(String),
     Zap(String),

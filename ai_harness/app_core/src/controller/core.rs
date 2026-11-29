@@ -41,18 +41,7 @@ pub struct Controller {
     pub storage_error: Option<String>,
     pub last_user_message: String,
     pub reply: String,
-    pub(crate) pending: Option<Reply>,
-    /// Text the model wrote above the block marker. Only meaningful while a
-    /// pending block is showing.
-    pub(crate) pending_header: Option<String>,
-    /// Text the model wrote below the closing marker. Shown after the
-    /// command in the pending block.
-    pub(crate) pending_footer: Option<String>,
-    /// Text typed in the chatbox at the moment of an approval. Appended to
-    /// the result that approval sets off, so approving and saying something
-    /// are not a choice. Only ever set by a user action, never by an
-    /// automatic reply.
-    pub(crate) approval_note: String,
+
     pub zap_running: bool,
     pub zap_result: Option<String>,
     pub(crate) zap_tx: mpsc::Sender<(
@@ -100,10 +89,7 @@ impl Controller {
             storage_error: None,
             last_user_message: String::new(),
             reply: String::new(),
-            pending: None,
-            pending_header: None,
-            pending_footer: None,
-            approval_note: String::new(),
+
             zap_running: false,
             zap_result: None,
             zap_tx,
@@ -131,24 +117,93 @@ impl Controller {
         controller
     }
 
+    /// The block waiting for Approve or Deny, if any. Lives on the chat that
+    /// owns it so it is saved and restored with everything else.
     pub fn pending(&self) -> Option<&Reply> {
-        self.pending.as_ref()
+        self.current.as_ref().and_then(|c| c.pending.as_ref())
     }
 
     /// The header the model wrote above the current pending block, if any.
     pub fn pending_header(&self) -> Option<&str> {
-        self.pending_header.as_deref()
+        self.current
+            .as_ref()
+            .and_then(|c| c.pending_header.as_deref())
     }
 
     /// The footer the model wrote below the current pending block, if any.
     pub fn pending_footer(&self) -> Option<&str> {
-        self.pending_footer.as_deref()
+        self.current
+            .as_ref()
+            .and_then(|c| c.pending_footer.as_deref())
+    }
+
+    /// Puts a block in front of the user, with the note it came with, and
+    /// saves right away: from the moment it arrives the decision is on disk
+    /// and survives a restart.
+    pub(crate) fn put_pending(
+        &mut self,
+        block: Reply,
+        header: Option<String>,
+        footer: Option<String>,
+    ) {
+        let Some(current) = &mut self.current else {
+            return;
+        };
+        current.pending = Some(block);
+        current.pending_header = header;
+        current.pending_footer = footer;
+        self.save_current();
+    }
+
+    /// Drops the pending block and the notes around it. Saved, so a block
+    /// that was answered or replaced doesn't come back on the next load.
+    pub(crate) fn clear_pending(&mut self) {
+        let Some(current) = &mut self.current else {
+            return;
+        };
+        if current.pending.is_none()
+            && current.pending_header.is_none()
+            && current.pending_footer.is_none()
+        {
+            return;
+        }
+        current.pending = None;
+        current.pending_header = None;
+        current.pending_footer = None;
+        self.save_current();
+    }
+
+    /// Holds text typed in the chatbox so it rides along with the next
+    /// result. Saved, because a note held across a restart is still a note
+    /// the user meant to send.
+    pub(crate) fn set_approval_note(&mut self, note: String) {
+        let Some(current) = &mut self.current else {
+            return;
+        };
+        current.approval_note = note;
+        self.save_current();
+    }
+
+    /// Drops the held note. Saved, so it doesn't come back on the next load.
+    pub(crate) fn clear_approval_note(&mut self) {
+        let Some(current) = &mut self.current else {
+            return;
+        };
+        if current.approval_note.is_empty() {
+            return;
+        }
+        current.approval_note.clear();
+        self.save_current();
     }
 
     /// Text the user typed that is being held to ride along with the next
     /// result. None when nothing is held.
     pub fn approval_note(&self) -> Option<&str> {
-        let t = self.approval_note.trim();
+        let t = self
+            .current
+            .as_ref()
+            .map(|c| c.approval_note.trim())
+            .unwrap_or("");
         if t.is_empty() {
             None
         } else {
@@ -159,7 +214,13 @@ impl Controller {
     /// Hands the held text back, so the UI can put it in the chatbox again
     /// instead of losing it.
     pub fn take_approval_note(&mut self) -> String {
-        std::mem::take(&mut self.approval_note)
+        let note = self
+            .current
+            .as_mut()
+            .map(|c| std::mem::take(&mut c.approval_note))
+            .unwrap_or_default();
+        self.save_current();
+        note
     }
 
     pub fn thinking(&self) -> &str {
@@ -196,7 +257,12 @@ impl Controller {
     /// Puts the user's approval note after `text`, the same way chips go
     /// ahead of the message. Consumed, so it can't leak into a later send.
     pub(crate) fn append_approval_note(&mut self, text: String) -> String {
-        let note = std::mem::take(&mut self.approval_note);
+        let note = self
+            .current
+            .as_mut()
+            .map(|c| std::mem::take(&mut c.approval_note))
+            .unwrap_or_default();
+        self.save_current();
         if note.trim().is_empty() {
             return text;
         }

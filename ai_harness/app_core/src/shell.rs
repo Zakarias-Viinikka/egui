@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex};
 const SCRATCH: &str = "/tmp/ai_harness_scratch";
 
 /// A running shell block. `output` collects stdout+stderr as they arrive;
-/// `done` flips once the process has exited and the exit-code line is in.
+/// `done` flips once the process has exited and its output is complete.
+/// A non-zero exit code is appended as a last line; a clean exit adds none.
 pub struct ShellRun {
     pub pgid: i32,
     pub output: Arc<Mutex<String>>,
@@ -74,8 +75,13 @@ pub fn spawn_block(
     let repaint_done = repaint.clone();
     std::thread::spawn(move || {
         let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
-        if let Ok(mut buf) = output_done.lock() {
-            buf.push_str(&format!("exit {code}\n"));
+        // A clean exit says nothing the output doesn't already say, and it
+        // was the last line of every run. A non-zero code is worth keeping:
+        // the model needs to know the block failed.
+        if code != 0 {
+            if let Ok(mut buf) = output_done.lock() {
+                buf.push_str(&format!("exit {code}\n"));
+            }
         }
         done_flag.store(true, Ordering::SeqCst);
         (*repaint_done)();

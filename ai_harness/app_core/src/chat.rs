@@ -1,4 +1,5 @@
 //! Chat data types. A chat is an id, a name and an append-only list of turns.
+use crate::reply::Reply;
 use serde::{Deserialize, Serialize};
 pub const DEFAULT_NAME: &str = "New chat";
 /// One user message and the reply it got.
@@ -32,6 +33,22 @@ pub struct Chat {
     /// particular chat. Empty means nothing is pre-approved.
     #[serde(default)]
     pub pre_approved: Vec<String>,
+    /// A block waiting for Approve or Deny. Saved with the chat so closing
+    /// the app mid-decision doesn't throw the work away; on load it goes
+    /// back in front of the user as if the model had just sent it.
+    #[serde(default)]
+    pub pending: Option<Reply>,
+    /// Text the model wrote above the block marker.
+    #[serde(default)]
+    pub pending_header: Option<String>,
+    /// Text the model wrote below the closing marker.
+    #[serde(default)]
+    pub pending_footer: Option<String>,
+    /// Text typed in the chatbox at the moment of an approval. Appended to
+    /// the result that approval sets off, so approving and saying something
+    /// are not a choice.
+    #[serde(default)]
+    pub approval_note: String,
 }
 impl Chat {
     pub fn new() -> Self {
@@ -44,6 +61,10 @@ impl Chat {
             created_ms: now.as_millis() as u64,
             turns: Vec::new(),
             pre_approved: Vec::new(),
+            pending: None,
+            pending_header: None,
+            pending_footer: None,
+            approval_note: String::new(),
         }
     }
 }

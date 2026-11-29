@@ -40,41 +40,53 @@ pub fn load_whitelist() -> Vec<PathBuf> {
     }
 }
 
-/// Should this chain run without the harness asking? Only when zapgui
-/// itself would apply it with no review.
-pub fn chain_auto_runs(block: &str) -> bool {
+/// What the harness should do with a chain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChainVerdict {
+    /// zapgui would apply it with no review, so the harness needn't ask.
+    AutoRun,
+    /// Put it in front of the user.
+    Ask,
+    /// The harness couldn't read the block at all. Not the same as "needs
+    /// review": this parser is deliberately narrower than zapgui's, so a
+    /// block it can't read may still be a valid chain. Reported back to
+    /// the model instead of asking the user to approve something that may
+    /// not be a chain at all.
+    Unparseable(String),
+}
+
+/// Should this chain run without the harness asking, be shown, or be
+/// reported back as unreadable?
+pub fn chain_verdict(block: &str) -> ChainVerdict {
     let steps = match zap_wire::chain::parse_with(block, &ParseConfig::load()) {
         Ok(s) => s,
-        // A chain that won't parse is better shown than run: zapgui would
-        // answer with a parse error, but the user should see what was
-        // proposed.
-        Err(_) => return false,
+        Err(e) => return ChainVerdict::Unparseable(e.to_string()),
     };
     if steps.is_empty() {
-        return false;
+        return ChainVerdict::Ask;
     }
     let folders = load_whitelist();
     if folders.is_empty() {
-        return false;
+        return ChainVerdict::Ask;
     }
     let protected = ProtectedSet::load();
     for step in &steps {
         if step.verb.always_reviewed() {
-            return false;
+            return ChainVerdict::Ask;
         }
         for path in touched(step) {
             if is_sensitive(&path) {
-                return false;
+                return ChainVerdict::Ask;
             }
             if protected.is_protected(&path) {
-                return false;
+                return ChainVerdict::Ask;
             }
             if !is_whitelisted(&path, &folders) {
-                return false;
+                return ChainVerdict::Ask;
             }
         }
     }
-    true
+    ChainVerdict::AutoRun
 }
 
 /// The paths a step names. Only writes reach here, so this is the target
@@ -261,12 +273,15 @@ mod tests {
     }
 
     #[test]
-    fn a_chain_that_will_not_parse_is_not_auto_run() {
-        assert!(!chain_auto_runs("create relative/path\n@new\nx\n@end\n"));
+    fn a_chain_that_will_not_parse_is_unparseable() {
+        assert!(matches!(
+            chain_verdict("create relative/path\n@new\nx\n@end\n"),
+            ChainVerdict::Unparseable(_)
+        ));
     }
 
     #[test]
     fn a_run_step_is_never_auto_run() {
-        assert!(!chain_auto_runs("cd /tmp\ncargo check\n"));
+        assert_eq!(chain_verdict("cd /tmp\ncargo check\n"), ChainVerdict::Ask);
     }
 }

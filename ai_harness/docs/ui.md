@@ -37,6 +37,11 @@ spinner, Stop button (while busy), chatbox.
   Dismiss, Send to model, Stop, and Enter/Ctrl+Space in the reason box.
 - Not built: large pastes becoming attachment chips (threshold in decisions.md).
 ## Pending block
+A pending block is saved with its chat the moment it arrives, so closing the app while one
+is waiting does not lose it: on restart it draws again, header and footer included, as if
+the model had just sent it. Nothing runs on restore — a shell block still waits for
+Approve, and a zap block is only sent to zapgui when Approved.
+
 A framed box with an opaque fill tinted to its accent: Zap blue, Shell amber. 1.5 px
 accent stroke. Title row is a big, bold, centered heading (Zap or Shell) tinted to the
 accent; the Shell title also carries a small terminal icon to the left of the word. Body

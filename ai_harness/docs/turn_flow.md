@@ -15,7 +15,13 @@ nothing pending), which sends "continue".
 - Resets on a non-read reply, any user message (including Continue and deny), and
   new/select/delete chat.
 ## Zap edit (not a read)
-1. The app shows the pending block.
+0. The block is checked before the user sees it. If the harness's chain parser can't read
+   it, it isn't shown: it goes back to the model as a zap error report (counted by the
+   same 3-in-a-row cap), because a block only the model can fix should not be a decision
+   for the user. The harness's parser is narrower than zapgui's on purpose, so this is a
+   three-way answer, not "invalid": auto-run, ask, or unparseable.
+1. The app shows the pending block, and saves it with the chat. Closing the app here does
+   not lose it; it draws again on the next start and runs nothing until Approved.
 2. **Approve:** it runs through zapgui and the report (success or error) goes back
    automatically.
    - On a zap error the report is sent back automatically. The model's next zap block then
@@ -31,8 +37,9 @@ The next reply may be another command. It still needs approval unless it is a re
 ## Shell block
 Pre-approved commands in the current chat skip the pending block and run immediately;
 their output is auto-sent. Everything else follows the steps below.
-1. The app shows the pending block. Each block starts with its own cd and runs as a fresh
-   process, so the preview shows where it runs.
+1. The app shows the pending block, and saves it with the chat, so closing the app here
+   doesn't lose it. Each block starts with its own cd and runs as a fresh process, so the
+   preview shows where it runs.
 2. **Approve:** it runs. Output streams live into the shell-output panel; the panel reads
    "shell running" with a spinner and "Esc to interrupt" until the process exits.
 3. **Interrupt:** while running, Esc or Ctrl+S sends SIGINT to the shell's process group
@@ -86,6 +93,6 @@ Sends "continue" and resets every counter.
 ## Counters
 | Counter | Cap | Resets on |
 |---|---|---|
-| Reads in a row | 10 | non-read reply, any user message, chat change |
+| Reads in a row | 20 | non-read reply, any user message, chat change |
 | Zap errors in a row | 3 *(default)* | successful report, any user message |
 | Format errors in a row | 3 | any valid reply, any user message |
