@@ -21,7 +21,8 @@ Works:
 - Pre-approved shell commands: propose block, list block, per-chat list, Commands window.
 - rg routes as Frame::RgRun with the model's first absolute path as cwd. retry and last
   route as plain text Request frames and read stream-framed replies like a chain does.
-  Both auto-run.
+  Both ask for approval first; they are sent straight through only when they follow a
+  zap error report.
 - cat, head, tail, wc, ls and t run inside the harness (zap_read_copied_from_zapcli),
   copied from zapcli. zap's wire has no read verbs, so zapgui never sees them.
 - Copy reply button in the main pane and the history view. Shift+Enter, and Ctrl+Shift+Enter
@@ -35,6 +36,18 @@ Known gaps:
 - zap_integration.md documents `0x14` stream clear, and neither client path reads it.
   It doesn't occur for chains or retries today.
 ## Log
+### 2026-11-30: A retry block reaches zapgui
+- Done: a zap block whose first word was `retry` was rejected as unreadable before
+  zapgui saw it, with "unknown command" and the harness's "could not parse this block"
+  note. The dispatch step asked the chain parser for a verdict on every zap block, and
+  that parser has no retry word (nor `last`), so a retry could never be sent. The route
+  decision now runs first: a text-request block goes into the pending slot, and on
+  approve it leaves as a plain Request frame that zapgui's text handler answers. Right
+  after a zap error report it still goes straight out, through the same after-error
+  check.
+- Done: the route enum and the function that picks it are visible outside their
+  module, so the dispatch step uses the rule instead of a copy of it.
+- Left: none.
 ### 2026-11-30: Deny and cancel wait for a reason
 - Done: a zap result that came back denied or cancelled went to the model at once, so a
   block the user stopped in zapgui's review window was answered without them getting to

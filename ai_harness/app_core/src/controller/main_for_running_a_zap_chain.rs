@@ -98,7 +98,7 @@ impl Route {
     }
 }
 
-enum Route {
+pub(super) enum Route {
     /// A plain text Request. `retry` and `last` have handlers on zapgui's
     /// text side that its chain parser doesn't know about.
     Request,
@@ -112,7 +112,7 @@ enum Route {
 /// Decided from every non-blank line, not the first word, so a block mixing
 /// verbs never has half of it run. A mixed block is neither a read nor a
 /// text request, so it goes to zapgui as a chain, which rejects it.
-fn route_for(block: &str) -> Route {
+pub(super) fn route_for(block: &str) -> Route {
     let verbs: Vec<&str> = block
         .lines()
         .map(str::trim)

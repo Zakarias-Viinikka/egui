@@ -56,6 +56,18 @@ impl Controller {
                     self.start_zap(block);
                     return;
                 }
+                // `retry` and `last` are plain text requests, not chains:
+                // zapgui's text side handles them, and its chain parser has
+                // no such word, so a chain verdict would come back
+                // Unparseable before a request that zapgui could answer
+                // ever got out of here. They open a review window on
+                // zapgui's side, so this asks for approval here first, the
+                // same as a chain that needs it.
+                use super::super::main_for_running_a_zap_chain::{route_for, Route};
+                if matches!(route_for(&block), Route::Request) {
+                    self.put_pending(Reply::Zap(block), header, footer);
+                    return;
+                }
                 use crate::zap_whitelist_copied_from_zapgui::ChainVerdict;
                 match crate::zap_whitelist_copied_from_zapgui::chain_verdict(&block) {
                     ChainVerdict::AutoRun => {
