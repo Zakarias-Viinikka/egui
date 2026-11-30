@@ -50,7 +50,9 @@ verb bodies only shows up here when someone edits the copy.
 `last` still goes to zapgui as a plain text Request frame (`0x01`), and gets a plain
 classified reply back. `retry` also goes out as a text Request, but on zapgui's side it is
 handled as a stream that stays open through the review window, so the harness sees stream
-frames ending in a done-classified one when the reviewer decides. `rg` still goes as RgRun.
+frames ending in a done-classified one when the reviewer decides. `rg` still goes as RgRun. Its body writes each file's path once, ending in a colon, with
+that file's matches under it as line:text and context lines as line-text; -l keeps one
+path per line and -c keeps one path:count per line.
 
 Reads auto-run, so the model can read anything zap's `hidden.txt` doesn't hide, including
 `~/.config/ai_harness/api_key`, and the content goes to DeepSeek. Adding that path to

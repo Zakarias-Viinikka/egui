@@ -79,6 +79,16 @@ impl Controller {
         }
     }
 
+    /// Approves and turns on auto-send for a shell: the output goes to the
+    /// model as soon as the process finishes. Same as `approve_pending` for
+    /// any other kind of block, none of which produce output to send.
+    pub fn approve_pending_with_auto_send(&mut self, note: String) {
+        self.approve_pending(note);
+        if self.shell_running {
+            self.shell_auto_send = true;
+        }
+    }
+
     pub fn deny_pending_with_reason(&mut self, reason: &str) {
         let Some(pending) = self.pending().cloned() else {
             return;

@@ -97,7 +97,9 @@ be at or below cwd; absolute paths inside are converted to relative.
 Hidden, missing, outside-cwd and symlink-in-the-way paths are refused
 with their own messages.
 
-Output is path:line:text for matches, path:line-text for context, one
+Output writes each file's path once, ending in a colon, then its matches as
+line:text and context lines as line-text. That used to be path:line:text
+for matches and path:line-text for context, one
 path per line for -l, path:count for -c. The body is capped at 1000
 lines. Every reply ends with bracketed [rg: ...] trailer lines
 (counts, cap notice, plan notes, stderr warnings).

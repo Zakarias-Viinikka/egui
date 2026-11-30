@@ -131,6 +131,11 @@ pub fn run_and_shape(plan: &RgPlan, cwd: &Path, hidden: &HiddenSet) -> (ReplyKin
     (ReplyKind::Error, format_rg_error(&stderr, &plan.echo))
 }
 
+/// Shapes rg's stdout into the body the harness sees. Plain lines mode
+/// writes each file's path once, ending in a colon, with that file's
+/// matches under it as `line:text` and context lines as `line-text`;
+/// `-l` and `-c` keep their own shapes. Hidden paths are dropped per
+/// match, so a hidden file's path line never appears either.
 pub fn postprocess(stdout: &str, mode: Mode, hidden: &HiddenSet, cwd: &Path) -> PostProcessed {
     let (payload, stats) = peel_stats(stdout);
     let mut dropped_count = 0usize;
@@ -151,7 +156,40 @@ pub fn postprocess(stdout: &str, mode: Mode, hidden: &HiddenSet, cwd: &Path) -> 
                 out_lines.push(path.to_string());
             }
         }
-        Mode::Lines | Mode::Count => {
+        Mode::Lines => {
+            // The path is written once and every match under it follows as
+            // `line:text`, so a file with ten matches doesn't repeat its
+            // path ten times. A `--` group separator clears the memory so
+            // the next group names its file again.
+            let mut last_path: Option<String> = None;
+            for line in payload.lines() {
+                if line == "--" {
+                    out_lines.push("--".to_string());
+                    last_path = None;
+                    continue;
+                }
+                if line.is_empty() {
+                    continue;
+                }
+                let Some(nul) = line.find('\0') else {
+                    out_lines.push(line.to_string());
+                    continue;
+                };
+                let path = &line[..nul];
+                let rest = &line[nul + 1..];
+                let abs = resolve_rel(path, cwd);
+                if hidden.is_hidden(&abs) {
+                    dropped_count += 1;
+                    continue;
+                }
+                if last_path.as_deref() != Some(path) {
+                    out_lines.push(format!("{}:", path));
+                    last_path = Some(path.to_string());
+                }
+                out_lines.push(rest.to_string());
+            }
+        }
+        Mode::Count => {
             for line in payload.lines() {
                 if line == "--" {
                     out_lines.push("--".to_string());
@@ -387,25 +425,28 @@ fn build_summary(pp: &PostProcessed, plan: &RgPlan, cwd: &Path) -> String {
 }
 
 fn body_counts(body: &str, mode: Mode) -> (u64, u64) {
-    use std::collections::HashSet;
     match mode {
         Mode::Lines => {
+            // Shape: a header line ending in ':' names the file, then one
+            // `line:text` per match and `line-text` per context line.
             let mut matches = 0u64;
-            let mut files: HashSet<&str> = HashSet::new();
+            let mut files = 0u64;
             for line in body.lines() {
                 if line == "--" || line.is_empty() {
                     continue;
                 }
-                let Some(colon) = line.find(':') else { continue };
-                let path = &line[..colon];
-                let rest = &line[colon + 1..];
-                let after_digits = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-                if after_digits.starts_with(':') {
+                let digits = line.chars().take_while(|c| c.is_ascii_digit()).count();
+                if digits == 0 {
+                    if line.ends_with(':') {
+                        files += 1;
+                    }
+                    continue;
+                }
+                if line[digits..].starts_with(':') {
                     matches += 1;
-                    files.insert(path);
                 }
             }
-            (matches, files.len() as u64)
+            (matches, files)
         }
         Mode::FilesWithMatches => {
             let files = body
@@ -500,7 +541,7 @@ mod tests {
         let cwd = Path::new("/tmp/x");
         let stdout = "a.rs\042:let x = 1;\n";
         let pp = postprocess(stdout, Mode::Lines, &empty(), cwd);
-        assert_eq!(pp.body, "a.rs:42:let x = 1;");
+        assert_eq!(pp.body, "a.rs:\n42:let x = 1;");
         assert!(pp.stats.is_none());
         assert_eq!(pp.dropped_count, 0);
     }
@@ -510,7 +551,7 @@ mod tests {
         let cwd = Path::new("/tmp/x");
         let stdout = "a.rs\042-let y = 2;\n";
         let pp = postprocess(stdout, Mode::Lines, &empty(), cwd);
-        assert_eq!(pp.body, "a.rs:42-let y = 2;");
+        assert_eq!(pp.body, "a.rs:\n42-let y = 2;");
     }
 
     #[test]
@@ -518,7 +559,7 @@ mod tests {
         let cwd = Path::new("/tmp/x");
         let stdout = "src/my-file.rs\042-let y = 2;\n";
         let pp = postprocess(stdout, Mode::Lines, &empty(), cwd);
-        assert_eq!(pp.body, "src/my-file.rs:42-let y = 2;");
+        assert_eq!(pp.body, "src/my-file.rs:\n42-let y = 2;");
     }
 
     #[test]
@@ -527,7 +568,7 @@ mod tests {
         let h = HiddenSet::from_lines(&["/tmp/x/secret".to_string()]);
         let stdout = "secret/a.rs\01:foo\npublic/b.rs\02:bar\n";
         let pp = postprocess(stdout, Mode::Lines, &h, cwd);
-        assert_eq!(pp.body, "public/b.rs:2:bar");
+        assert_eq!(pp.body, "public/b.rs:\n2:bar");
         assert_eq!(pp.dropped_count, 1);
     }
 
@@ -536,7 +577,7 @@ mod tests {
         let cwd = Path::new("/tmp/x");
         let stdout = "a.rs\042:foo\n\n12 matches\n4 matched lines\n1 files contained matches\n143 files searched\n512 bytes printed\n45678 bytes searched\n0.12s spent searching\n";
         let pp = postprocess(stdout, Mode::Lines, &empty(), cwd);
-        assert_eq!(pp.body, "a.rs:42:foo");
+        assert_eq!(pp.body, "a.rs:\n42:foo");
         let s = pp.stats.expect("stats should peel");
         assert_eq!(s.matches, Some(12));
         assert_eq!(s.matched_lines, Some(4));
@@ -586,7 +627,7 @@ mod tests {
     fn summary_stats_present_lines() {
         let cwd = Path::new("/abs/cwd");
         let pp = PostProcessed {
-            body: "a.rs:1:x\nb.rs:2:y".to_string(),
+            body: "a.rs:\n1:x\nb.rs:\n2:y".to_string(),
             stats: Some(Stats {
                 matches: Some(2),
                 files_with_matches: Some(2),
@@ -606,7 +647,7 @@ mod tests {
     fn summary_no_stats_lines() {
         let cwd = Path::new("/abs/cwd");
         let pp = PostProcessed {
-            body: "a.rs:1:x\nb.rs:2:y".to_string(),
+            body: "a.rs:\n1:x\nb.rs:\n2:y".to_string(),
             stats: None,
             dropped_count: 0,
         };
@@ -637,7 +678,7 @@ mod tests {
     fn plan_notes_appended() {
         let cwd = Path::new("/abs/cwd");
         let pp = PostProcessed {
-            body: "a.rs:1:x".to_string(),
+            body: "a.rs:\n1:x".to_string(),
             stats: None,
             dropped_count: 0,
         };
@@ -680,9 +721,9 @@ mod tests {
         let plan = plan_from(&["-C", "1", "MATCH", "."], &dir, &empty());
         let (kind, body) = run_and_shape(&plan, &dir, &empty());
         assert_eq!(kind, ReplyKind::Ok);
-        assert!(body.contains("a.rs:3:MATCH"), "body: {body}");
-        assert!(body.contains("a.rs:2-line2"), "context missing: {body}");
-        assert!(body.contains("a.rs:4-line4"), "context missing: {body}");
+        assert!(body.contains("a.rs:\n3:MATCH"), "body: {body}");
+        assert!(body.contains("2-line2"), "context missing: {body}");
+        assert!(body.contains("4-line4"), "context missing: {body}");
         let _ = fs::remove_dir_all(&dir);
     }
 

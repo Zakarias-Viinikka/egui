@@ -6,7 +6,7 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 
 | Crate | Holds |
 |---|---|
-| `app` | Entry point, eframe/egui setup, wiring. |
+| `app` | Entry point, eframe/egui setup, wiring. Also builds the fading_popup bin from app/src/bin/fading_popup.rs; local_cargo.sh installs it to ~/.local/bin/ai_harness_popup. Nothing else is a dependency on it. |
 | `app_core` | Everything that isn't drawing. |
 | `every_page_ever` | UI: main pages, modals, reusable components. |
 
@@ -22,6 +22,7 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 | `zap_client` | Socket client to zapgui (see `zap_integration.md`). Carries `ChainKind` and handles three request frame kinds: request (0x01, plain text), chain_run (0x05), rg_run (0x06), plus reply frame decoding for 0x17 and 0x20-0x29. |
 | `shell` | Shell block runner (see `zap_integration.md`) |
 | `settings` | API key, system prompt, font size and last-open chat: load and save |
+| `popup` | Spawns the fading_popup bin, which tells the user the harness is waiting. When it fires is in turn_flow.md. |
 
 `core.rs` exists but isn't described here.
 

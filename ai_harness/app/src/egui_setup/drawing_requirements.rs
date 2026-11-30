@@ -47,6 +47,8 @@ impl NecessaryStructForEgui {
 impl eframe::App for NecessaryStructForEgui {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.controller.poll();
+        let focused = ui.ctx().input(|i| i.focused);
+        self.controller.set_app_focused(focused);
         apply_font_size(ui.ctx(), self.controller.font_size());
         let ctx = CtxForActuallyDrawing {
             ui,

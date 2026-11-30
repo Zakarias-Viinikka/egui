@@ -104,7 +104,8 @@ planner in zap_wire::rg_args; errors come back as a teaching message
 zapcli shows and copies, no round trip. zapgui forces a fixed command
 order (forced flags, whitelist flags, hidden-set globs after every
 user -g, then --regexp and the cwd-relative paths) and shapes the
-reply: match/context lines rewritten to path:line:text, --stats block
+reply: the path one per file (ending in a colon), its matches under it as
+line:text and context lines as line-text, --stats block
 peeled, hidden lines dropped, body capped, trailer appended. See
 docs/commands.md § Searching.
 

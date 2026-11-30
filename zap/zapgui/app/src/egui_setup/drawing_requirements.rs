@@ -26,6 +26,9 @@ const SURFACE_BANNER_BG: egui::Color32 = egui::Color32::from_rgb(60, 42, 12);
 const SURFACE_BANNER_BORDER: egui::Color32 = egui::Color32::from_rgb(230, 160, 40);
 const SURFACE_BANNER_TEXT: egui::Color32 = egui::Color32::from_rgb(255, 200, 110);
 const CAPTION_MIN_H: f32 = 28.0;
+/// Height given to the review window's note field under the diff.
+const NOTE_H: f32 = 22.0;
+const NOTE_HINT: &str = "optional note: goes to the model with the report";
 const PILL_RESERVE: f32 = 146.0;
 const PEN_TIP: &str = "edit this step's target";
 
@@ -290,6 +293,9 @@ struct PageLayout {
     banner: Option<egui::Rect>,
     caption: egui::Rect,
     viewer: egui::Rect,
+    /// Where the review window's note field goes. Zero-height rect when
+    /// the page has no note field.
+    note: egui::Rect,
     button_y: f32,
     button_size: f32,
     block_size: f32,
@@ -301,7 +307,13 @@ struct PageLayout {
 }
 
 impl PageLayout {
-    fn new(screen: egui::Rect, has_banner: bool, has_blocks: bool, caption_h: f32) -> Self {
+    fn new(
+        screen: egui::Rect,
+        has_banner: bool,
+        has_blocks: bool,
+        caption_h: f32,
+        note_h: f32,
+    ) -> Self {
         let margin = 40.0;
         let banner_h = 52.0;
         let buttons_h = 64.0;
@@ -328,12 +340,17 @@ impl PageLayout {
             egui::pos2(screen.right() - margin - right_pad, caption_top + caption_h),
         );
 
+        let note_gap = if note_h > 0.0 { gap } else { 0.0 };
         let viewer = egui::Rect::from_min_max(
             egui::pos2(screen.left() + margin, caption_top + caption_h + gap),
             egui::pos2(
                 screen.right() - margin - right_pad,
-                screen.bottom() - margin - buttons_h,
+                screen.bottom() - margin - buttons_h - note_h - note_gap,
             ),
+        );
+        let note = egui::Rect::from_min_max(
+            egui::pos2(viewer.left(), viewer.bottom() + note_gap),
+            egui::pos2(viewer.right(), viewer.bottom() + note_gap + note_h),
         );
 
         let block_col_x = viewer.right() + gap + blocks_col_w / 2.0;
@@ -349,6 +366,7 @@ impl PageLayout {
             banner,
             caption,
             viewer,
+            note,
             button_y,
             button_size,
             block_size,
@@ -463,6 +481,13 @@ pub struct NecessaryStructForEgui {
     /// Set when an arrow key moves the selection. The blocks column
     /// scrolls the shown block into view that frame, then clears it.
     scroll_block_into_view: bool,
+    /// Text in the review window's note field. Mirrored onto the chain's
+    /// reviewer note whenever it changes, so it's in the report the
+    /// moment Confirm or Deny is pressed.
+    note_draft: String,
+    /// True while the note field has the caret, so arrow keys move the
+    /// caret rather than the step selection.
+    note_has_focus: bool,
 }
 
 impl Default for NecessaryStructForEgui {
@@ -503,6 +528,8 @@ impl Default for NecessaryStructForEgui {
             title_edit: None,
             skip_enter_once: false,
             scroll_block_into_view: false,
+            note_draft: String::new(),
+            note_has_focus: false,
         }
     }
 }
@@ -622,6 +649,8 @@ impl eframe::App for NecessaryStructForEgui {
             self.revealed_all = false;
             self.title_edit = None;
             self.skip_enter_once = true;
+            self.note_draft.clear();
+            self.note_has_focus = false;
             if let Some(c) = self.shown.clone() {
                 // Select the first block in the column. The column is
                 // grouped by folder, so that is not always the lowest step
@@ -692,7 +721,7 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
         let show_blocks = visible_count > 1;
         let ordered = blocks_ordered_by_folder(chain.as_ref(), &visible);
 
-        if !title_edit_was_open {
+        if !title_edit_was_open && !self.note_has_focus {
             let up = ui.input_mut(|i| {
                 i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)
             });
@@ -859,7 +888,13 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
             .unwrap_or(CAPTION_MIN_H)
             .max(CAPTION_MIN_H);
 
-        let layout = PageLayout::new(screen, has_banner, show_blocks, measured_caption_h);
+        let layout = PageLayout::new(
+            screen,
+            has_banner,
+            show_blocks,
+            measured_caption_h,
+            NOTE_H,
+        );
 
         if let (Some(kind), Some(banner_rect)) = (banner_kind, layout.banner) {
             draw_banner(ui, banner_rect, kind);
@@ -1087,6 +1122,8 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                 right_colors: tables.map(|t| &t.right),
             },
         );
+
+        draw_note_field(self, ui, &chain, layout.note);
 
         let mut clicked_step: Option<usize> = None;
         if show_blocks {
@@ -1406,6 +1443,7 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                     .collect();
                 app_core::terminal_router::retry::save_from_chain(&c, &statuses);
                 let rep = report::build(&c, &statuses, None);
+                let rep = report::with_note(rep, &c.reviewer_note());
                 popup::show("Denied all");
                 let _ = app_core::clipboard::copy_to_clipboard(&rep);
                 app_core::terminal_router::clear_pending(&c);
@@ -1422,6 +1460,46 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                 try_confirm(self, ui, &c);
             }
         }
+    }
+}
+
+/// The review window's note field. What the user types here rides along
+/// with the clipboard report and with the report sent to the harness, so
+/// the model hears a reason without the user leaving the window.
+fn draw_note_field(
+    this: &mut NecessaryStructForEgui,
+    ui: &mut egui::Ui,
+    chain: &Option<Arc<Chain>>,
+    rect: egui::Rect,
+) {
+    let Some(c) = chain.as_ref() else {
+        return;
+    };
+    if rect.height() <= 0.0 {
+        return;
+    }
+    // The draft is the source of truth while this window is up; the
+    // chain's copy is only written when the draft changes, so a chain
+    // swapped in by an edit-title replan doesn't drop what was typed.
+    let resp = ui.put(
+        rect,
+        egui::TextEdit::singleline(&mut this.note_draft)
+            .font(egui::TextStyle::Monospace)
+            .desired_width(rect.width())
+            .hint_text(NOTE_HINT),
+    );
+    if resp.changed() {
+        c.set_reviewer_note(&this.note_draft);
+    }
+    // Arrow keys move between steps; while the note field has the caret
+    // they must move the caret instead.
+    if resp.has_focus() {
+        this.note_has_focus = true;
+    } else if this.note_has_focus {
+        this.note_has_focus = false;
+        // Leaving the field keeps the text: it is still the note for this
+        // chain, and it is still what gets copied.
+        c.set_reviewer_note(&this.note_draft);
     }
 }
 
@@ -1455,6 +1533,11 @@ fn commit_title_edit(
                 this.allowed = vec![false; n];
                 this.title_edit = None;
                 this.error_line = None;
+                // The replan built a fresh chain with an empty note. Carry
+                // what the user has typed onto it.
+                if !this.note_draft.trim().is_empty() {
+                    new_arc.set_reviewer_note(&this.note_draft);
+                }
             } else {
                 // A newer chain displaced this one. Drop the edit quietly.
                 this.title_edit = None;
@@ -1585,6 +1668,7 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
                 .collect();
             app_core::terminal_router::retry::save_from_chain(c, &statuses);
             let rep = report::build(c, &statuses, None);
+            let rep = report::with_note(rep, &c.reviewer_note());
             let applied = wanted.iter().filter(|w| **w).count();
             popup::show(&format!("Applied {} step(s)", applied));
             let _ = app_core::clipboard::copy_to_clipboard(&rep);
@@ -1618,6 +1702,7 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
                 })
                 .collect();
             let rep = report::build(c, &statuses, Some(reason.as_str()));
+            let rep = report::with_note(rep, &c.reviewer_note());
             this.error_line = Some(report::build_without_hint(
                 c,
                 &statuses,
@@ -1801,7 +1886,7 @@ impl NecessaryStructForEgui {
             .unwrap_or(CAPTION_MIN_H)
             .max(CAPTION_MIN_H);
 
-        let layout = PageLayout::new(screen, true, show_blocks, measured_caption_h);
+        let layout = PageLayout::new(screen, true, show_blocks, measured_caption_h, 0.0);
 
         if let Some(banner_rect) = layout.banner {
             draw_banner(ui, banner_rect, review.kind);

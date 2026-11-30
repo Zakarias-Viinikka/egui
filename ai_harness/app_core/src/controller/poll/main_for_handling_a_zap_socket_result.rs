@@ -72,6 +72,7 @@ impl Controller {
                 &format!("holding label={label} len={}", text.len()),
             );
             self.held_zap_report = Some((label.to_string(), text));
+            self.notify_if_unfocused("zap was denied — say why, or dismiss");
             return;
         }
         crate::log::note(

@@ -47,6 +47,20 @@ display (source rows dim grey, no bar or strip). Full-file and surface
 reviews use Classic. The full-file pill at the top right swaps between
 the snippet and every line of the file.
 
+## Note field
+A single-line field under the viewer, above the button row, reading
+"optional note: goes to the model with the report". What is typed there
+is the chain's reviewer_note (a Mutex<String> on Chain, set through
+set_reviewer_note). It is appended to the report as its own paragraph
+on every path: the report sent to the harness, and the clipboard copy
+made by Confirm, Deny All and a failed write. An empty field adds
+nothing, so a report reads as it did before when nobody types. The
+field keeps what was typed across an edit-title replan, since the
+replanned chain copies the draft onto the new Chain.
+
+The field shares the page with the diff, so its height (NOTE_H, 22 pt)
+comes off the viewer's bottom and the viewer never draws under it.
+
 ## Buttons
 Four controls in a fixed row centred on the viewer. Positions do not
 shift when the shown step changes.
@@ -88,7 +102,8 @@ is open and on the first frame after a new chain arrives.
 
 Up and Down cycle the shown block through the same folder-grouped
 order the blocks column draws, wrapping at both ends. A selection by
-arrow scrolls the block into view.
+arrow scrolls the block into view. While the note field has the caret
+the arrows move the caret instead, and step selection is left alone.
 
 ## Right-click menu
 Right-click inside either pane box opens a small popup: Copy line,
@@ -157,7 +172,8 @@ colour.
 ## State
 Per-frame in NecessaryStructForEgui: shown, shown_step, marked,
 visited, verified, allowed, full_file, scroll_to_change_pending,
-revealed_all, title_edit. All reset on new chain. review_indices on
+revealed_all, title_edit, note_draft, note_has_focus. All reset on new
+chain except the note field, which is owned by the chain. review_indices on
 the Chain is the shown subset; revealed_all forces every step after a
 hidden step failed at confirm. title_edit is (step_index, draft) while
 the pen field is open. The pending chain itself lives in

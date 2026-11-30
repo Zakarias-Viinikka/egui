@@ -36,6 +36,59 @@ Known gaps:
 - zap_integration.md documents `0x14` stream clear, and neither client path reads it.
   It doesn't occur for chains or retries today.
 ## Log
+### 2026-11-30: The last four list items
+- Done: Ctrl+Shift+Space approves the pending block and, for a shell, turns on
+  shell_auto_send so the output goes to the model when the process exits. New
+  approve_pending_with_auto_send wraps approve_pending and only flips the flag when a
+  shell actually started. Checked before plain Ctrl+Space, since consume_key matches
+  through an extra Shift. The Ctrl+Space chain was moved into an else branch of the same
+  if, so the two can't both fire on one press.
+- Done: each fenced code block in a reply has a small button labelled copy that puts its
+  body on the clipboard.
+- Done: prose is drawn through draw_inline_prose, which reads each backtick pair as an
+  inline monospace span on a tinted background and drops the ticks. An unmatched tick
+  stays literal. A reply with no ticks takes the old single-label path.
+- Done: rg's body writes each file's path once, ending in a colon, then that file's
+  matches as line:text and context lines as line-text. Counts mode and files mode keep
+  their old shapes. body_counts learned the new shape so the no-stats summary still
+  counts matches. Done in zapgui, not here: rg_run.rs, its tests, and the two zap docs
+  that described the old output.
+- Done: tested in the running app: an auto-run read, a shell approved with
+  Ctrl+Shift+Space whose output sent itself, a code block's copy button, and inline
+  backticks drawing as a tinted span. Todo list empty.
+- Left: none.
+### 2026-11-30: The waiting popup fires
+- Done: app_core/src/popup.rs spawns ~/.local/bin/ai_harness_popup with one line of text,
+  detached, logging a spawn failure instead of returning it. Text says which kind of block
+  is waiting.
+- Done: Controller keeps app_focused, set from egui's focused flag every frame, so
+  app_core can know without importing egui. put_pending calls notify_if_unfocused after
+  the save, so a pending block arriving while the window is unfocused pops; a focused
+  window doesn't. A held zap denial or cancellation pops too, since that one waits on
+  the user typing a reason.
+- Done: a block restored from disk pops nothing. Only put_pending and the held report
+  fire, and restore writes neither.
+- Done: architecture.md, turn_flow.md and ui.md updated; todo item ticked.
+- Left: only zap, shell and pre-approval arrivals and the held zap report pop. The
+  reasoning-forwarded and format-correction sends and the read cap don't, since none of
+  them put a block in front of the user.
+### 2026-11-30: A popup binary the app can spawn
+- Done: copied video_library/app/src/bin/fading_popup.rs into app/src/bin with
+  its font at app/src/fonts/Ubuntu-Light.ttf, added x11rb and fontdue to the
+  app crate, and set default-run = "app" so `cargo run` still starts the app.
+  It's the wrapping version: size comes from the text, linger 4s. Copied, not
+  a path dependency, so ai_harness builds on its own.
+- Done: local_cargo.sh's b branch builds the bin when it is out of date
+  (binary missing, or older than its source, font or manifests) and installs
+  it to ~/.local/bin/ai_harness_popup, before handing off to
+  build_and_install.sh so a popup build failure leaves the running app alone.
+  Tested: `c b` installed and restarted; the binary draws.
+- Done: an egui-modal copy of reusable_components/popup was made first and
+  then deleted — a Modal can't appear over a window that has focus, which is
+  what an unfocused-waiting popup needs. popup.md at the egui/ root lists
+  every popup variant there and which one is current.
+- Left: nothing spawns the popup yet. The todo item stays open until a pending
+  block triggers it.
 ### 2026-11-30: A retry block reaches zapgui
 - Done: a zap block whose first word was `retry` was rejected as unreadable before
   zapgui saw it, with "unknown command" and the harness's "could not parse this block"

@@ -84,6 +84,15 @@ folding). Match: the block runs and its output auto-sends as the next user messa
 shell output panel is skipped). No match: the block goes through normal shell approval.
 No cap on how many auto-approved runs fire in a row.
 
+## Waiting popup
+When a block becomes pending and the app's window does not have the keyboard focus, the
+harness spawns ~/.local/bin/ai_harness_popup with one line: a zap block, a shell command
+or a pre-approval, whichever is waiting. The same happens when a zap denial, cancellation
+or timeout is held for a reason, since the user has to come back to type one. The focus is
+read from egui each frame, so the check is against the window as it stood at that moment.
+Nothing pops while the window is focused, where the pending block is already on screen,
+and nothing pops on a block restored from disk: only an arrival counts. The spawn is
+detached and its failure is logged, never sent to the model.
 ## Format errors
 Nothing runs. The app sends "Format error: <reason>. One block per message, and no text
 alongside a block. Resend." **Cap: 3 in a row**, then a red message and the chain waits.

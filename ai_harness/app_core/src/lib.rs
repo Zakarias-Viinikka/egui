@@ -9,6 +9,7 @@ pub mod controller;
 pub mod core;
 pub mod deepseek;
 pub mod log;
+pub mod popup;
 pub mod settings;
 pub mod storage;
 pub mod reply;

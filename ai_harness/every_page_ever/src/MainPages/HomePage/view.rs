@@ -518,7 +518,30 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
         controller.send("rephrase".to_string());
         state.focus_chatbox = true;
     }
-    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Space)) {
+    // Ctrl+Shift+Space approves a pending block and, when that block is a
+    // shell, auto-sends its output. Checked before plain Ctrl+Space, whose
+    // consume_key also matches an extra Shift.
+    let ctrl_shift_space = ui.input_mut(|i| {
+        let pressed = i.events.iter().any(|e| matches!(
+            e,
+            egui::Event::Key { key: egui::Key::Space, pressed: true, modifiers, .. }
+                if modifiers.ctrl && modifiers.shift
+        ));
+        if pressed {
+            i.consume_key(
+                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                egui::Key::Space,
+            );
+        }
+        pressed
+    });
+    if ctrl_shift_space {
+        if controller.pending().is_some() && !state.deny_reason_open {
+            let note = std::mem::take(&mut state.input);
+            controller.approve_pending_with_auto_send(note);
+            state.focus_chatbox = true;
+        }
+    } else if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Space)) {
         if controller.held_zap_report().is_some() {
             let note = std::mem::take(&mut state.zap_note);
             state.zap_note_armed = false;
@@ -1507,13 +1530,7 @@ fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
     for segment in app_core::code_blocks::split(text) {
         match segment {
             app_core::code_blocks::Segment::Text(prose) => {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(prose)
-                            .size(body * REPLY_FONT_SCALE),
-                    )
-                    .wrap_mode(egui::TextWrapMode::Wrap),
-                );
+                draw_inline_prose(ui, &prose, body * REPLY_FONT_SCALE);
             }
             app_core::code_blocks::Segment::Code { lang, body: code } => {
                 let mut frame = egui::Frame::group(ui.style());
@@ -1521,9 +1538,19 @@ fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
                 frame.stroke =
                     egui::Stroke::new(1.0, egui::Color32::from_gray(80));
                 frame.show(ui, |ui| {
-                    if !lang.is_empty() {
-                        ui.weak(egui::RichText::new(&lang).small());
-                    }
+                    ui.horizontal(|ui| {
+                        if !lang.is_empty() {
+                            ui.weak(egui::RichText::new(&lang).small());
+                        }
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.small_button("copy").clicked() {
+                                    ui.ctx().copy_text(code.clone());
+                                }
+                            },
+                        );
+                    });
                     // Wrapped rather than scrolled sideways: a long line in a
                     // reply ran off the right edge and could only be read by
                     // dragging the block. Alignment of code is worth less than
@@ -1540,4 +1567,65 @@ fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
             }
         }
     }
+}
+
+/// Draws reply prose with each pair of backticks and what is between them
+/// read as an inline code span: monospace, on a tinted background, ticks
+/// removed. A single unmatched tick is drawn as ordinary prose.
+fn draw_inline_prose(ui: &mut egui::Ui, prose: &str, size: f32) {
+    if !prose.contains('`') {
+        ui.add(
+            egui::Label::new(egui::RichText::new(prose).size(size))
+                .wrap_mode(egui::TextWrapMode::Wrap),
+        );
+        return;
+    }
+    let body_font = egui::FontId::proportional(size);
+    let mono_font = egui::FontId::monospace(size * 0.95);
+    let color = ui.visuals().text_color();
+    let bg = egui::Color32::from_rgb(44, 48, 56);
+    let mut job = egui::text::LayoutJob::default();
+    let mut rest = prose;
+    while let Some(start) = rest.find('`') {
+        let Some(end_rel) = rest[start + 1..].find('`') else {
+            break;
+        };
+        if start > 0 {
+            job.append(
+                &rest[..start],
+                0.0,
+                egui::TextFormat {
+                    font_id: body_font.clone(),
+                    color,
+                    ..Default::default()
+                },
+            );
+        }
+        let code = &rest[start + 1..start + 1 + end_rel];
+        job.append(
+            code,
+            0.0,
+            egui::TextFormat {
+                font_id: mono_font.clone(),
+                color,
+                background: bg,
+                expand_bg: 2.0,
+                ..Default::default()
+            },
+        );
+        rest = &rest[start + 1 + end_rel + 1..];
+    }
+    if !rest.is_empty() {
+        job.append(
+            rest,
+            0.0,
+            egui::TextFormat {
+                font_id: body_font,
+                color,
+                ..Default::default()
+            },
+        );
+    }
+    job.wrap.max_width = ui.available_width();
+    ui.add(egui::Label::new(job));
 }

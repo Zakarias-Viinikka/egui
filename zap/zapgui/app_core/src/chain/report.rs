@@ -342,6 +342,17 @@ fn verb_of(applied: &AppliedStep) -> &'static str {
     }
 }
 
+/// `text` with the reviewer's note after it as its own paragraph. An empty
+/// note leaves the text alone, so a report reads the same as before when
+/// nobody typed anything.
+pub fn with_note(text: String, note: &str) -> String {
+    let note = note.trim();
+    if note.is_empty() {
+        return text;
+    }
+    format!("{text}\n\n{note}")
+}
+
 pub fn truncate(s: &str, max: usize) -> String {
     let first_line = s.lines().next().unwrap_or("");
     if first_line.chars().count() <= max {

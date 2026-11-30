@@ -84,6 +84,11 @@ pub struct Chain {
     /// index). The UI treats the pair as one block; the writer, retry
     /// and marks keep using the real step indices.
     pub merges: Vec<(usize, usize)>,
+    /// Text the reviewer typed in the review window's note field. Copied
+    /// with the report and sent to the harness with it, so the model gets
+    /// a reason without the reviewer leaving the window. Interior
+    /// mutability because the window only holds an Arc.
+    pub reviewer_note: Mutex<String>,
 }
 
 /// An Arc<Chain> in a shape that can derive Debug without Chain having
@@ -361,7 +366,36 @@ pub fn play_forward_detailed_with_hidden(
         review_indices: Vec::new(),
         overrides: Vec::new(),
         merges,
+        reviewer_note: Mutex::new(String::new()),
     })
+}
+
+impl Chain {
+    /// Store the note the reviewer typed. Trimmed; an empty note stays
+    /// empty, so an untouched box adds nothing anywhere.
+    pub fn set_reviewer_note(&self, text: &str) {
+        match self.reviewer_note.lock() {
+            Ok(mut note) => *note = text.trim().to_string(),
+            Err(e) => crate::log::note(
+                "set_reviewer_note",
+                &format!("{e} [file: app_core/src/chain/play.rs]"),
+            ),
+        }
+    }
+
+    /// The reviewer's note, or an empty string when there is none.
+    pub fn reviewer_note(&self) -> String {
+        match self.reviewer_note.lock() {
+            Ok(note) => note.clone(),
+            Err(e) => {
+                crate::log::note(
+                    "reviewer_note",
+                    &format!("{e} [file: app_core/src/chain/play.rs]"),
+                );
+                String::new()
+            }
+        }
+    }
 }
 
 /// The text the pen shows for a step: the bare new name for a rename,

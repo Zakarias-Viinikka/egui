@@ -732,7 +732,11 @@ fn stash_and_report(
                 .position(|s| matches!(s.step.verb, Verb::Cargo | Verb::Run));
             if let Some(ri) = run_idx {
                 if !wanted.get(ri).copied().unwrap_or(false) {
-                    send_report(stream, ReplyKind::Partial, "chain", "zap: applied, run denied");
+                    let sentence = crate::chain::report::with_note(
+                        "zap: applied, run denied".to_string(),
+                        &mine.reviewer_note(),
+                    );
+                    send_report(stream, ReplyKind::Partial, "chain", &sentence);
                     return;
                 }
                 let step = &mine.steps[ri];
@@ -771,6 +775,7 @@ fn stash_and_report(
                     })
                     .collect();
                 let rep = crate::chain::report::build(&mine, &statuses, None);
+                let rep = crate::chain::report::with_note(rep, &mine.reviewer_note());
                 let kind = if wanted.iter().all(|w| *w) {
                     ReplyKind::Applied
                 } else {
@@ -780,7 +785,11 @@ fn stash_and_report(
             }
         }
         crate::chain::ChainOutcome::AllDenied => {
-            send_report(stream, ReplyKind::Denied, "chain", "zap: all steps denied. retry is possible.");
+            let sentence = crate::chain::report::with_note(
+                "zap: all steps denied. retry is possible.".to_string(),
+                &mine.reviewer_note(),
+            );
+            send_report(stream, ReplyKind::Denied, "chain", &sentence);
         }
         crate::chain::ChainOutcome::Replaced => {
             send_report(stream, ReplyKind::Failed, "chain", "zap: this chain was replaced");

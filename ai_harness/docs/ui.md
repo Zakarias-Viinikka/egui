@@ -17,7 +17,12 @@ is empty and there is no chatbox until New chat + or Ctrl+N.
 The model's reply draws a fifteenth larger than the rest of the UI, prose and code
 alike, read from the current style so it follows the font size setting. A fenced code
 block keeps its own box and monospace font but wraps like prose, since a long line
-could only be read by dragging the block sideways.
+could only be read by dragging the block sideways. A code block carries a small copy
+button labelled copy at its right, above the code, which puts the block's body on the
+clipboard. Inline code — a pair of backticks in prose — draws as its own span in the
+monospace font on a tinted background, with the ticks removed; a single unmatched tick
+draws as ordinary text. The reply's own fenced blocks are still drawn as blocks, so the
+only ticks that ever reach the screen literally are unmatched ones.
 
 An egui::Panel::bottom, so the reply area never draws under it. It carries a
 minimum height equal to the chatbox's default height, because a panel reuses its
@@ -54,6 +59,9 @@ spinner, Stop button (while busy), chatbox.
   Dismiss, Send to model, Stop, and Enter/Ctrl+Space in the reason box.
 - Not built: large pastes becoming attachment chips (threshold in decisions.md).
 ## Pending block
+When a block arrives while the window doesn't have the focus, a popup box says the harness
+is waiting; when exactly it fires is in turn_flow.md.
+
 A pending block is saved with its chat the moment it arrives, so closing the app while one
 is waiting does not lose it: on restart it draws again, header and footer included, as if
 the model had just sent it. Nothing runs on restore — a shell block still waits for
@@ -98,6 +106,7 @@ background and text highlight on hover, and the cursor switches to a pointing ha
 | Key | Action |
 |---|---|
 | Enter | Send (in the chatbox); also sends the deny reason when the reason box is open |
+| Ctrl+Shift+Space | Approve the pending block and send a shell block's output to the model as soon as it finishes, with no Send to model click. Ignored while the deny reason box is open |
 | Ctrl+Space | On a held zap report: send it with the reason. In the deny reason box: send the deny. Else approve the pending block; else send pending shell output; else send continue |
 | Esc | In the deny reason box: cancel. On a held zap report: send it without a reason. Else a pending block: open the reason box. Else a running shell: interrupt. Else dismiss shell output |
 | Ctrl+S | Stop (interrupts streaming, a running shell, or a running zap chain) |

@@ -70,6 +70,10 @@ pub struct Controller {
     pub(crate) thinking_full: String,
     pub(crate) thinking_done: bool,
     pub(crate) thinking_tick: std::time::Instant,
+    /// Whether the app's window has the focus. The UI updates it every
+    /// frame; app_core can't ask egui. Starts true so nothing pops up
+    /// before the first frame has been drawn.
+    pub(crate) app_focused: bool,
 }
 
 impl Controller {
@@ -113,6 +117,7 @@ impl Controller {
             thinking_full: String::new(),
             thinking_done: false,
             thinking_tick: std::time::Instant::now(),
+            app_focused: true,
         };
         // Reopen whatever was open last time, if it still exists. The saved id
         // can point at a chat that was deleted outside the app, so it is only
@@ -160,10 +165,33 @@ impl Controller {
         let Some(current) = &mut self.current else {
             return;
         };
+        let what = match &block {
+            Reply::Zap(_) => "a zap block needs your approval",
+            Reply::Shell(_) => "a shell command needs your approval",
+            Reply::ProposePreApprove(_) => "a pre-approval needs your approval",
+            _ => "waiting for your approval",
+        };
         current.pending = Some(block);
         current.pending_header = header;
         current.pending_footer = footer;
         self.save_current();
+        self.notify_if_unfocused(what);
+    }
+
+    /// Records whether the app's window has the focus. Called by the UI
+    /// every frame.
+    pub fn set_app_focused(&mut self, focused: bool) {
+        self.app_focused = focused;
+    }
+
+    /// Pops up a notification that the harness is waiting, but only when the
+    /// window isn't focused — otherwise the pending block is already on
+    /// screen and a box over it is noise.
+    pub(crate) fn notify_if_unfocused(&self, text: &str) {
+        if self.app_focused {
+            return;
+        }
+        crate::popup::notify(text);
     }
 
     /// Drops the pending block and the notes around it. Saved, so a block
