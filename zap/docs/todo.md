@@ -14,3 +14,6 @@ correctly needs more work than the tree-sitter query shape allows;
 see the git log around the astgrep extension.
 
 ## move rg and cat to zapgui
+
+
+##mv should be able to move directories. and if it does it should show me a tree of "this is everything that gets moved"
