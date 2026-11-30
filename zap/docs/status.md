@@ -1,5 +1,5 @@
 # status
-Last updated: 2026-11-29
+Last updated: 2026-11-30
 
 ## Current state
 zap's main shape is built. Chains parse and play forward in memory,
@@ -21,6 +21,17 @@ running retry ID" so retries are not gated to the last review; and
 CSS class rename via astgrep does not reach HTML class attributes.
 
 ## Log
+
+### 2026-11-30 - the note field moves into the button row
+The review window's note field had a strip of its own between the diff
+and the buttons, which shortened the diff by its height and read as a
+bar across the window. It now sits in the button row, to the left of
+the buttons, and the diff runs down to the row as it did before the
+field existed. The buttons stay centred on the viewer, so the field
+takes whatever room is left of them, less two gaps; under 160 pt it is
+left out instead of drawing as a sliver. It also sets its own background
+and text colour, since the theme's TextEdit fill is nearly black and the
+old field stood out as a light bar. See docs/review_ui.md.
 
 ### 2026-11-29 - zapgui keeps a log
 zapgui had no logging at all, so a request that stalled left nothing

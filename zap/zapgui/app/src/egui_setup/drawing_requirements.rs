@@ -26,9 +26,16 @@ const SURFACE_BANNER_BG: egui::Color32 = egui::Color32::from_rgb(60, 42, 12);
 const SURFACE_BANNER_BORDER: egui::Color32 = egui::Color32::from_rgb(230, 160, 40);
 const SURFACE_BANNER_TEXT: egui::Color32 = egui::Color32::from_rgb(255, 200, 110);
 const CAPTION_MIN_H: f32 = 28.0;
-/// Height given to the review window's note field under the diff.
+/// Height given to the review window's note field.
 const NOTE_H: f32 = 22.0;
+/// Narrowest the note field may get before it is left out rather than drawn
+/// as a sliver.
+const NOTE_MIN_W: f32 = 160.0;
+/// Width of the wide Allow button, and of the slot the plain Confirm sits in.
+const APPROVE_W: f32 = 168.0;
 const NOTE_HINT: &str = "optional note: goes to the model with the report";
+const NOTE_BG: egui::Color32 = egui::Color32::from_rgb(18, 19, 23);
+const NOTE_TEXT: egui::Color32 = egui::Color32::from_rgb(225, 225, 225);
 const PILL_RESERVE: f32 = 146.0;
 const PEN_TIP: &str = "edit this step's target";
 
@@ -293,8 +300,8 @@ struct PageLayout {
     banner: Option<egui::Rect>,
     caption: egui::Rect,
     viewer: egui::Rect,
-    /// Where the review window's note field goes. Zero-height rect when
-    /// the page has no note field.
+    /// Where the review window's note field goes. Zero-size rect when the
+    /// page has no note field, or no room for one.
     note: egui::Rect,
     button_y: f32,
     button_size: f32,
@@ -340,21 +347,31 @@ impl PageLayout {
             egui::pos2(screen.right() - margin - right_pad, caption_top + caption_h),
         );
 
-        let note_gap = if note_h > 0.0 { gap } else { 0.0 };
+        // The note field shares the button row, to the left of the buttons,
+        // so it takes no height away from the diff. The buttons are centered
+        // on the viewer, so the row's left edge is what the field has to
+        // stop at.
         let viewer = egui::Rect::from_min_max(
             egui::pos2(screen.left() + margin, caption_top + caption_h + gap),
             egui::pos2(
                 screen.right() - margin - right_pad,
-                screen.bottom() - margin - buttons_h - note_h - note_gap,
+                screen.bottom() - margin - buttons_h,
             ),
-        );
-        let note = egui::Rect::from_min_max(
-            egui::pos2(viewer.left(), viewer.bottom() + note_gap),
-            egui::pos2(viewer.right(), viewer.bottom() + note_gap + note_h),
         );
 
         let block_col_x = viewer.right() + gap + blocks_col_w / 2.0;
         let button_y = screen.bottom() - margin - buttons_h / 2.0;
+        let row_left =
+            viewer.center().x - (3.0 * button_size + 2.0 * gap + APPROVE_W) / 2.0;
+        let note_w = (row_left - 2.0 * gap - viewer.left()).max(0.0);
+        let note = if note_h > 0.0 && note_w >= NOTE_MIN_W {
+            egui::Rect::from_min_max(
+                egui::pos2(viewer.left(), button_y - note_h / 2.0),
+                egui::pos2(viewer.left() + note_w, button_y + note_h / 2.0),
+            )
+        } else {
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::ZERO)
+        };
         let close_center = egui::pos2(screen.right() - 20.0, screen.top() + 20.0);
         let error_rect = egui::Rect::from_min_max(
             egui::pos2(screen.left() + margin, screen.bottom() - 46.0),
@@ -1262,7 +1279,7 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
         let mut deny_all_clicked = esc_deny;
         let mut verify_clicked = false;
         if chain.is_some() {
-            let approve_w: f32 = 168.0;
+            let approve_w: f32 = APPROVE_W;
             let total_w = 3.0 * layout.button_size + 2.0 * layout.gap + approve_w;
             let start_x =
                 layout.viewer.center().x - total_w / 2.0 + layout.button_size / 2.0;
@@ -1485,6 +1502,8 @@ fn draw_note_field(
         rect,
         egui::TextEdit::singleline(&mut this.note_draft)
             .font(egui::TextStyle::Monospace)
+            .text_color(NOTE_TEXT)
+            .background_color(NOTE_BG)
             .desired_width(rect.width())
             .hint_text(NOTE_HINT),
     );

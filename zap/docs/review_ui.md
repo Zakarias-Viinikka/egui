@@ -48,7 +48,7 @@ reviews use Classic. The full-file pill at the top right swaps between
 the snippet and every line of the file.
 
 ## Note field
-A single-line field under the viewer, above the button row, reading
+A single-line field in the button row, to the left of the buttons, reading
 "optional note: goes to the model with the report". What is typed there
 is the chain's reviewer_note (a Mutex<String> on Chain, set through
 set_reviewer_note). It is appended to the report as its own paragraph
@@ -58,8 +58,13 @@ nothing, so a report reads as it did before when nobody types. The
 field keeps what was typed across an edit-title replan, since the
 replanned chain copies the draft onto the new Chain.
 
-The field shares the page with the diff, so its height (NOTE_H, 22 pt)
-comes off the viewer's bottom and the viewer never draws under it.
+The field shares the row with the buttons, so it takes no height from the
+diff. The buttons stay centred on the viewer, so the field fills whatever
+room is left between the viewer's left edge and the leftmost button, less
+two gaps; the viewer's bottom does not move for it. When that room is
+under NOTE_MIN_W the field is left out rather than drawn as a sliver, and
+the diff keeps the space. Its own fill is set explicitly, since the theme's
+TextEdit background is nearly black on a window that is already dark.
 
 ## Buttons
 Four controls in a fixed row centred on the viewer. Positions do not
