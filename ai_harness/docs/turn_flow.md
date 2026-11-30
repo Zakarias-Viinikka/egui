@@ -5,6 +5,21 @@ previous one. Everything the app sends back (zap report, denial, shell output, c
 ## Text-only reply
 The chain stops and waits. The user types a reply or presses Continue (Ctrl+Space with
 nothing pending), which sends "continue".
+## Held note
+Text typed while the app is busy goes into the chat's approval note instead of being
+dropped: Enter in the chatbox holds it and clears the box, without stopping the stream and
+without starting a request. The note is appended to whatever the app sends to the model
+next, after the result itself. Every send goes through the one place that appends it, so
+a zap report, a zap error report, a shell output, a format correction, a reasoning-forward,
+a read result and a manual send all carry it, and none can add it twice.
+
+A manual send while a note is held carries it too, since that is whatever gets sent next.
+Denying a block does not carry the note: typing in the reason box goes into the reason.
+
+The note survives a stop, a dismissed shell output and a failed send, because none of them
+is a send. When the model's turn ends with plain text and nothing goes out, the note stays
+in the bottom panel with its x, which puts it back in the chatbox.
+
 ## Zap read
 - Auto-runs with no approval. Read or edit is decided by reply.rs is_read.
 - The read itself runs inside the harness, not in zapgui. See zap_integration.md.
@@ -102,7 +117,14 @@ Aborts the in-flight request, ignores the result of a running zap chain (the cha
 still runs in zapgui), and sends SIGINT to any running shell (same as Ctrl+C). The partial
 reply is saved on the turn (interrupted = true), so history carries exactly what the model
 had produced when it was cut. The turn list shows a x after the turn number. The chatbox
-focuses.
+focuses. A held note is left alone: stopping is not a send.
+## Regenerate
+The Regenerate button in the main pane asks for the last reply again. The last turn stays
+where it is and keeps the user message it answered; its reply is cleared and streamed in
+again, so the history the model is sent is the same up to that point and the turn count
+does not grow. It does nothing while the app is busy. A held note is left alone: nothing is
+being sent that it could ride along with.
+
 ## Continue
 Sends "continue" and resets every counter.
 ## Counters

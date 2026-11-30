@@ -48,7 +48,10 @@ impl Controller {
             crate::shell::interrupt(run);
             self.shell_auto_send = false;
         }
-        self.clear_approval_note();
+        // A held note survives the stop. It is text the user meant to send,
+        // and stopping is not a send; wiping it here would drop exactly the
+        // typing this feature is here to keep. The bottom panel shows it with
+        // an x that puts it back in the chatbox.
         self.stop_streaming();
     }
 }

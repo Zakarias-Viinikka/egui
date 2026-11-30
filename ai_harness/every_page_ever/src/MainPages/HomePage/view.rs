@@ -18,6 +18,17 @@ const CHATBOX_ROWS: usize = 8;
 /// the current style, so it follows the font size setting.
 const REPLY_FONT_SCALE: f32 = 1.15;
 
+/// What the chatbox did with a press of Enter.
+enum ChatboxAction {
+    /// Nothing to send.
+    None,
+    /// Enter with text and the app idle: send it.
+    Send(String),
+    /// Enter with text while the app is busy: hold the text so it rides along
+    /// with the next result. The stream keeps running and no request starts.
+    Hold(String),
+}
+
 struct RenameState {
     id: String,
     buffer: String,
@@ -614,6 +625,16 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             if ui.button("Copy reply").clicked() && !controller.reply.is_empty() {
                 ui.ctx().copy_text(controller.reply.clone());
             }
+            let can_regenerate = !controller.is_busy() && !controller.turns().is_empty();
+            if ui
+                .add_enabled(can_regenerate, egui::Button::new("Regenerate"))
+                .on_hover_text(
+                    "Asks the model to redo its last reply. The message it answered stays.",
+                )
+                .clicked()
+            {
+                controller.regenerate_last_reply();
+            }
             let n = controller.turns().len();
             ui.weak(format!(
                 "context: {n} turn{}",
@@ -700,12 +721,16 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                 }
             }
             });
-            if let Some(text) = chatbox(ui, state, busy) {
-                let chips = std::mem::take(&mut state.pending_chips);
-                if chips.is_empty() {
-                    controller.send(text);
-                } else {
-                    controller.send_with_chips(text, chips);
+            match chatbox(ui, state, busy) {
+                ChatboxAction::None => {}
+                ChatboxAction::Hold(text) => controller.hold_approval_note(text),
+                ChatboxAction::Send(text) => {
+                    let chips = std::mem::take(&mut state.pending_chips);
+                    if chips.is_empty() {
+                        controller.send(text);
+                    } else {
+                        controller.send_with_chips(text, chips);
+                    }
                 }
             }
         });
@@ -823,7 +848,7 @@ fn chatbox_min_height(ui: &egui::Ui) -> f32 {
 }
 
 /// Returns the message when the user pressed Enter in the box.
-fn chatbox(ui: &mut egui::Ui, state: &mut HomePageState, busy: bool) -> Option<String> {
+fn chatbox(ui: &mut egui::Ui, state: &mut HomePageState, busy: bool) -> ChatboxAction {
     let id = egui::Id::new("chatbox_input");
     if state.focus_chatbox {
         ui.ctx().memory_mut(|m| m.request_focus(id));
@@ -975,10 +1000,19 @@ fn chatbox(ui: &mut egui::Ui, state: &mut HomePageState, busy: bool) -> Option<S
     });
 
     let can_send = !state.input.trim().is_empty() || !state.pending_chips.is_empty();
-    if enter && !busy && can_send {
-        return Some(std::mem::take(&mut state.input));
+    if enter && can_send {
+        if busy {
+            // Nothing is sent while the app is busy, so the text is held
+            // rather than dropped: it goes out with whatever the app sends to
+            // the model next. Chips stay in the composer; a note is text.
+            if state.input.trim().is_empty() {
+                return ChatboxAction::None;
+            }
+            return ChatboxAction::Hold(std::mem::take(&mut state.input));
+        }
+        return ChatboxAction::Send(std::mem::take(&mut state.input));
     }
-    None
+    ChatboxAction::None
 }
 
 // ---- right column ----

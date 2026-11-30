@@ -8,8 +8,10 @@ is empty and there is no chatbox until New chat + or Ctrl+N.
   button while the fake model is on (see testing.md). Click selects. Double-click,
   right-click or the ... menu renames or deletes; delete acts at once, with no
   confirmation. New, select and delete-current are blocked while busy.
-- **Main pane:** shows only the latest turn. Top right: context: N turns. The reply scroll
-  area fills the space above the bottom panel.
+- **Main pane:** shows only the latest turn. Top right: Copy reply, Regenerate and context:
+  N turns. Regenerate asks the model to redo its last reply: the turn stays and only its
+  reply is streamed again. It is disabled while the app is busy and when there are no turns.
+  The reply scroll area fills the space above the bottom panel.
 - **Right column:** one row per turn, scrolled to the newest. An interrupted turn shows a x
   after its number. Clicking a row shows that turn read-only with a Go back button and the
   same context label; the chatbox is hidden meanwhile.
@@ -30,7 +32,7 @@ previous height and the scroll area inside it shrinks to whatever it is given, s
 the two could settle at nothing. Sizing the floor to the box means the box always
 fits and no gap is left under it. Top to bottom: red status
 line, storage error, shell output (or the running shell), pending block, zap-running
-spinner, Stop button (while busy), chatbox.
+spinner, held note, Stop button (while busy), chatbox.
 ## Auto turns
 - Reply that was an auto-run read: right-column row reads N (dot) read, dimmed, with a thin
   grey dashed border; the history view heading is "Assistant (auto-run read, no approval)".
@@ -39,7 +41,9 @@ spinner, Stop button (while busy), chatbox.
   history view.
 - Auto-run turns have a dashed border.
 ## Chatbox
-- Enter sends. Shift+Enter breaks the line, and Ctrl+Shift+Enter does the same:
+- Enter sends. While the app is busy it holds the text instead, in the chatbox's held
+  note: the box empties and the text goes out with whatever the app sends to the model
+  next. Shift+Enter breaks the line, and Ctrl+Shift+Enter does the same:
   its Ctrl is dropped so the box's own line-break handling sees Shift+Enter.
   The text draws a tenth larger than the UI font size, so it follows the font
   size setting.
@@ -58,6 +62,13 @@ spinner, Stop button (while busy), chatbox.
 - Focus: Ctrl+F, and automatically after Approve, Deny (once the reason box has sent),
   Dismiss, Send to model, Stop, and Enter/Ctrl+Space in the reason box.
 - Not built: large pastes becoming attachment chips (threshold in decisions.md).
+
+## Held note
+Text held to ride along with a result draws in the bottom panel above the Stop button: a
+framed box with the caption "will be sent with the next result", the text, and a small x.
+The x puts the text back in the chatbox and drops the note. It is visible the whole time it
+is held, so it can't go somewhere the user didn't expect. Enter while the app is idle sends
+it as the message itself.
 ## Pending block
 When a block arrives while the window doesn't have the focus, a popup box says the harness
 is waiting; when exactly it fires is in turn_flow.md.
@@ -105,7 +116,7 @@ background and text highlight on hover, and the cursor switches to a pointing ha
 ## Keyboard
 | Key | Action |
 |---|---|
-| Enter | Send (in the chatbox); also sends the deny reason when the reason box is open |
+| Enter | Send (in the chatbox); while the app is busy, hold the text instead of sending it; also sends the deny reason when the reason box is open |
 | Ctrl+Shift+Space | Approve the pending block and send a shell block's output to the model as soon as it finishes, with no Send to model click. Ignored while the deny reason box is open |
 | Ctrl+Space | On a held zap report: send it with the reason. In the deny reason box: send the deny. Else approve the pending block; else send pending shell output; else send continue |
 | Esc | In the deny reason box: cancel. On a held zap report: send it without a reason. Else a pending block: open the reason box. Else a running shell: interrupt. Else dismiss shell output |

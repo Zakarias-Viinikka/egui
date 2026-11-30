@@ -43,7 +43,6 @@ impl Controller {
                     &format!("{ZAP_ERROR_CAP} errors in a row, holding the report"),
                 );
                 self.zap_result = Some(text);
-                self.clear_approval_note();
                 return;
             }
         } else {
@@ -58,7 +57,6 @@ impl Controller {
         } else {
             "zap report"
         };
-        let text = self.append_approval_note(text);
         // A denial or a cancellation is the user's own decision, and the model
         // needs to hear why. Those are held here so the screen can offer a
         // note, instead of going out the moment they arrive. Everything else

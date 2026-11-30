@@ -37,9 +37,13 @@
 - No shell timeout and no output-size cap. Interrupting a runaway command is the user's
   job (Esc or Ctrl+S); deciding what output to forward to the model is the user's job.
   Details in turn_flow.md.
-- Typing while the app is busy stays as it is today: the chatbox accepts input, but Enter
-  is ignored until the current streaming, zap or shell run finishes. The user interrupts
-  (Ctrl+S) to send.
+- Text typed while the app is busy is held, not dropped. Enter while streaming, a shell or
+  a zap chain is running stores what is in the chatbox as the approval note, clears the
+  chatbox, and leaves the run alone: the stream is not stopped and no request starts. The
+  note is appended to whatever the app sends to the model next, and a manual send carries
+  it too, since that is whatever goes next. If the turn ends with nothing sent, the note
+  stays in the bottom panel with an x that puts it back in the chatbox. Ctrl+S still
+  interrupts as it did. Details in turn_flow.md and ui.md.
 - After a zap error report goes back, the model's next zap block auto-runs without harness
   approval. zapgui still shows the diff, so the second review gate does the work. The
   3-in-a-row zap error cap still applies. Details in turn_flow.md.
@@ -58,5 +62,8 @@
 - Copy reply button in the main pane and the history view.
 - Ctrl+Shift inserts a linebreak in the chatbox. Plain Enter sends. Ctrl+Space with text
   in the chatbox sends the text; with an empty chatbox it sends "continue".
+- Regenerate is a button in the main pane's top row, not a shortcut. It redoes the last
+  reply in place: the turn and its user message stay, only the reply is streamed again.
+  Details in turn_flow.md and ui.md.
 ## Open (ask the user, don't guess)
 None currently open.

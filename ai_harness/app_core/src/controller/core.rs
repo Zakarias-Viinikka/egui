@@ -212,14 +212,27 @@ impl Controller {
         self.save_current();
     }
 
-    /// Holds text typed in the chatbox so it rides along with the next
-    /// result. Saved, because a note held across a restart is still a note
-    /// the user meant to send.
-    pub(crate) fn set_approval_note(&mut self, note: String) {
+
+    /// Holds text so it rides along with the next result: what was typed
+    /// while the app was busy, or what was typed in the chatbox when a block
+    /// was approved. Added to whatever is already held, because Enter twice
+    /// without a result in between must not throw the first text away. Saved,
+    /// since a note held across a restart is still a note the user meant to
+    /// send.
+    pub fn hold_approval_note(&mut self, text: String) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
         let Some(current) = &mut self.current else {
             return;
         };
-        current.approval_note = note;
+        if current.approval_note.trim().is_empty() {
+            current.approval_note = text.to_string();
+        } else {
+            current.approval_note.push_str("\n\n");
+            current.approval_note.push_str(text);
+        }
         self.save_current();
     }
 

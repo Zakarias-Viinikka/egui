@@ -26,7 +26,6 @@ impl Controller {
             return;
         }
         self.clear_pending();
-        self.clear_approval_note();
         self.reset_thinking();
         self.zap_result = None;
         self.held_zap_report = None;
@@ -38,6 +37,12 @@ impl Controller {
             return;
         }
         let api_key = self.api_key.clone().unwrap_or_default();
+        // The one place a held note rides along with a send. Every automatic
+        // send and every manual one comes through here, so no path can forget
+        // the note and none can add it twice: taking it empties it. It sits
+        // after the checks above, so a send that never happens (no API key,
+        // no chat) keeps the text instead of eating it.
+        let text = self.append_approval_note(text);
         let Some(current) = &mut self.current else {
             return;
         };
@@ -54,6 +59,53 @@ impl Controller {
         });
         self.save_current();
         self.last_user_message = text.clone();
+        self.start_stream(api_key);
+    }
+
+    /// Asks for the last reply again. The turn stays where it is and keeps
+    /// the user message it answered; only its reply is cleared and streamed
+    /// in again, so a reply that went wrong can be redone without adding a
+    /// turn to the history. A held note is left alone: nothing is being sent
+    /// that it could ride along with.
+    pub fn regenerate_last_reply(&mut self) {
+        if self.is_busy() {
+            return;
+        }
+        if self.current.as_ref().is_none_or(|c| c.turns.is_empty()) {
+            return;
+        }
+        if !deepseek::USE_FAKE_RESPONSES && self.api_key.is_none() {
+            self.status = Status::Failed(
+                "No API key set. Open settings (the cogwheel) and enter it.".to_string(),
+            );
+            return;
+        }
+        let api_key = self.api_key.clone().unwrap_or_default();
+        self.clear_pending();
+        self.reset_chain_counters();
+        self.zap_result = None;
+        self.held_zap_report = None;
+        self.shell_output = None;
+        let Some(current) = self.current.as_mut() else {
+            return;
+        };
+        let Some(turn) = current.turns.last_mut() else {
+            return;
+        };
+        turn.reply.clear();
+        turn.interrupted = false;
+        turn.auto = false;
+        turn.auto_sent = None;
+        let user = turn.user.clone();
+        self.save_current();
+        self.last_user_message = user;
+        self.start_stream(api_key);
+    }
+
+    /// Marks the app as streaming and starts a request with the history as
+    /// it stands. The turn being answered is already in place: `send_internal`
+    /// pushes a new one first, `regenerate_last_reply` reuses the last.
+    fn start_stream(&mut self, api_key: String) {
         self.reply.clear();
         self.status = Status::Streaming;
         self.streaming = true;

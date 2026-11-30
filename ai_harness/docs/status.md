@@ -28,6 +28,9 @@ Works:
 - Copy reply button in the main pane and the history view. Shift+Enter, and Ctrl+Shift+Enter
   with it, inserts a linebreak in the chatbox; plain Enter sends. Ctrl+Space sends typed text
   (or "continue" when the chatbox is empty).
+- Enter while the app is busy holds the text as the chat's approval note and clears the
+  chatbox; the note is appended to whatever the app sends to the model next, automatic or
+  manual.
 Known gaps:
 - Pasting into the chatbox doesn't move the cursor to the end (a big paste becomes a chip
   and does place the caret; a small one may not).
@@ -36,6 +39,38 @@ Known gaps:
 - zap_integration.md documents `0x14` stream clear, and neither client path reads it.
   It doesn't occur for chains or retries today.
 ## Log
+### 2026-11-30: Regenerate redoes the last reply
+- Done: a Regenerate button in the main pane's top row asks the model for the last reply
+  again. The last turn stays and keeps its user message; its reply is cleared and streams
+  in again, so the history sent is the same up to that point and the turn count does not
+  grow. The request building moved into `start_stream`, shared with `send_internal`.
+- Done: disabled while the app is busy and when there are no turns. A held note is left
+  alone, since nothing is sent that it could ride along with.
+- Done: ui.md, turn_flow.md (a Regenerate section) and decisions.md updated. Tested in the
+  running app: the button redoes the last reply in place.
+- Left: none.
+### 2026-11-30: Typing while busy rides along
+- Done: Enter while the app was busy was ignored, so text typed during a stream had no way
+  out except Ctrl+S. Enter in the chatbox now reports one of three answers: nothing, send,
+  or hold. While busy it holds: the text goes into the chat's approval note and the chatbox
+  empties, with the stream left running and no request started.
+- Done: the appending lives in one place, `send_internal`, after the no-API-key and no-chat
+  checks, so a send that doesn't happen keeps the text. Every send goes through it: zap
+  report, zap error report, held zap report, shell auto-send, Send to model, format
+  correction, reasoning-forward, read result, and manual sends. The zap result handler no
+  longer appends its own, and the approve paths no longer append around send, so the note
+  can't be added twice.
+- Done: `set_approval_note` became `hold_approval_note`, which adds to whatever is already
+  held, so Enter twice before a result keeps both. Approving a block still takes the typed
+  text as the note.
+- Done: a dismissed shell output and a Stop no longer wipe the note; neither is a send. A
+  manual send while a note is held carries it.
+- Done: decisions.md's "Enter is ignored while busy" entry now describes the new behaviour;
+  turn_flow.md gained a Held note section and a note on Stop, and ui.md the chatbox line, a
+  Held note section and the Enter row in the keyboard table.
+- Done: tested in the running app: typing during a stream, Enter holding it, and the text
+  riding along with the next send.
+- Left: none.
 ### 2026-11-30: The last four list items
 - Done: Ctrl+Shift+Space approves the pending block and, for a shell, turns on
   shell_auto_send so the output goes to the model when the process exits. New

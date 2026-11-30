@@ -28,9 +28,12 @@ impl Controller {
                 .is_some_and(|c| c.pre_approved.iter().any(|c| proposed == c.as_str()))
         {
             self.clear_pending();
-            self.set_approval_note(note);
-            let text = self.append_approval_note("already approved".to_string());
-            self.send_internal(text, Some("already approved".to_string()), Vec::new());
+            self.hold_approval_note(note);
+            self.send_internal(
+                "already approved".to_string(),
+                Some("already approved".to_string()),
+                Vec::new(),
+            );
             return;
         }
         let Some(pending) = self.pending().cloned() else {
@@ -39,14 +42,14 @@ impl Controller {
         self.clear_pending();
         match pending {
             Reply::Zap(block) => {
-                self.set_approval_note(note);
+                self.hold_approval_note(note);
                 self.start_zap(block)
             }
             Reply::Shell(block) => {
                 if self.shell_running {
                     return;
                 }
-                self.set_approval_note(note);
+                self.hold_approval_note(note);
                 self.shell_output = Some(String::new());
                 self.shell_auto_send = false;
                 match crate::shell::spawn_block(&block, self.repaint.clone()) {
@@ -71,9 +74,8 @@ impl Controller {
                     }
                 }
                 self.save_current();
-                self.set_approval_note(note);
-                let text = self.append_approval_note("pre-approved".to_string());
-                self.send(text);
+                self.hold_approval_note(note);
+                self.send("pre-approved".to_string());
             }
             _ => {}
         }
