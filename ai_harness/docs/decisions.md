@@ -13,6 +13,7 @@
 | API key | <config>/ai_harness/api_key (mode 0600). DEEPSEEK_API_KEY is a fallback. |
 | Gemini API key | <config>/ai_harness/gemini_api_key (mode 0600). GEMINI_API_KEY is a fallback. |
 | Gemini thinking | includeThoughts on, thinkingLevel HIGH. The model's own default is MINIMAL, which spends nothing and returns no summaries. |
+| Gemini retries | 6 tries, waits of 2s, 10s, 30s, 1 min, 5 min between them. A server-named delay wins over the schedule, capped at 5 min. |
 | Crate split | See architecture.md (proposal) |
 | System prompt file | <config>/ai_harness/system_prompt.md, edited from the Settings text area |
 | Default pre-approved commands | <config>/ai_harness/pre_approved_defaults.json, edited from the Settings window |
@@ -25,7 +26,13 @@
   were open are not remembered. With no saved chats the main pane says no chat is open.
   After deleting the current chat the main pane is empty the same way. Ctrl+N opens a
   new chat.
-- Full history is sent on every request.
+- History is sent in full on every request, with one exception. A Gemini chat hands over
+  once it passes 50 turns since the last handover: from then until the next handover the
+  model is given turn 0, the NOTE from app_core/handover.rs, and the turns from the
+  handover point onward. Turn 0 stays because it is where the project root and the file
+  layout were given; losing it is what made the model ask for paths it had already been
+  told. The saved chat keeps every turn, so the UI still shows them all. DeepSeek never
+  hands over. Details in architecture.md and handover.rs.
 - The zap socket client inlines the frame format. The scratch working folder is
   /tmp/ai_harness_scratch. Details in zap_integration.md.
 - Fake responses stay on until the API key is wired (USE_FAKE_RESPONSES in deepseek.rs).
@@ -68,9 +75,23 @@
 - Regenerate is a button in the main pane's top row, not a shortcut. It redoes the last
   reply in place: the turn and its user message stay, only the reply is streamed again.
   Details in turn_flow.md and ui.md.
-- Gemini quota usage is not displayed. Reading how much is left from Google needs OAuth,
-  a Cloud project and an IAM role, which an API key alone doesn't give, and the numbers
-  are per project and unpublished. A 429 naming a per-day quota is reported in the chat
-  as used up; nothing is hardcoded or predicted.
+- A Gemini attempt that fails after text reached the UI is retried anyway. The app
+  discards what that attempt streamed and shows the new attempt from nothing, so the
+  reply is regenerated rather than duplicated. This applies to a stream that ends before
+  the model says it is done as well. Details in gemini.rs.
+- Gemini quota usage is not read from Google. Reading how much is left needs OAuth, a
+  Cloud project and an IAM role, which an API key alone doesn't give, and the numbers are
+  per project and unpublished. A 429 naming a per-day quota is reported in the chat as
+  used up; nothing is predicted from a remaining-quota figure.
+- Instead the app counts its own Gemini requests and shows them against the free tier's
+  500 per day, next to the provider label in the main pane's top row. The count is local
+  only: every attempt is counted, retries included, so one turn can add several. It is
+  one number for every chat, since the quota is per project. It resets on the computer's
+  own day boundary, not Google's midnight Pacific, so the two drift when they disagree.
+  It is a display: reaching 500 stops nothing, and the request that fails still fails.
+  The file is <config>/ai_harness/gemini_usage, one line of date and count.
+- A 429 body is logged whole in ai_harness.log, cut at 2000 characters. The quotaId and
+  quotaMetric in it are the only way an API key can tell which limit was hit, so a
+  per-minute and a per-day rejection can be told apart after the fact.
 ## Open (ask the user, don't guess)
 None currently open.

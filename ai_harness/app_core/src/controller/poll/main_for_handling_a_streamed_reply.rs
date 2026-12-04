@@ -41,6 +41,16 @@ impl Controller {
                     session.reply.push_str(&text);
                 });
             }
+            StreamEvent::Restart => {
+                self.with_session(chat_id, |session| {
+                    session.thinking_done = false;
+                    session.thinking.clear();
+                    session.thinking_buffer.clear();
+                    session.thinking_full.clear();
+                    session.thinking_tick = std::time::Instant::now();
+                    session.reply.clear();
+                });
+            }
             StreamEvent::Done => {
                 let reply = self
                     .with_session(chat_id, |session| {

@@ -23,6 +23,8 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 | `zap_client` | Socket client to zapgui (see `zap_integration.md`). Carries `ChainKind` and handles three request frame kinds: request (0x01, plain text), chain_run (0x05), rg_run (0x06), plus reply frame decoding for 0x17 and 0x20-0x29. |
 | `shell` | Shell block runner (see `zap_integration.md`) |
 | `settings` | API key, system prompt, font size and last-open chat: load and save |
+| `usage` | Locally counted Gemini requests per day (see decisions.md) |
+| `handover` | The note a long Gemini chat gets in place of its history, and when it fires (see decisions.md) |
 | `popup` | Spawns the fading_popup bin, which tells the user the harness is waiting. When it fires is in turn_flow.md. |
 
 `core.rs` exists but isn't described here.
@@ -89,10 +91,19 @@ Storage location is in `decisions.md`.
 
 ## History and API usage
 
-- The UI shows only the latest turn, but the **full history is sent on every request**:
-  one user message plus one assistant message per turn (none when the reply is empty).
+- The UI shows only the latest turn, but the history is sent on every request: one user
+  message plus one assistant message per turn (none when the reply is empty).
 - History is **append-only**. Each request extends the previous prefix. Never rewrite or
   reorder earlier turns. This keeps DeepSeek's context caching effective.
+- The one exception is a Gemini chat past HANDOVER_TURNS since its last handover (see
+  handover.rs). Its request carries turn 0 on its own, then the window from `handover_at`,
+  whose first user message has handover::NOTE in front of it. Turn 0 is kept because it is
+  where the project root and the file layout were given and the model has no other record
+  of them; the note says so. The saved turns are untouched: the right column and the
+  history view still list every turn, and the chat file keeps them. `handover_at` is an
+  index into `turns`, saved with the chat, 0 for a chat that never handed over, and never
+  0 once one has, so turn 0 is never sent twice. Each handover writes a line to the log.
+  DeepSeek never hands over.
 - Not built: interrupted replies. A stopped reply isn't saved (its turn keeps an empty
   reply). The plan was to keep it flagged and append `[interrupted by user]` when building
   API messages.

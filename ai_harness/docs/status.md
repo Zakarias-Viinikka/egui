@@ -45,6 +45,60 @@ Known gaps:
 - Tabs are memory only: which chats were open is not saved, so startup reopens just the
   chat that was in front. Closing a tab that is working is refused.
 ## Log
+### 2026-12-01: Context handover for long Gemini chats
+- Done: `app_core/handover.rs` holds the note a handed-over chat gets and the rule for
+  when it fires. A Gemini chat that passes 50 turns since its last handover sets
+  `handover_at` to the turn being answered, so its next request carries the note plus that
+  one turn instead of the whole history.
+- Done: `handover_at` is a saved index on Chat, 0 for a chat that never handed over, so
+  older chat files load unchanged. The window starts there and the note is prepended to
+  its first user message, ahead of any chips. DeepSeek chats never hand over.
+- Done: the saved turns are untouched, so the right column, the history view and the
+  context: N turns label still count every turn.
+- Done: turn 0 rides along with every handed-over request, on its own ahead of the note and
+  the window. It is the message that named the project root and the file layout, and the
+  first version dropped it, which left the model asking for paths it had already been told.
+- Done: each handover writes one line to ai_harness.log naming the chat, its turn count
+  and the new handover_at, so a handover can be confirmed without opening the chat file.
+- Note: the note is hardcoded in handover.rs rather than loaded from the settings folder,
+  which is where every other prompt lives, because it is the app's own bookkeeping.
+- Left: not compiled or run yet. The note's wording is untested against the real model.
+### 2026-12-01: Gemini daily request counter, 429 bodies logged
+- Done: `app_core/usage.rs` counts Gemini requests sent today and draws them in the main
+  pane's top row as "M/500 requests today" after the provider label. Every attempt counts,
+  retries included, and one number is shared by every chat. Saved to
+  <config>/ai_harness/gemini_usage as one line of local date and count, reloaded at
+  startup and re-checked once per frame so a day rollover while the app is open resets it.
+  Display only: nothing is blocked at the cap.
+- Done: a failed Gemini HTTP response now logs its whole body, cut at 2000 characters,
+  before it is classified. The quotaId and quotaMetric in a 429 are the only way to tell
+  a per-minute budget from a per-day one with an API key.
+- Note: the counter resets on the computer's local day, Google's per-day quota resets at
+  midnight Pacific. The two disagree for the hours between.
+- Left: not compiled or run yet.
+### 2026-12-01: Ctrl+1 to Ctrl+5 select a tab
+- Done: Ctrl+1 to Ctrl+5 bring the tab in that position forward, in tab order. A slot
+  with no tab behind it does nothing.
+- Left: not compiled or run yet.
+### 2026-12-01: Red waiting tabs, popup on a plain reply
+- Done: a tab with nothing running is waiting on the user and draws inside a 1 px red
+  border, the active tab and an empty new chat included. A working tab has no border.
+- Done: a plain-text reply that ends a turn pops up "the model is waiting for your reply"
+  when the window is unfocused or the chat isn't the tab in front, through the same
+  notify_if_not_visible as a pending block.
+- Left: not compiled or run yet.
+### 2026-12-01: Gemini retry schedule, and retrying after text
+- Done: Gemini waits are now a fixed schedule, 2s, 10s, 30s, 1 min, 5 min, six tries
+  with the first one immediate. Exponential backoff with jitter is gone. A delay the
+  server names still wins over the schedule, capped at 5 min so a bad header can't park
+  the request.
+- Done: a failure after text has reached the UI is retried now. The task sends a new
+  StreamEvent::Restart, the controller clears the reply and the thinking display, and the
+  attempt that follows streams into an empty pane. The partial reply of the dead attempt
+  is not kept anywhere.
+- Done: a stream that ends before the model says it is done is retryable for the same
+  reason; that was the other case that used to give up mid-reply.
+- Left: not compiled or run yet. Stop still aborts a task that is waiting to retry.
 ### 2026-12-01: No tab at startup; Gemini thoughts
 - Done: startup reopens exactly one tab, the chat that was in front last time (newest
   saved chat when that id is gone), and never the other tabs that were open. The empty

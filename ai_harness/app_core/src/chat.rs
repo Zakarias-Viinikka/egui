@@ -58,6 +58,12 @@ pub struct Chat {
     /// chips.
     #[serde(default)]
     pub approval_chips: Vec<String>,
+    /// Index into `turns` where the context sent to the model starts. 0 means
+    /// the whole chat. A Gemini chat sets it when it passes the handover
+    /// turn count, so the request carries a note and the turns from here on
+    /// instead of everything. The saved turns are untouched.
+    #[serde(default)]
+    pub handover_at: usize,
 }
 /// Which model backend a chat talks to. Stored on the chat, so a chat's
 /// provider survives a restart and switching tabs can't change it.
@@ -95,6 +101,7 @@ impl Chat {
             pending_footer: None,
             approval_note: String::new(),
             approval_chips: Vec::new(),
+            handover_at: 0,
         }
     }
 }

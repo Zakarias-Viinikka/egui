@@ -42,6 +42,9 @@ impl ApiMessage {
 pub enum StreamEvent {
     Reasoning(String),
     Content(String),
+    /// The request is being retried, so whatever it streamed so far is
+    /// thrown away and the reply starts again from nothing.
+    Restart,
     Done,
     Failed(String),
 }

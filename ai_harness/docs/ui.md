@@ -24,8 +24,10 @@ is empty and there is no chatbox until New chat + or Ctrl+N.
   tab when it isn't open. Double-click, right-click or the ... menu renames or deletes;
   delete acts at once, with no confirmation. New and select are never blocked; deleting
   is blocked for a chat that is still working, on any tab.
-- **Main pane:** shows only the latest turn. Top right: Copy reply, Regenerate and context:
-  N turns. Regenerate asks the model to redo its last reply: the turn stays and only its
+- **Main pane:** shows only the latest turn. Top right: Copy reply, Regenerate and a weak
+  label reading context: N turns, followed by the provider. For a Gemini chat the label
+  continues "· Gemini · M/500 requests today", the locally counted sent requests against
+  the free tier's daily cap (see decisions.md). It is one number for every chat. Regenerate asks the model to redo its last reply: the turn stays and only its
   reply is streamed again. It is disabled while the app is busy and when there are no turns.
   The reply scroll area fills the space above the bottom panel.
 - **Right column:** one row per turn, scrolled to the newest. An interrupted turn shows a x

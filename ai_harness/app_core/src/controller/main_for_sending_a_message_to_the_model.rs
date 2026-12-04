@@ -181,6 +181,15 @@ impl Controller {
         else {
             return;
         };
+        // A long Gemini chat hands over before the request is built, so the
+        // prompt that goes out is the note and the turn being answered
+        // rather than everything. Saved, so the same point holds next time.
+        let handed_over = self
+            .with_session(chat_id, |session| crate::handover::maybe_apply(&mut session.chat))
+            .unwrap_or(false);
+        if handed_over {
+            self.save_session(chat_id);
+        }
         let messages = match self.session(chat_id) {
             Some(session) => build_api_messages(&session.chat, &system_prompt),
             None => return,
@@ -222,12 +231,32 @@ impl Controller {
 }
 
 fn build_api_messages(chat: &Chat, system_prompt: &str) -> Vec<ApiMessage> {
-    let mut out = Vec::with_capacity(chat.turns.len() * 2 + 1);
+    // Where the context starts. Past a handover this is not 0, and the first
+    // user message of the window carries the note, since the model is being
+    // given no history and has to be told what it is looking at.
+    let start = chat.handover_at.min(chat.turns.len());
+    let mut out = Vec::with_capacity(chat.turns.len() * 2 + 2);
     if !system_prompt.trim().is_empty() {
         out.push(ApiMessage::system(system_prompt.to_string()));
     }
-    for turn in &chat.turns {
-        out.push(ApiMessage::user(expand_chips(&turn.user, &turn.chips)));
+    // Past a handover the model gets turn 0 on its own, then the window from
+    // start with the note ahead of it. Turn 0 is the message that named the
+    // project root and the files in it, and the model has no other record of
+    // them. start is at least 1 whenever this runs, so turn 0 can't repeat.
+    if start > 0 {
+        if let Some(first) = chat.turns.first() {
+            out.push(ApiMessage::user(expand_chips(&first.user, &first.chips)));
+            if !first.reply.is_empty() {
+                out.push(ApiMessage::assistant(first.reply.clone()));
+            }
+        }
+    }
+    for (i, turn) in chat.turns[start..].iter().enumerate() {
+        let mut user = expand_chips(&turn.user, &turn.chips);
+        if i == 0 && start > 0 {
+            user = format!("{}\n\n{user}", crate::handover::NOTE);
+        }
+        out.push(ApiMessage::user(user));
         if !turn.reply.is_empty() {
             out.push(ApiMessage::assistant(turn.reply.clone()));
         }

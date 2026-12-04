@@ -183,6 +183,9 @@ pub struct Controller {
 
 impl Controller {
     pub fn new(repaint: Arc<dyn Fn() + Send + Sync>) -> Self {
+        // The day may have rolled over since the app last ran, so the
+        // counter's file is read once before anything can send.
+        crate::usage::refresh();
         let (tx, rx) = mpsc::channel();
         let (zap_tx, zap_rx) = mpsc::channel();
         let controller = Self {
@@ -220,6 +223,12 @@ impl Controller {
             controller.select_chat(&id);
         }
         controller
+    }
+
+    /// Requests sent to Gemini today, counted locally. One number for every
+    /// chat, because Google's quota is per project rather than per chat.
+    pub fn gemini_requests_today(&self) -> u32 {
+        crate::usage::used_today()
     }
 
     // ---- sessions ----

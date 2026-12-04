@@ -2,14 +2,15 @@
 //! signature and event channel so the controller can route to either backend
 //! without caring which one answered.
 //!
-//! Retries live here, inside the task. The controller only ever sees `Done`
-//! or `Failed`, and a `Failed` means every attempt has been spent. Aborting
-//! the task's handle therefore cancels a request that is waiting to retry,
+//! Retries live here, inside the task. The controller sees `Done`, `Failed`
+//! or `Restart`, and a `Failed` means every attempt has been spent. A retry
+//! after text has already reached the UI sends `Restart` first, so the
+//! partial reply is discarded and the new attempt starts from nothing.
+//! Aborting the task's handle cancels a request that is waiting to retry,
 //! which is what Stop does.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc::Sender, Arc};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -20,12 +21,16 @@ use crate::deepseek::{ApiMessage, StreamEvent};
 /// Hardcoded on purpose: changing models means changing code.
 pub const MODEL: &str = "gemini-3.5-flash-lite";
 
+/// Waits between tries, in order. The first try happens immediately, so
+/// there is one more try than there are waits.
+const RETRY_DELAYS_SECS: [u64; 5] = [2, 10, 30, 60, 300];
 /// Total tries for one request, first try included.
-const MAX_ATTEMPTS: u32 = 5;
+const MAX_ATTEMPTS: u32 = RETRY_DELAYS_SECS.len() as u32 + 1;
+/// Ceiling for a delay the server asks for, so a bad header can't park the
+/// request for hours.
+const MAX_SERVER_DELAY_SECS: u64 = 300;
 /// The thinking level asked of the model. See ThinkingConfig.
 const THINKING_LEVEL: &str = "HIGH";
-const BASE_DELAY_MS: u64 = 1_000;
-const MAX_DELAY_MS: u64 = 60_000;
 
 fn url() -> String {
     format!(
@@ -181,20 +186,11 @@ async fn run(
     let client = reqwest::Client::new();
     let mut attempt = 0u32;
     loop {
-        // Whether this attempt already put text in front of the user. Once
-        // it has, the request can't be restarted without duplicating it.
-        let saw_content = AtomicBool::new(false);
-        let tracked = |event: StreamEvent| {
-            if matches!(event, StreamEvent::Content(_)) {
-                saw_content.store(true, Ordering::Relaxed);
-            }
-            send(event);
-        };
-        let failure = match attempt_once(&client, api_key, &body, &tracked).await {
+        let failure = match attempt_once(&client, api_key, &body, send).await {
             Ok(()) => return Ok(()),
             Err(failure) => failure,
         };
-        if !failure.retryable || saw_content.load(Ordering::Relaxed) {
+        if !failure.retryable {
             return Err(failure.message);
         }
         attempt += 1;
@@ -204,7 +200,11 @@ async fn run(
                 failure.message
             ));
         }
-        tokio::time::sleep(backoff_delay(attempt, failure.retry_after)).await;
+        // Whatever this attempt streamed is dropped before the wait, so the
+        // blank screen is the sign that the attempt died and another is
+        // coming. The partial reply is not kept: the retry writes its own.
+        send(StreamEvent::Restart);
+        tokio::time::sleep(retry_delay(attempt, failure.retry_after)).await;
     }
 }
 
@@ -214,6 +214,9 @@ async fn attempt_once(
     body: &RequestBody<'_>,
     send: &impl Fn(StreamEvent),
 ) -> Result<(), Failure> {
+    // Every attempt is a request against the daily quota, retries included,
+    // so the count goes here rather than once per turn.
+    crate::usage::record_one();
     let response = client
         .post(url())
         .header("x-goog-api-key", api_key)
@@ -279,11 +282,11 @@ async fn attempt_once(
     }
     if !finished {
         // The stream ended without the model saying it was done, so the
-        // reply is cut off. The partial text is already on screen, which is
-        // exactly the case that must not be retried.
+        // reply is cut off. Retrying is safe because the partial text is
+        // discarded first.
         return Err(Failure {
             message: "Gemini stopped before the reply finished".to_string(),
-            retryable: false,
+            retryable: true,
             retry_after: None,
         });
     }
@@ -378,6 +381,19 @@ fn is_retryable_status(status: u16) -> bool {
 }
 
 fn failure_from_body(status: u16, body: &str, retry_after: Option<Duration>) -> Failure {
+    // The body is what says which limit was hit: quotaId and quotaMetric
+    // separate a per-minute budget from a per-day one. With an API key there
+    // is no other way to see it, so it goes in the log whole, capped so a
+    // non-JSON error page can't flood the file.
+    const LOG_CAP: usize = 2000;
+    let logged = match body.char_indices().nth(LOG_CAP) {
+        Some((cut, _)) => &body[..cut],
+        None => body,
+    };
+    crate::log::note(
+        "gemini::failure_from_body",
+        &format!("status {status}: {logged}"),
+    );
     let parsed: Option<Value> = serde_json::from_str(body).ok();
     match parsed.as_ref().and_then(|v| v.get("error")) {
         Some(error) => {
@@ -480,22 +496,12 @@ fn parse_retry_after(text: &str) -> Option<Duration> {
     }
 }
 
-/// Exponential backoff with jitter, or the server's hint when it gave one.
-/// Jitter comes from the clock so two requests retrying at the same moment
-/// don't line up on the same delay.
-fn backoff_delay(attempt: u32, hint: Option<Duration>) -> Duration {
+/// The wait before the next try: the schedule's entry for this attempt,
+/// unless the server named a delay, which is authoritative.
+fn retry_delay(attempt: u32, hint: Option<Duration>) -> Duration {
     if let Some(hint) = hint {
-        return hint.min(Duration::from_millis(MAX_DELAY_MS));
+        return hint.min(Duration::from_secs(MAX_SERVER_DELAY_SECS));
     }
-    let cap = BASE_DELAY_MS
-        .saturating_mul(1u64 << attempt.min(16))
-        .min(MAX_DELAY_MS);
-    let floor = cap / 2;
-    let span = cap - floor;
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos() as u64)
-        .unwrap_or(0);
-    let extra = if span == 0 { 0 } else { nanos % span };
-    Duration::from_millis(floor + extra)
+    let index = (attempt.saturating_sub(1) as usize).min(RETRY_DELAYS_SECS.len() - 1);
+    Duration::from_secs(RETRY_DELAYS_SECS[index])
 }

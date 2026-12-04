@@ -814,7 +814,16 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             let n = controller.turns().len();
             let provider_note = match controller.provider() {
                 Provider::DeepSeek => String::new(),
-                Provider::Gemini => " · Gemini".to_string(),
+                Provider::Gemini => {
+                    // Checks for a new day at most once per frame, and only
+                    // touches the disk when the date has changed.
+                    app_core::usage::refresh();
+                    format!(
+                        " · Gemini · {}/{} requests today",
+                        controller.gemini_requests_today(),
+                        app_core::usage::DAILY_LIMIT
+                    )
+                }
             };
             ui.weak(format!(
                 "context: {n} turn{}{provider_note}",
