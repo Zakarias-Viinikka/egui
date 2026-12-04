@@ -19,7 +19,7 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 | `controller/` | State machine, split across one file per job. core.rs holds the Controller struct, one Session per open tab, and the constructor; every other file has a name that says what it does (main_for_*, actions_on_*). poll/ drains the channels once per frame, then looks at every tab's shell run. |
 | `reply` | Parser and `is_read` (see `reply_format.md`) |
 | `deepseek` | SSE streaming client and the fake model (see `testing.md`) |
-| `gemini` | Gemini streaming client. Same `stream_chat` signature and events as `deepseek`, so the controller picks a backend per chat and nothing downstream branches on it. |
+| `gemini` | Gemini streaming client. Same `stream_chat` signature and events as `deepseek`, so the controller picks a backend per chat and nothing downstream branches on it. Also holds the retry schedule, the 15 second request spacing, and the finishReason check that turns a refused reply into a reported failure. |
 | `zap_client` | Socket client to zapgui (see `zap_integration.md`). Carries `ChainKind` and handles three request frame kinds: request (0x01, plain text), chain_run (0x05), rg_run (0x06), plus reply frame decoding for 0x17 and 0x20-0x29. |
 | `shell` | Shell block runner (see `zap_integration.md`) |
 | `settings` | API key, system prompt, font size and last-open chat: load and save |

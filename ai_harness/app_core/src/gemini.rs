@@ -29,6 +29,54 @@ const MAX_ATTEMPTS: u32 = RETRY_DELAYS_SECS.len() as u32 + 1;
 /// Ceiling for a delay the server asks for, so a bad header can't park the
 /// request for hours.
 const MAX_SERVER_DELAY_SECS: u64 = 300;
+/// How far apart two requests are spaced. The point is that a chain which
+/// keeps asking for more runs in the background at a pace the user can
+/// ignore, rather than in a burst they have to wait on.
+const MIN_GAP_SECS: u64 = 15;
+
+/// When the last request went out. The lock is held only long enough to read
+/// or write an Instant; the waiting happens after it has been dropped.
+static LAST_REQUEST: std::sync::Mutex<Option<std::time::Instant>> =
+    std::sync::Mutex::new(None);
+
+/// Waits until MIN_GAP_SECS have passed since the last request, then records
+/// this one. The gate means one request is in flight at a time, so this is a
+/// gap between requests rather than a queue of them. Aborting the task during
+/// the wait drops the future, which is what Stop does.
+async fn pace() {
+    let gap = Duration::from_secs(MIN_GAP_SECS);
+    let wait = match LAST_REQUEST.lock() {
+        Ok(last) => match *last {
+            Some(at) => gap.checked_sub(at.elapsed()).unwrap_or_default(),
+            None => Duration::ZERO,
+        },
+        Err(e) => {
+            crate::log::note(
+                "gemini::pace",
+                &format!("could not read the last request time: {e}"),
+            );
+            Duration::ZERO
+        }
+    };
+    if !wait.is_zero() {
+        tokio::time::sleep(wait).await;
+    }
+    match LAST_REQUEST.lock() {
+        Ok(mut last) => *last = Some(std::time::Instant::now()),
+        Err(e) => crate::log::note(
+            "gemini::pace",
+            &format!("could not record this request: {e}"),
+        ),
+    }
+}
+
+/// Why the model stopped. Only STOP means the reply is complete; anything
+/// else is the API saying it would not finish, and its own message is what
+/// the user needs to read.
+struct Finish {
+    reason: String,
+    message: Option<String>,
+}
 /// The thinking level asked of the model. See ThinkingConfig.
 const THINKING_LEVEL: &str = "HIGH";
 
@@ -214,6 +262,9 @@ async fn attempt_once(
     body: &RequestBody<'_>,
     send: &impl Fn(StreamEvent),
 ) -> Result<(), Failure> {
+    // The wait comes first: the count is requests actually sent, and Stop
+    // during the wait means nothing went out.
+    pace().await;
     // Every attempt is a request against the daily quota, retries included,
     // so the count goes here rather than once per turn.
     crate::usage::record_one();
@@ -245,7 +296,7 @@ async fn attempt_once(
     let mut stream = response.bytes_stream();
     // Bytes, not String: a chunk can end in the middle of a UTF-8 character.
     let mut buf: Vec<u8> = Vec::new();
-    let mut finished = false;
+    let mut finish: Option<Finish> = None;
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|e| Failure {
             message: format!("Gemini stream error: {e}"),
@@ -265,9 +316,9 @@ async fn attempt_once(
                 continue;
             }
             match handle_data(data, send) {
-                Ok(done) => {
-                    if done {
-                        finished = true;
+                Ok(said_finished) => {
+                    if said_finished.is_some() {
+                        finish = said_finished;
                     }
                 }
                 Err(failure) => {
@@ -280,7 +331,7 @@ async fn attempt_once(
             }
         }
     }
-    if !finished {
+    let Some(finish) = finish else {
         // The stream ended without the model saying it was done, so the
         // reply is cut off. Retrying is safe because the partial text is
         // discarded first.
@@ -289,14 +340,31 @@ async fn attempt_once(
             retryable: true,
             retry_after: None,
         });
+    };
+    if finish.reason != "STOP" {
+        // A refusal arrives as an ordinary end of stream with no text, so
+        // without this it shows as an empty reply. The reason and Google's
+        // own finishMessage say what happened. Retrying the same request
+        // would be refused the same way, so this is not retryable.
+        let mut message = format!("Gemini ended the reply early with {}.", finish.reason);
+        if let Some(detail) = finish.message {
+            message.push(' ');
+            message.push_str(&detail);
+        }
+        crate::log::note("gemini::attempt_once", &message);
+        return Err(Failure {
+            message,
+            retryable: false,
+            retry_after: None,
+        });
     }
     Ok(())
 }
 
-/// Handles one data line. Returns true when it carried the completion
-/// reason, which is the model-finished signal: the endpoint has no sentinel
-/// line, and EOF only proves the transport ended.
-fn handle_data(data: &str, send: &impl Fn(StreamEvent)) -> Result<bool, Failure> {
+/// Handles one data line. Returns the completion reason when the line carried
+/// one, which is the model-finished signal: the endpoint has no sentinel line,
+/// and EOF only proves the transport ended.
+fn handle_data(data: &str, send: &impl Fn(StreamEvent)) -> Result<Option<Finish>, Failure> {
     // Anything mentioning a thought or a token count is worth having in the
     // log: the thinking display is fed by those parts, and a reply that
     // arrived without them is otherwise indistinguishable from one whose
@@ -320,21 +388,27 @@ fn handle_data(data: &str, send: &impl Fn(StreamEvent)) -> Result<bool, Failure>
             .map(|c| c as u16);
         return Err(failure_from_error(code, message, error, None));
     }
-    let mut finished = false;
+    let mut finish: Option<Finish> = None;
     let Some(candidates) = chunk.get("candidates").and_then(|v| v.as_array()) else {
         crate::log::note(
             "gemini::handle_data",
             &format!("chunk without candidates: {chunk}"),
         );
-        return Ok(false);
+        return Ok(None);
     };
     for candidate in candidates {
-        if candidate
+        if let Some(reason) = candidate
             .get("finishReason")
             .and_then(|v| v.as_str())
-            .is_some_and(|reason| !reason.is_empty())
+            .filter(|reason| !reason.is_empty())
         {
-            finished = true;
+            finish = Some(Finish {
+                reason: reason.to_string(),
+                message: candidate
+                    .get("finishMessage")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+            });
         }
         let Some(parts) = candidate
             .get("content")
@@ -360,7 +434,7 @@ fn handle_data(data: &str, send: &impl Fn(StreamEvent)) -> Result<bool, Failure>
             emit_part(part, text, send);
         }
     }
-    Ok(finished)
+    Ok(finish)
 }
 
 /// A part marked `thought` is a thinking summary, which the app shows beside

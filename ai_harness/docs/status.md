@@ -45,6 +45,19 @@ Known gaps:
 - Tabs are memory only: which chats were open is not saved, so startup reopens just the
   chat that was in front. Closing a tab that is working is refused.
 ## Log
+### 2026-12-01: Gemini requests spaced out, a refusal reported
+- Done: every Gemini request waits until 15 seconds have passed since the last one went
+  out, retries included. The wait sits inside the one-permit gate, so it paces the whole
+  provider rather than one tab. Stop during the wait sends nothing, and the daily counter
+  is only touched once a request actually goes out.
+- Done: a reply whose finishReason is not STOP is reported as a failure carrying the
+  reason and Google's finishMessage, instead of arriving as an empty reply. It is not
+  retried. This is what a PROHIBITED_CONTENT refusal looks like in the log: a chunk with
+  no text and a finishMessage, which used to end the turn silently.
+- Note: two requests for the chat titled gemini were refused with PROHIBITED_CONTENT and
+  regenerating worked. Which words tripped it is not knowable from the response, and the
+  context at the time carried a long terminal dump in turn 0.
+- Left: not compiled or run yet.
 ### 2026-12-01: Context handover for long Gemini chats
 - Done: `app_core/handover.rs` holds the note a handed-over chat gets and the rule for
   when it fires. A Gemini chat that passes 50 turns since its last handover sets

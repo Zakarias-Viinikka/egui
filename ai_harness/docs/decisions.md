@@ -14,6 +14,7 @@
 | Gemini API key | <config>/ai_harness/gemini_api_key (mode 0600). GEMINI_API_KEY is a fallback. |
 | Gemini thinking | includeThoughts on, thinkingLevel HIGH. The model's own default is MINIMAL, which spends nothing and returns no summaries. |
 | Gemini retries | 6 tries, waits of 2s, 10s, 30s, 1 min, 5 min between them. A server-named delay wins over the schedule, capped at 5 min. |
+| Gemini request spacing | 15 seconds between one request going out and the next, retries included and counted from the last request rather than from the reply. |
 | Crate split | See architecture.md (proposal) |
 | System prompt file | <config>/ai_harness/system_prompt.md, edited from the Settings text area |
 | Default pre-approved commands | <config>/ai_harness/pre_approved_defaults.json, edited from the Settings window |
@@ -75,6 +76,17 @@
 - Regenerate is a button in the main pane's top row, not a shortcut. It redoes the last
   reply in place: the turn and its user message stay, only the reply is streamed again.
   Details in turn_flow.md and ui.md.
+- Gemini requests are spaced 15 seconds apart. The intent is that a chain which keeps
+  asking for more runs in the background while the user does something else, rather than
+  in a burst they sit and wait on. The wait is held inside the provider's one-permit gate,
+  so it delays the tab that is asking and every tab queued behind it, not only the
+  request itself. Stop during the wait sends nothing and counts nothing.
+- A Gemini reply that ends with a finishReason other than STOP is shown as a failure with
+  that reason and Google's own finishMessage, never as an empty reply. A refusal arrives
+  as an ordinary end of stream with no text, so without this the app shows a blank reply
+  and the user has no way to tell what happened. It is not retried: the same request is
+  refused the same way. It also cannot say which words tripped the filter, because Google
+  does not name them.
 - A Gemini attempt that fails after text reached the UI is retried anyway. The app
   discards what that attempt streamed and shows the new attempt from nothing, so the
   reply is regenerated rather than duplicated. This applies to a stream that ends before
