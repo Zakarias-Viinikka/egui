@@ -5,48 +5,69 @@ use super::super::core::{Controller, Status};
 use crate::deepseek::StreamEvent;
 
 impl Controller {
-    pub(crate) fn handle_stream_event(&mut self, event: StreamEvent) {
+    pub(crate) fn handle_stream_event(
+        &mut self,
+        chat_id: &str,
+        epoch: u64,
+        event: StreamEvent,
+    ) {
+        // The event names its chat and the request that produced it. A stale
+        // epoch means the task was cancelled or replaced, so the chunk is
+        // from a reply that no longer exists.
+        let current = match self.session(chat_id) {
+            Some(session) => session.stream_epoch,
+            None => return,
+        };
+        if epoch != current {
+            return;
+        }
         match event {
             StreamEvent::Reasoning(text) => {
-                self.thinking_buffer.push_str(&text);
-                self.thinking_full.push_str(&text);
-                if self.thinking_tick.elapsed() >= std::time::Duration::from_millis(1500) {
-                    self.thinking = std::mem::take(&mut self.thinking_buffer);
-                    self.thinking_tick = std::time::Instant::now();
-                }
+                self.with_session(chat_id, |session| {
+                    session.thinking_buffer.push_str(&text);
+                    session.thinking_full.push_str(&text);
+                    if session.thinking_tick.elapsed()
+                        >= std::time::Duration::from_millis(1500)
+                    {
+                        session.thinking = std::mem::take(&mut session.thinking_buffer);
+                        session.thinking_tick = std::time::Instant::now();
+                    }
+                });
             }
             StreamEvent::Content(text) => {
-                self.thinking_done = true;
-                self.flush_thinking();
-                self.reply.push_str(&text);
+                self.with_session(chat_id, |session| {
+                    session.thinking_done = true;
+                    session.flush_thinking();
+                    session.reply.push_str(&text);
+                });
             }
             StreamEvent::Done => {
-                self.thinking_done = true;
-                self.flush_thinking();
-                self.streaming = false;
-                self.stream_handle = None;
-                if let Some(current) = &mut self.current {
-                    if let Some(turn) = current.turns.last_mut() {
-                        turn.reply = self.reply.clone();
-                    }
-                }
-                self.save_current();
-                self.status = Status::Idle;
-                let parsed = crate::reply::parse_with_header(&self.reply);
-                self.dispatch_parsed_reply(parsed);
+                let reply = self
+                    .with_session(chat_id, |session| {
+                        session.thinking_done = true;
+                        session.flush_thinking();
+                        session.streaming = false;
+                        session.stream_handle = None;
+                        let reply = session.reply.clone();
+                        if let Some(turn) = session.chat.turns.last_mut() {
+                            turn.reply = reply.clone();
+                        }
+                        session.status = Status::Idle;
+                        reply
+                    })
+                    .unwrap_or_default();
+                self.save_session(chat_id);
+                let parsed = crate::reply::parse_with_header(&reply);
+                self.dispatch_parsed_reply(chat_id, parsed);
             }
             StreamEvent::Failed(message) => {
-                self.thinking_done = true;
-                self.streaming = false;
-                self.stream_handle = None;
-                self.status = Status::Failed(message);
+                self.with_session(chat_id, |session| {
+                    session.thinking_done = true;
+                    session.streaming = false;
+                    session.stream_handle = None;
+                    session.status = Status::Failed(message);
+                });
             }
-        }
-    }
-
-    pub(crate) fn flush_thinking(&mut self) {
-        if !self.thinking_buffer.is_empty() {
-            self.thinking = std::mem::take(&mut self.thinking_buffer);
         }
     }
 }

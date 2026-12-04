@@ -14,6 +14,16 @@ impl Controller {
             .unwrap_or_else(|| "(unknown)".to_string())
     }
 
+    pub fn has_gemini_api_key(&self) -> bool {
+        self.gemini_api_key.is_some()
+    }
+
+    pub fn gemini_api_key_location(&self) -> String {
+        settings::gemini_api_key_path()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "(unknown)".to_string())
+    }
+
     pub fn system_prompt(&self) -> &str {
         &self.system_prompt
     }
@@ -30,11 +40,28 @@ impl Controller {
         Ok(())
     }
 
+    pub fn save_gemini_api_key(&mut self, key: &str) -> Result<(), String> {
+        settings::save_gemini_api_key(key)?;
+        self.gemini_api_key = Some(key.trim().to_string());
+        // Same as the DeepSeek key: the missing-key failure applies to the
+        // tab in front, so that is the one that clears.
+        if let Some(session) = self.active_session_mut() {
+            if matches!(session.status, Status::Failed(_)) {
+                session.status = Status::Idle;
+            }
+        }
+        Ok(())
+    }
+
     pub fn save_api_key(&mut self, key: &str) -> Result<(), String> {
         settings::save_api_key(key)?;
         self.api_key = Some(key.trim().to_string());
-        if matches!(self.status, Status::Failed(_)) {
-            self.status = Status::Idle;
+        // A missing key is the failure a key fixes, so it clears here. It
+        // applies to the tab in front; another tab's error is its own.
+        if let Some(session) = self.active_session_mut() {
+            if matches!(session.status, Status::Failed(_)) {
+                session.status = Status::Idle;
+            }
         }
         Ok(())
     }

@@ -1,27 +1,83 @@
 //! Starting a zap command on the Unix socket. The result comes back through
 //! `poll()`.
+//!
+//! zapgui's socket runs one chain at a time, so a chain from a second tab
+//! waits in `zap_queue` until the first one reports. Reads run inside the
+//! harness and never touch the socket, so they never wait.
 
 use super::core::Controller;
 use crate::zap_client::ChainKind;
 
 impl Controller {
-    pub(crate) fn start_zap(&mut self, block: String) {
-        if self.zap_running {
-            return;
-        }
+    pub(crate) fn start_zap(&mut self, chat_id: &str, block: String) {
         if first_word(&block) == "rg" {
-            self.start_rg(block);
+            if self.socket_chain.is_some() {
+                self.queue_zap(chat_id, block);
+                return;
+            }
+            self.start_rg(chat_id, block);
             return;
         }
-        self.zap_running = true;
-        self.zap_result = None;
-        let epoch = self.zap_epoch;
+        let route = route_for(&block);
+        // A read is handled here, not by zapgui, so nothing about the socket
+        // applies to it.
+        if matches!(route, Route::Read) {
+            self.spawn_zap(chat_id, route, block);
+            return;
+        }
+        if self.socket_chain.is_some() {
+            self.queue_zap(chat_id, block);
+            return;
+        }
+        self.socket_chain = Some(chat_id.to_string());
+        self.spawn_zap(chat_id, route, block);
+    }
+
+    /// Parks a block until the socket frees up. The tab it belongs to shows
+    /// "zap running" while it waits, which is honest: the block is going out.
+    fn queue_zap(&mut self, chat_id: &str, block: String) {
+        self.with_session(chat_id, |session| {
+            session.zap_running = true;
+            session.zap_result = None;
+        });
+        self.zap_queue.push((chat_id.to_string(), block));
+    }
+
+    /// Starts the next queued block, if any. Called once the socket is free.
+    pub(crate) fn start_queued_zap_if_any(&mut self) {
+        while !self.zap_queue.is_empty() {
+            let (chat_id, block) = self.zap_queue.remove(0);
+            // The tab may have been closed while its block waited.
+            if self.session(&chat_id).is_none() {
+                continue;
+            }
+            self.start_zap(&chat_id, block);
+            return;
+        }
+    }
+
+    fn spawn_zap(&mut self, chat_id: &str, route: Route, block: String) {
+        let Some(epoch) = self.with_session(chat_id, |session| {
+            session.zap_running = true;
+            session.zap_result = None;
+            session.zap_epoch
+        }) else {
+            if self.socket_chain.as_deref() == Some(chat_id) {
+                self.socket_chain = None;
+                self.start_queued_zap_if_any();
+            }
+            return;
+        };
+        let id = chat_id.to_string();
         let tx = self.zap_tx.clone();
         let repaint = self.repaint.clone();
-        let route = route_for(&block);
         crate::log::note(
             "start_zap",
-            &format!("epoch={epoch} route={} block={:?}", route.name(), first_word(&block)),
+            &format!(
+                "chat={id} epoch={epoch} route={} block={:?}",
+                route.name(),
+                first_word(&block)
+            ),
         );
         self.runtime.spawn_blocking(move || {
             let route_name = route.name();
@@ -41,7 +97,7 @@ impl Controller {
                     &format!("route={route_name} error={e}"),
                 ),
             }
-            if let Err(e) = tx.send((epoch, res)) {
+            if let Err(e) = tx.send((id, epoch, res)) {
                 crate::log::note(
                     "start_zap",
                     &format!("could not hand back epoch={epoch}: {e}"),
@@ -53,26 +109,30 @@ impl Controller {
 
     /// rg needs its own frame kind and a cwd of its own. That cwd is pulled
     /// from the first absolute path in the block.
-    fn start_rg(&mut self, block: String) {
+    fn start_rg(&mut self, chat_id: &str, block: String) {
         let args = rg_args(&block);
+        let Some(epoch) = self.with_session(chat_id, |session| {
+            session.zap_running = true;
+            session.zap_result = None;
+            session.zap_epoch
+        }) else {
+            return;
+        };
+        let id = chat_id.to_string();
         match resolve_rg_cwd_and_args(&args) {
             Ok((cwd, final_args)) => {
-                self.zap_running = true;
-                self.zap_result = None;
-                let epoch = self.zap_epoch;
+                self.socket_chain = Some(id.clone());
                 let tx = self.zap_tx.clone();
                 let repaint = self.repaint.clone();
                 self.runtime.spawn_blocking(move || {
                     let res = crate::zap_client::send_rg_run(&cwd, &final_args);
-                    let _ = tx.send((epoch, res));
+                    let _ = tx.send((id, epoch, res));
                     (*repaint)();
                 });
             }
             Err(e) => {
-                self.zap_running = true;
-                self.zap_result = None;
-                let epoch = self.zap_epoch;
-                let _ = self.zap_tx.send((epoch, Err(e)));
+                // Nothing reached the socket, so nothing has to be freed.
+                let _ = self.zap_tx.send((id, epoch, Err(e)));
             }
         }
     }

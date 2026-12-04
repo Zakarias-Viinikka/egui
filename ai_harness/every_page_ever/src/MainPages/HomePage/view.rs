@@ -1,5 +1,5 @@
 use crate::Modals::settings::SettingsModal;
-use app_core::chat::Turn;
+use app_core::chat::{Provider, Turn};
 use app_core::controller::{Controller, Status};
 use app_core::reply::Reply;
 use eframe::egui;
@@ -24,9 +24,10 @@ enum ChatboxAction {
     None,
     /// Enter with text and the app idle: send it.
     Send(String),
-    /// Enter with text while the app is busy: hold the text so it rides along
-    /// with the next result. The stream keeps running and no request starts.
-    Hold(String),
+    /// Enter while the app is busy: hold the text and any chips so they ride
+    /// along with the next result. The stream keeps running and no request
+    /// starts.
+    Hold(String, Vec<String>),
 }
 
 struct RenameState {
@@ -62,11 +63,82 @@ pub struct HomePageState {
     zap_note_armed: bool,
     /// "Reset convo to here" was clicked once and is waiting for a Yes/No.
     reset_confirm: bool,
+    /// The tab whose composer state is sitting in the fields above.
+    current_tab: Option<String>,
+    /// Composer state per tab, so switching tabs doesn't carry half-typed
+    /// text, chips or an open history view into another chat.
+    saved_tabs: std::collections::HashMap<String, SavedTabUi>,
+}
+
+/// Everything in the composer that belongs to one tab rather than to the
+/// window.
+#[derive(Default)]
+struct SavedTabUi {
+    input: String,
+    pending_chips: Vec<String>,
+    viewing_turn: Option<usize>,
+    deny_reason_open: bool,
+    deny_reason: String,
+    zap_note: String,
+    zap_note_armed: bool,
+    reset_confirm: bool,
+    thinking_popup: Option<String>,
+    chip_preview: Option<String>,
 }
 
 impl HomePageState {
     /// Ask for the caret in the chatbox on the next frame it is drawn.
     pub fn request_chatbox_focus(&mut self) {
+        self.focus_chatbox = true;
+    }
+
+    /// Puts the leaving tab's composer state away and brings the arriving
+    /// tab's back. A tab that was never visited starts with an empty box.
+    fn sync_active(&mut self, id: Option<&str>) {
+        let id = id.map(str::to_string);
+        if self.current_tab == id {
+            return;
+        }
+        if let Some(previous) = self.current_tab.take() {
+            let saved = SavedTabUi {
+                input: std::mem::take(&mut self.input),
+                pending_chips: std::mem::take(&mut self.pending_chips),
+                viewing_turn: self.viewing_turn.take(),
+                deny_reason_open: self.deny_reason_open,
+                deny_reason: std::mem::take(&mut self.deny_reason),
+                zap_note: std::mem::take(&mut self.zap_note),
+                zap_note_armed: self.zap_note_armed,
+                reset_confirm: self.reset_confirm,
+                thinking_popup: self.thinking_popup.take(),
+                chip_preview: self.chip_preview.take(),
+            };
+            self.saved_tabs.insert(previous, saved);
+        }
+        self.input.clear();
+        self.pending_chips.clear();
+        self.viewing_turn = None;
+        self.deny_reason_open = false;
+        self.deny_reason.clear();
+        self.zap_note.clear();
+        self.zap_note_armed = false;
+        self.reset_confirm = false;
+        self.thinking_popup = None;
+        self.chip_preview = None;
+        if let Some(id) = &id {
+            if let Some(saved) = self.saved_tabs.remove(id) {
+                self.input = saved.input;
+                self.pending_chips = saved.pending_chips;
+                self.viewing_turn = saved.viewing_turn;
+                self.deny_reason_open = saved.deny_reason_open;
+                self.deny_reason = saved.deny_reason;
+                self.zap_note = saved.zap_note;
+                self.zap_note_armed = saved.zap_note_armed;
+                self.reset_confirm = saved.reset_confirm;
+                self.thinking_popup = saved.thinking_popup;
+                self.chip_preview = saved.chip_preview;
+            }
+        }
+        self.current_tab = id;
         self.focus_chatbox = true;
     }
 }
@@ -79,6 +151,7 @@ enum RowAction {
 /// Draws the whole home page: sidebar, right column, main pane.
 /// Side panels must be shown before the CentralPanel.
 pub fn draw(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Controller) {
+    state.sync_active(controller.active_chat_id());
     egui::Panel::left("sidebar")
         .resizable(true)
         .default_size(SIDEBAR_WIDTH)
@@ -111,6 +184,8 @@ pub fn draw(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Contr
         });
 
     egui::CentralPanel::default().show(ui, |ui| {
+        draw_tab_bar(ui, controller);
+        ui.separator();
         draw_main(ui, state, controller);
     });
 
@@ -268,13 +343,67 @@ fn draw_commands(ctx: &egui::Context, state: &mut HomePageState, controller: &mu
     }
 }
 
+// ---- tabs ----
+
+/// One button per open chat, the one in front marked, each with an x to
+/// close it, and a + that opens a new chat in a new tab. A tab that is
+/// still working can't be closed; closing would orphan its stream, its
+/// shell process or a chain waiting in zapgui.
+fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
+    let tabs = controller.tabs();
+    let mut switch_to: Option<String> = None;
+    let mut close: Option<String> = None;
+    ui.horizontal_wrapped(|ui| {
+        for tab in &tabs {
+            if tab.is_active {
+                ui.selectable_label(true, egui::RichText::new(shorten(&tab.name)))
+                    .on_hover_text(tab.name.clone());
+            } else {
+                let mut text = egui::RichText::new(shorten(&tab.name));
+                if tab.busy {
+                    text = text.italics();
+                }
+                let hover = if tab.busy {
+                    format!("{} (working)", tab.name)
+                } else {
+                    tab.name.clone()
+                };
+                let response = ui.selectable_label(false, text).on_hover_text(hover);
+                if response.clicked() {
+                    switch_to = Some(tab.id.clone());
+                }
+            }
+            let closable = !tab.busy;
+            if ui
+                .add_enabled(closable, egui::Button::new("×").small())
+                .on_hover_text(if closable {
+                    "Close this tab. The chat stays saved."
+                } else {
+                    "Working. Stop it before closing."
+                })
+                .clicked()
+            {
+                close = Some(tab.id.clone());
+            }
+            ui.add_space(6.0);
+        }
+        if ui.button("+").on_hover_text("New tab").clicked() {
+            controller.new_chat();
+        }
+    });
+    if let Some(id) = close {
+        controller.close_tab(&id);
+    }
+    if let Some(id) = switch_to {
+        controller.select_chat(&id);
+    }
+}
+
 // ---- sidebar ----
 
 fn draw_chat_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Controller) {
-    let busy = controller.is_busy();
-
     let new_chat = egui::Button::new("New chat +").min_size(egui::vec2(ui.available_width(), 0.0));
-    if ui.add_enabled(!busy, new_chat).clicked() {
+    if ui.add(new_chat).clicked() {
         state.renaming = None;
         state.focus_chatbox = true;
         state.viewing_turn = None;
@@ -299,7 +428,7 @@ fn draw_chat_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut
                 continue;
             }
 
-            let can_delete = !(busy && entry.is_current);
+            let can_delete = !controller.chat_busy(&entry.id);
             let mut select = false;
             let mut action: Option<RowAction> = None;
             ui.horizontal(|ui| {
@@ -330,7 +459,7 @@ fn draw_chat_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut
                 });
             });
 
-            if select && !busy && !entry.is_current {
+            if select && !entry.is_current {
                 state.renaming = None;
                 state.viewing_turn = None;
                 state.pending_chips.clear();
@@ -414,7 +543,13 @@ fn append_to_deny_reason(state: &mut HomePageState) {
 /// The user's typed text that will ride along with a result: a small box
 /// with a caption saying so, and an x when it is already held and can be
 /// taken back.
-fn draw_held_note(ui: &mut egui::Ui, text: &str, caption: &str, closable: bool) -> bool {
+fn draw_held_note(
+    ui: &mut egui::Ui,
+    text: &str,
+    chips: &[String],
+    caption: &str,
+    closable: bool,
+) -> bool {
     let mut closed = false;
     let mut frame = egui::Frame::group(ui.style());
     frame.fill = egui::Color32::from_rgb(44, 40, 30);
@@ -428,10 +563,16 @@ fn draw_held_note(ui: &mut egui::Ui, text: &str, caption: &str, closable: bool) 
                 }
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                     ui.weak(egui::RichText::new(caption).small());
-                    ui.add(
-                        egui::Label::new(text.to_string())
-                            .wrap_mode(egui::TextWrapMode::Wrap),
-                    );
+                    if !text.trim().is_empty() {
+                        ui.add(
+                            egui::Label::new(text.to_string())
+                                .wrap_mode(egui::TextWrapMode::Wrap),
+                        );
+                    }
+                    for chip in chips {
+                        let n = chip.chars().count();
+                        ui.weak(format!("pasted {n} chars"));
+                    }
                 });
             });
         });
@@ -490,6 +631,11 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
         state.focus_chatbox = true;
     }
     if !controller.has_chat() {
+        ui.vertical_centered(|ui| {
+            ui.add_space(40.0);
+            ui.weak("No chat open.");
+            ui.weak("Pick one in the sidebar, or press + above to start a new one.");
+        });
         return;
     }
     if controller.pending().is_none() && state.deny_reason_open {
@@ -568,7 +714,7 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             let note = std::mem::take(&mut state.input);
             controller.approve_pending(note);
             state.focus_chatbox = true;
-        } else if controller.shell_output.is_some() && !controller.shell_running {
+        } else if controller.shell_output().is_some() && !controller.shell_running() {
             controller.send_shell_output(std::mem::take(&mut state.input));
             state.focus_chatbox = true;
         } else if !controller.is_busy() {
@@ -598,7 +744,7 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             state.focus_chatbox = true;
         }
     }
-    if controller.pending().is_some() || controller.shell_output.is_some() {
+    if controller.pending().is_some() || controller.shell_output().is_some() {
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             if state.deny_reason_open {
                 state.deny_reason_open = false;
@@ -608,7 +754,7 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                 state.deny_reason_needs_focus = true;
                 state.deny_reason.clear();
                 append_to_deny_reason(state);
-            } else if controller.shell_running {
+            } else if controller.shell_running() {
                 controller.stop();
                 state.focus_chatbox = true;
             } else {
@@ -622,8 +768,8 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             state.show_commands = !state.show_commands;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("Copy reply").clicked() && !controller.reply.is_empty() {
-                ui.ctx().copy_text(controller.reply.clone());
+            if ui.button("Copy reply").clicked() && !controller.reply().is_empty() {
+                ui.ctx().copy_text(controller.reply().to_string());
             }
             let can_regenerate = !controller.is_busy() && !controller.turns().is_empty();
             if ui
@@ -636,8 +782,12 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                 controller.regenerate_last_reply();
             }
             let n = controller.turns().len();
+            let provider_note = match controller.provider() {
+                Provider::DeepSeek => String::new(),
+                Provider::Gemini => " · Gemini".to_string(),
+            };
             ui.weak(format!(
-                "context: {n} turn{}",
+                "context: {n} turn{}{provider_note}",
                 if n == 1 { "" } else { "s" }
             ));
         });
@@ -661,7 +811,7 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                 .max_height(600.0)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-            if let Status::Failed(message) = &controller.status {
+            if let Status::Failed(message) = &controller.status() {
                 egui::ScrollArea::vertical()
                     .id_salt("status_scroll")
                     .max_height(80.0)
@@ -679,10 +829,10 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             {
                 draw_held_zap_report(ui, state, controller, &label, &text);
             }
-            if controller.shell_running {
-                let output = controller.shell_output.clone().unwrap_or_default();
+            if controller.shell_running() {
+                let output = controller.shell_output().unwrap_or("").to_string();
                 draw_shell_running(ui, &output);
-            } else if let Some(output) = controller.shell_output.clone() {
+            } else if let Some(output) = controller.shell_output().map(str::to_string) {
                 draw_shell_output(
                     ui,
                     controller,
@@ -692,7 +842,7 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                 );
             }
 
-            if controller.zap_running {
+            if controller.zap_running() {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.weak("zap running...");
@@ -701,16 +851,20 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
             // Text being held to ride along with a result. Visible the whole
             // time it is held, with an x that puts it back in the chatbox,
             // so it can't disappear into something the user didn't expect.
-            if let Some(note) = controller.approval_note().map(str::to_string) {
+            let held_note = controller.approval_note().map(str::to_string);
+            let held_chips: Vec<String> = controller.approval_chips().to_vec();
+            if held_note.is_some() || !held_chips.is_empty() {
                 let closed = draw_held_note(
                     ui,
-                    &note,
+                    held_note.as_deref().unwrap_or(""),
+                    &held_chips,
                     "will be sent with the next result",
                     true,
                 );
                 if closed {
-                    let back = controller.take_approval_note();
+                    let (back, chips) = controller.take_approval_note();
                     return_to_chatbox(state, &back);
+                    state.pending_chips.extend(chips);
                     state.focus_chatbox = true;
                 }
             }
@@ -721,9 +875,20 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                 }
             }
             });
+            // Only while the chat can still change backend: once a message
+            // has gone out, the provider is fixed and the line would just be
+            // noise (the turn counter in the top row carries it instead).
+            if controller.provider_is_choosable() {
+                draw_provider_chooser(ui, controller);
+            }
             match chatbox(ui, state, busy) {
                 ChatboxAction::None => {}
-                ChatboxAction::Hold(text) => controller.hold_approval_note(text),
+                ChatboxAction::Hold(text, chips) => {
+                    if let Some(chat_id) = controller.active_chat_id().map(str::to_string) {
+                        controller.hold_approval_note(&chat_id, text);
+                        controller.hold_approval_chips(&chat_id, chips);
+                    }
+                }
                 ChatboxAction::Send(text) => {
                     let chips = std::mem::take(&mut state.pending_chips);
                     if chips.is_empty() {
@@ -768,14 +933,14 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                         draw_sent_chips(ui, &last_chips, &mut state.chip_preview);
                         ui.add_space(4.0);
                     }
-                    if !controller.last_user_message.is_empty() {
+                    if !controller.last_user_message().is_empty() {
                         if let Some(label) = &auto_label {
                             ui.colored_label(
                                 egui::Color32::from_rgb(220, 180, 120),
                                 format!("auto-sent by the app: {label}"),
                             );
                         }
-                        ui.weak(&controller.last_user_message);
+                        ui.weak(controller.last_user_message());
                         ui.add_space(8.0);
                     }
                     if !controller.thinking_full().is_empty() {
@@ -825,9 +990,30 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                         }
                         ui.add_space(8.0);
                     }
-                    draw_reply_text(ui, &controller.reply);
+                    draw_reply_text(ui, controller.reply());
                 });
         });
+}
+
+/// The line above the chatbox saying which backend a fresh chat will use,
+/// with a button to switch it. Drawn only while the chat has no turns.
+fn draw_provider_chooser(ui: &mut egui::Ui, controller: &mut Controller) {
+    let provider = controller.provider();
+    ui.horizontal(|ui| {
+        ui.weak(format!("This chat will use {}.", provider.label()));
+        let other = match provider {
+            Provider::DeepSeek => Provider::Gemini,
+            Provider::Gemini => Provider::DeepSeek,
+        };
+        if ui
+            .button(format!("Set {} instead", other.label()))
+            .on_hover_text("Only possible before the chat's first message.")
+            .clicked()
+        {
+            controller.set_provider(other);
+        }
+    });
+    ui.add_space(4.0);
 }
 
 /// The height the chatbox takes at its default size: the rows it asks for, in
@@ -1002,13 +1188,14 @@ fn chatbox(ui: &mut egui::Ui, state: &mut HomePageState, busy: bool) -> ChatboxA
     let can_send = !state.input.trim().is_empty() || !state.pending_chips.is_empty();
     if enter && can_send {
         if busy {
-            // Nothing is sent while the app is busy, so the text is held
-            // rather than dropped: it goes out with whatever the app sends to
-            // the model next. Chips stay in the composer; a note is text.
-            if state.input.trim().is_empty() {
-                return ChatboxAction::None;
-            }
-            return ChatboxAction::Hold(std::mem::take(&mut state.input));
+            // Nothing is sent while the app is busy, so the text and any
+            // chips are held rather than dropped: they go out with whatever
+            // the app sends to the model next. Taking both empties the
+            // composer.
+            return ChatboxAction::Hold(
+                std::mem::take(&mut state.input),
+                std::mem::take(&mut state.pending_chips),
+            );
         }
         return ChatboxAction::Send(std::mem::take(&mut state.input));
     }
@@ -1336,6 +1523,7 @@ fn draw_pending(
                         draw_held_note(
                             ui,
                             state.input.trim(),
+                            &[],
                             "will be appended to whatever you approve",
                             false,
                         );

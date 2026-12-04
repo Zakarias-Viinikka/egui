@@ -214,15 +214,19 @@ fn fake_reply(messages: &[ApiMessage], counter: usize) -> (String, u64, u64) {
 }
 
 /// Runs one streamed request. Always ends by sending `Done` or `Failed`.
-/// `repaint` is called after every event so the UI wakes up.
+/// Every event carries the chat it belongs to and the epoch of the request,
+/// so `poll` can put it in the right tab and drop one from a task that was
+/// cancelled. `repaint` is called after every event so the UI wakes up.
 pub async fn stream_chat(
     api_key: String,
+    chat_id: String,
+    epoch: u64,
     messages: Vec<ApiMessage>,
-    tx: Sender<StreamEvent>,
+    tx: Sender<(String, u64, StreamEvent)>,
     repaint: Arc<dyn Fn() + Send + Sync>,
 ) {
     let send = |event: StreamEvent| {
-        let _ = tx.send(event);
+        let _ = tx.send((chat_id.clone(), epoch, event));
         (*repaint)();
     };
     let outcome = if USE_FAKE_RESPONSES {

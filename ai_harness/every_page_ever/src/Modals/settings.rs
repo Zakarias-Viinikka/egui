@@ -5,6 +5,7 @@ use eframe::egui;
 pub struct SettingsModal {
     open: bool,
     key_input: String,
+    gemini_input: String,
     prompt_input: String,
     prompt_loaded: bool,
     /// The slider's value while the window is open.
@@ -18,6 +19,7 @@ impl SettingsModal {
     pub fn open(&mut self) {
         self.open = true;
         self.key_input.clear();
+        self.gemini_input.clear();
         self.prompt_loaded = false;
         self.font_loaded = false;
         self.message = None;
@@ -80,6 +82,43 @@ impl SettingsModal {
                     }
                     if ui.button("Close").clicked() {
                         close_clicked = true;
+                    }
+                });
+                ui.separator();
+                ui.label("Gemini API key");
+                let gemini_field = ui.add(
+                    egui::TextEdit::singleline(&mut self.gemini_input)
+                        .password(true)
+                        .desired_width(340.0)
+                        .hint_text("paste your Gemini key here"),
+                );
+                let gemini_enter = gemini_field.lost_focus()
+                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                ui.add_space(4.0);
+                if controller.has_gemini_api_key() {
+                    ui.weak("A Gemini key is set. Saving a new one replaces it.");
+                } else {
+                    ui.weak("No Gemini key set.");
+                }
+                ui.weak(format!(
+                    "Stored outside the project, in {}",
+                    controller.gemini_api_key_location()
+                ));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let can_save = !self.gemini_input.trim().is_empty();
+                    let clicked = ui
+                        .add_enabled(can_save, egui::Button::new("Save Gemini key"))
+                        .clicked();
+                    if (clicked || gemini_enter) && can_save {
+                        match controller.save_gemini_api_key(&self.gemini_input) {
+                            Ok(()) => {
+                                self.gemini_input.clear();
+                                self.message =
+                                    Some((false, "Gemini key saved.".to_string()));
+                            }
+                            Err(error) => self.message = Some((true, error)),
+                        }
                     }
                 });
                 ui.separator();
@@ -159,8 +198,9 @@ impl SettingsModal {
             });
         self.open = open && !close_clicked;
         if !self.open {
-            // Don't keep the typed key around once the window is closed.
+            // Don't keep the typed keys around once the window is closed.
             self.key_input.clear();
+            self.gemini_input.clear();
         }
     }
 }

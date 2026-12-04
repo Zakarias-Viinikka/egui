@@ -1,13 +1,27 @@
 # UI
+## Tabs
+The top of the central pane is a row of tabs, one per open chat, with the tab in front
+drawn as selected and a + at the end that opens a new chat in a new tab. Clicking a tab
+brings it forward; switching does not stop anything, so a background tab keeps streaming,
+keeps its shell running and can put a block in front of the user, which pops up; see
+turn_flow.md. A tab that is working draws in italics and its x is disabled, since closing
+it would orphan its stream, its shell process or a chain waiting in zapgui. The x closes
+the tab and leaves the chat saved; the sidebar still lists it.
+Each tab keeps its own chatbox text, chips, open history view, deny reason and preview
+windows, so switching tabs never carries half-typed text into another chat. The sidebar's
+New chat + opens a new tab, and selecting a chat from the sidebar brings up its tab, or
+opens one when it has none.
+
 ## Layout
 Full screen. On startup the chat that was open when the app last closed is reopened if
 it still exists, and the newest saved chat otherwise; with no saved chats the main pane
 is empty and there is no chatbox until New chat + or Ctrl+N.
 - **Left sidebar:** saved chats, with the current unsaved chat pinned above them (a chat is
   saved on its first message). Header: New chat +, the gear Settings button, and a Fake
-  button while the fake model is on (see testing.md). Click selects. Double-click,
-  right-click or the ... menu renames or deletes; delete acts at once, with no
-  confirmation. New, select and delete-current are blocked while busy.
+  button while the fake model is on (see testing.md). Click selects, opening the chat's
+  tab when it isn't open. Double-click, right-click or the ... menu renames or deletes;
+  delete acts at once, with no confirmation. New and select are never blocked; deleting
+  is blocked for a chat that is still working, on any tab.
 - **Main pane:** shows only the latest turn. Top right: Copy reply, Regenerate and context:
   N turns. Regenerate asks the model to redo its last reply: the turn stays and only its
   reply is streamed again. It is disabled while the app is busy and when there are no turns.
@@ -64,9 +78,12 @@ spinner, held note, Stop button (while busy), chatbox.
 - Not built: large pastes becoming attachment chips (threshold in decisions.md).
 
 ## Held note
-Text held to ride along with a result draws in the bottom panel above the Stop button: a
-framed box with the caption "will be sent with the next result", the text, and a small x.
-The x puts the text back in the chatbox and drops the note. It is visible the whole time it
+Text and pastes held to ride along with a result draw in the bottom panel above the Stop
+button: a framed box with the caption "will be sent with the next result", the typed
+text, one "pasted N chars" line per held chip, and a small x. Enter while the tab is busy
+holds both, so a big paste made during a stream goes out with the same result as the text
+typed beside it instead of waiting for the next message. The x puts the text and the chips
+back in the composer and drops the note. It is visible the whole time it
 is held, so it can't go somewhere the user didn't expect. Enter while the app is idle sends
 it as the message itself.
 ## Pending block

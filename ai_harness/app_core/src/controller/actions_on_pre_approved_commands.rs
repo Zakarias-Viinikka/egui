@@ -4,23 +4,24 @@ use super::core::Controller;
 
 impl Controller {
     pub fn pre_approved(&self) -> &[String] {
-        self.current
-            .as_ref()
-            .map(|c| c.pre_approved.as_slice())
+        self.active_session()
+            .map(|s| s.chat.pre_approved.as_slice())
             .unwrap_or(&[])
     }
 
     pub fn remove_pre_approved(&mut self, cmd: &str) {
-        let removed = match &mut self.current {
-            Some(current) => {
-                let before = current.pre_approved.len();
-                current.pre_approved.retain(|c| c != cmd);
-                before != current.pre_approved.len()
-            }
-            None => false,
+        let Some(chat_id) = self.active.clone() else {
+            return;
         };
+        let removed = self
+            .with_session(&chat_id, |session| {
+                let before = session.chat.pre_approved.len();
+                session.chat.pre_approved.retain(|c| c != cmd);
+                before != session.chat.pre_approved.len()
+            })
+            .unwrap_or(false);
         if removed {
-            self.save_current();
+            self.save_session(&chat_id);
         }
     }
 }

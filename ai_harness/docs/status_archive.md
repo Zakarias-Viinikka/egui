@@ -2,6 +2,42 @@
 
 Older entries from `status.md`, condensed. Newest on top, same as status.md.
 
+### 2026-11-30: Regenerate redoes the last reply
+- A Regenerate button in the main pane asks for the last reply again. The turn stays and keeps its user message; its reply is cleared and streams in again. Request building moved into `start_stream`.
+### 2026-11-30: Typing while busy rides along
+- Enter while busy holds the text in the chat's approval note instead of dropping it. Appending lives in one place, `send_internal`. `hold_approval_note` adds to what is already held. A dismissed shell output and a Stop don't wipe it.
+### 2026-11-30: The last four list items
+- Ctrl+Shift+Space approves and auto-sends a shell's output. Copy button per fenced code block. Inline backticks draw as a tinted monospace span. rg writes each file's path once (done in zapgui).
+### 2026-11-30: The waiting popup fires
+- put_pending spawns the popup when the window is unfocused; a held zap denial pops too. Nothing pops on a restore.
+### 2026-11-30: A popup binary the app can spawn
+- fading_popup copied into app/src/bin, installed as ~/.local/bin/ai_harness_popup by local_cargo.sh's b branch.
+### 2026-11-30: A retry block reaches zapgui
+- The route decision now runs before the chain verdict, so retry and last leave as plain Request frames instead of being rejected as unreadable.
+### 2026-11-30: Deny and cancel wait for a reason
+- Denied, cancelled and timed-out zap results are held with a Reason field instead of being sent at once. Ctrl+W sends rephrase.
+### 2026-11-30: Ctrl+W asks for the reply again, plainer
+- Ctrl+W sends the word rephrase. Ignored while busy or while a block waits.
+### 2026-11-30: The model's reply draws larger
+- Prose draws a fifteenth larger, code scales with it, and long code lines wrap instead of scrolling sideways.
+### 2026-11-30: The app reopens the chat you were in
+- The open chat's id goes in last_chat; startup reopens it, falls back to the newest chat.
+### 2026-11-30: A bigger chatbox
+- Chatbox text a tenth larger, 8 rows, cap 450 pt; bottom panel cap 600 pt.
+### 2026-11-30: Pastes lose their trailing blank lines
+- A paste is cut at its last visible character; one line break is put back.
+### 2026-11-30: Shift+Enter breaks the line, delete is instant
+- Bare Enter sends only; Ctrl+Shift+Enter reads as Shift+Enter. Chat delete confirmation removed.
+### 2026-11-29: A pending block survives a restart
+- Pending block, header, footer and approval note live on the Chat with serde defaults. Unparseable chains go back to the model as a zap error instead of being shown for approval.
+### 2026-11-29: The harness log rotates too
+- log::rotate_at_startup moves the log past 512 KB to ai_harness.log.1.
+### 2026-11-29: Retry reaches the screen, zapgui gets a log
+- send_request now reads the same frame set as run_chain. zapgui gained a rotating log. Shell blocks with && draw one step per line; exit 0 is no longer appended.
+### 2026-11-29: A log file, and why retry was silent
+- app_core/src/log.rs. The silent retry was zap's side: handle_retry set no notify, so finish did nothing.
+### 2026-11-29: Reads run in the harness
+- cat, head, tail, wc, ls and t copied from zapcli into zap_read_copied_from_zapcli. The controller routes Request, Read and Chain from every line of a block.
 ### 2026-11-29: Header, footer, pending fills the pane
 - Header before and footer after a block are legal. Pending block fills the central pane with Approve/Deny pinned at the bottom. Ctrl+Shift inserts a linebreak. Copy reply button.
 ### 2026-11-29: Real API, rg routing, retry routing

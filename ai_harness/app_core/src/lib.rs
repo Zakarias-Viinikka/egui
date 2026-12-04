@@ -8,6 +8,7 @@ pub mod code_blocks;
 pub mod controller;
 pub mod core;
 pub mod deepseek;
+pub mod gemini;
 pub mod log;
 pub mod popup;
 pub mod settings;

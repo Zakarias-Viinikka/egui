@@ -1,65 +1,98 @@
 //! Building the API message list and starting a request.
 
 use super::core::{Controller, Status};
-use crate::chat::{DEFAULT_NAME, Turn};
+use crate::chat::{Chat, Provider, DEFAULT_NAME, Turn};
 use crate::deepseek::{self, ApiMessage};
+use crate::gemini;
 
 impl Controller {
     pub fn send(&mut self, text: String) {
-        self.reset_chain_counters();
-        self.send_internal(text, None, Vec::new());
+        let Some(chat_id) = self.active.clone() else {
+            return;
+        };
+        self.reset_chain_counters(&chat_id);
+        self.send_internal(&chat_id, text, None, Vec::new());
     }
 
     pub fn send_with_chips(&mut self, text: String, chips: Vec<String>) {
-        self.reset_chain_counters();
-        self.send_internal(text, None, chips);
+        let Some(chat_id) = self.active.clone() else {
+            return;
+        };
+        self.reset_chain_counters(&chat_id);
+        self.send_internal(&chat_id, text, None, chips);
     }
 
+    /// Adds a user message to one chat and starts a request for it. Every
+    /// send goes through here, automatic or manual, so the held note is
+    /// appended in one place and no path can forget it or add it twice.
     pub(crate) fn send_internal(
         &mut self,
+        chat_id: &str,
         text: String,
         auto_label: Option<String>,
         chips: Vec<String>,
     ) {
-        if self.streaming {
+        let streaming = self.session(chat_id).is_none_or(|s| s.streaming);
+        if streaming {
             crate::log::note("send_internal", "dropped: a reply is still streaming");
             return;
         }
-        self.clear_pending();
-        self.reset_thinking();
-        self.zap_result = None;
-        self.held_zap_report = None;
-        self.shell_output = None;
-        if !deepseek::USE_FAKE_RESPONSES && self.api_key.is_none() {
-            self.status = Status::Failed(
-                "No API key set. Open settings (the cogwheel) and enter it.".to_string(),
-            );
-            return;
-        }
-        let api_key = self.api_key.clone().unwrap_or_default();
-        // The one place a held note rides along with a send. Every automatic
-        // send and every manual one comes through here, so no path can forget
-        // the note and none can add it twice: taking it empties it. It sits
-        // after the checks above, so a send that never happens (no API key,
-        // no chat) keeps the text instead of eating it.
-        let text = self.append_approval_note(text);
-        let Some(current) = &mut self.current else {
-            return;
-        };
-        if current.turns.is_empty() && current.name == DEFAULT_NAME {
-            current.name = title_from(&text);
-        }
-        current.turns.push(Turn {
-            user: text.clone(),
-            reply: String::new(),
-            auto: false,
-            auto_sent: auto_label,
-            interrupted: false,
-            chips,
+        self.with_session(chat_id, |session| {
+            session.held_zap_report = None;
+            session.shell_output = None;
+            session.zap_result = None;
         });
-        self.save_current();
-        self.last_user_message = text.clone();
-        self.start_stream(api_key);
+        self.clear_pending(chat_id);
+        self.reset_thinking(chat_id);
+        let provider = self
+            .session(chat_id)
+            .map(|session| session.chat.provider)
+            .unwrap_or_default();
+        let key = self.key_for(provider);
+        if !deepseek::USE_FAKE_RESPONSES && key.is_none() {
+            let message = match provider {
+                Provider::DeepSeek => {
+                    "No API key set. Open settings (the cogwheel) and enter it.".to_string()
+                }
+                Provider::Gemini => {
+                    "No Gemini API key set. Open settings (the cogwheel) and enter it."
+                        .to_string()
+                }
+            };
+            self.with_session(chat_id, |session| {
+                session.status = Status::Failed(message);
+            });
+            return;
+        }
+        let api_key = key.unwrap_or_default();
+        // The one place a held note and its chips ride along with a send.
+        // Taking them empties them, so no path can add either twice. They sit
+        // after the checks above, so a send that never happens keeps them
+        // instead of eating them.
+        let (text, note_chips) = self.append_approval_note(chat_id, text);
+        // Chips the caller passed come first, then the ones held with the
+        // note. Both go ahead of the text when the request is built.
+        let mut chips = chips;
+        chips.extend(note_chips);
+        let pushed = self.with_session(chat_id, |session| {
+            if session.chat.turns.is_empty() && session.chat.name == DEFAULT_NAME {
+                session.chat.name = title_from(&text);
+            }
+            session.chat.turns.push(Turn {
+                user: text.clone(),
+                reply: String::new(),
+                auto: false,
+                auto_sent: auto_label,
+                interrupted: false,
+                chips,
+            });
+            session.last_user_message = text.clone();
+        });
+        if pushed.is_none() {
+            return;
+        }
+        self.save_session(chat_id);
+        self.start_stream(chat_id, provider, api_key);
     }
 
     /// Asks for the last reply again. The turn stays where it is and keeps
@@ -68,72 +101,138 @@ impl Controller {
     /// turn to the history. A held note is left alone: nothing is being sent
     /// that it could ride along with.
     pub fn regenerate_last_reply(&mut self) {
-        if self.is_busy() {
-            return;
-        }
-        if self.current.as_ref().is_none_or(|c| c.turns.is_empty()) {
-            return;
-        }
-        if !deepseek::USE_FAKE_RESPONSES && self.api_key.is_none() {
-            self.status = Status::Failed(
-                "No API key set. Open settings (the cogwheel) and enter it.".to_string(),
-            );
-            return;
-        }
-        let api_key = self.api_key.clone().unwrap_or_default();
-        self.clear_pending();
-        self.reset_chain_counters();
-        self.zap_result = None;
-        self.held_zap_report = None;
-        self.shell_output = None;
-        let Some(current) = self.current.as_mut() else {
+        let Some(chat_id) = self.active.clone() else {
             return;
         };
-        let Some(turn) = current.turns.last_mut() else {
+        if self.chat_busy(&chat_id) {
+            return;
+        }
+        let has_turns = self.session(&chat_id).is_some_and(|s| !s.chat.turns.is_empty());
+        if !has_turns {
+            return;
+        }
+        let provider = self
+            .session(&chat_id)
+            .map(|session| session.chat.provider)
+            .unwrap_or_default();
+        let key = self.key_for(provider);
+        if !deepseek::USE_FAKE_RESPONSES && key.is_none() {
+            let message = match provider {
+                Provider::DeepSeek => {
+                    "No API key set. Open settings (the cogwheel) and enter it.".to_string()
+                }
+                Provider::Gemini => {
+                    "No Gemini API key set. Open settings (the cogwheel) and enter it."
+                        .to_string()
+                }
+            };
+            self.with_session(&chat_id, |session| {
+                session.status = Status::Failed(message);
+            });
+            return;
+        }
+        let api_key = key.unwrap_or_default();
+        self.clear_pending(&chat_id);
+        self.reset_chain_counters(&chat_id);
+        let user = self
+            .with_session(&chat_id, |session| {
+                session.held_zap_report = None;
+                session.shell_output = None;
+                session.zap_result = None;
+                let turn = session.chat.turns.last_mut()?;
+                turn.reply.clear();
+                turn.interrupted = false;
+                turn.auto = false;
+                turn.auto_sent = None;
+                Some(turn.user.clone())
+            })
+            .flatten();
+        let Some(user) = user else {
             return;
         };
-        turn.reply.clear();
-        turn.interrupted = false;
-        turn.auto = false;
-        turn.auto_sent = None;
-        let user = turn.user.clone();
-        self.save_current();
-        self.last_user_message = user;
-        self.start_stream(api_key);
+        self.with_session(&chat_id, |session| {
+            session.last_user_message = user;
+        });
+        self.save_session(&chat_id);
+        self.start_stream(&chat_id, provider, api_key);
     }
 
-    /// Marks the app as streaming and starts a request with the history as
-    /// it stands. The turn being answered is already in place: `send_internal`
-    /// pushes a new one first, `regenerate_last_reply` reuses the last.
-    fn start_stream(&mut self, api_key: String) {
-        self.reply.clear();
-        self.status = Status::Streaming;
-        self.streaming = true;
-        let messages = self.build_api_messages();
-        self.stream_handle = Some(self.runtime.spawn(deepseek::stream_chat(
-            api_key,
-            messages,
-            self.tx.clone(),
-            self.repaint.clone(),
-        )));
+    /// The key a provider needs, when one is set.
+    fn key_for(&self, provider: Provider) -> Option<String> {
+        match provider {
+            Provider::DeepSeek => self.api_key.clone(),
+            Provider::Gemini => self.gemini_api_key.clone(),
+        }
     }
 
-    fn build_api_messages(&self) -> Vec<ApiMessage> {
-        let Some(current) = &self.current else {
-            return Vec::new();
+    /// Marks one tab as streaming and starts a request with the history as
+    /// it stands. The turn being answered is already in place.
+    fn start_stream(&mut self, chat_id: &str, provider: Provider, api_key: String) {
+        let system_prompt = self.system_prompt.clone();
+        let Some(epoch) = self
+            .with_session(chat_id, |session| {
+                session.reply.clear();
+                session.status = Status::Streaming;
+                session.streaming = true;
+                // A straggler from a cancelled task carries the old epoch.
+                session.stream_epoch += 1;
+                session.stream_epoch
+            })
+        else {
+            return;
         };
-        let mut out = Vec::with_capacity(current.turns.len() * 2 + 1);
-        if !self.system_prompt.trim().is_empty() {
-            out.push(ApiMessage::system(self.system_prompt.clone()));
-        }
-        for turn in &current.turns {
-            out.push(ApiMessage::user(expand_chips(&turn.user, &turn.chips)));
-            if !turn.reply.is_empty() {
-                out.push(ApiMessage::assistant(turn.reply.clone()));
-            }
-        }
-        out
+        let messages = match self.session(chat_id) {
+            Some(session) => build_api_messages(&session.chat, &system_prompt),
+            None => return,
+        };
+        crate::log::note(
+            "start_stream",
+            &format!(
+                "chat={chat_id} provider={provider:?} messages={} system_prompt_len={}",
+                messages.len(),
+                system_prompt.len()
+            ),
+        );
+        // One spawn shape for both backends: they take the same arguments
+        // and send the same events, so nothing downstream needs to know
+        // which one answered. The fake model is DeepSeek-shaped, so it stays
+        // on DeepSeek even for a Gemini chat while it is switched on.
+        let handle = if deepseek::USE_FAKE_RESPONSES || provider == Provider::DeepSeek {
+            self.runtime.spawn(deepseek::stream_chat(
+                api_key,
+                chat_id.to_string(),
+                epoch,
+                messages,
+                self.tx.clone(),
+                self.repaint.clone(),
+            ))
+        } else {
+            self.runtime.spawn(gemini::stream_chat(
+                api_key,
+                chat_id.to_string(),
+                epoch,
+                messages,
+                self.tx.clone(),
+                self.repaint.clone(),
+                self.gemini_gate.clone(),
+            ))
+        };
+        self.with_session(chat_id, |session| session.stream_handle = Some(handle));
     }
+}
+
+fn build_api_messages(chat: &Chat, system_prompt: &str) -> Vec<ApiMessage> {
+    let mut out = Vec::with_capacity(chat.turns.len() * 2 + 1);
+    if !system_prompt.trim().is_empty() {
+        out.push(ApiMessage::system(system_prompt.to_string()));
+    }
+    for turn in &chat.turns {
+        out.push(ApiMessage::user(expand_chips(&turn.user, &turn.chips)));
+        if !turn.reply.is_empty() {
+            out.push(ApiMessage::assistant(turn.reply.clone()));
+        }
+    }
+    out
 }
 
 fn expand_chips(user: &str, chips: &[String]) -> String {

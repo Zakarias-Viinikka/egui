@@ -11,6 +11,8 @@
 | Paste-as-attachment threshold | About 1,000 characters |
 | Storage | One JSON file per chat in <XDG_DATA_HOME or ~/.local/share>/ai_harness/chats/<id>.json |
 | API key | <config>/ai_harness/api_key (mode 0600). DEEPSEEK_API_KEY is a fallback. |
+| Gemini API key | <config>/ai_harness/gemini_api_key (mode 0600). GEMINI_API_KEY is a fallback. |
+| Gemini thinking | includeThoughts on, thinkingLevel HIGH. The model's own default is MINIMAL, which spends nothing and returns no summaries. |
 | Crate split | See architecture.md (proposal) |
 | System prompt file | <config>/ai_harness/system_prompt.md, edited from the Settings text area |
 | Default pre-approved commands | <config>/ai_harness/pre_approved_defaults.json, edited from the Settings window |
@@ -18,10 +20,11 @@
 - The DeepSeek system prompt is written and stored by the user, not in this project.
 - Zap is a black box. Changes to zap are separate work.
 - A turn is one user message plus its reply (a struct, not a flat list).
-- current is Option<Chat>. At startup the chat that was open when the app last closed
-  is reopened if it still exists, and the newest saved chat otherwise; with no saved
-  chats the main pane is empty. After deleting the current chat the main pane is empty.
-  Ctrl+N opens a new chat.
+- At startup exactly one tab opens: the chat that was in front when the app last
+  closed if it still exists, and the newest saved chat otherwise. The other chats that
+  were open are not remembered. With no saved chats the main pane says no chat is open.
+  After deleting the current chat the main pane is empty the same way. Ctrl+N opens a
+  new chat.
 - Full history is sent on every request.
 - The zap socket client inlines the frame format. The scratch working folder is
   /tmp/ai_harness_scratch. Details in zap_integration.md.
@@ -65,5 +68,9 @@
 - Regenerate is a button in the main pane's top row, not a shortcut. It redoes the last
   reply in place: the turn and its user message stay, only the reply is streamed again.
   Details in turn_flow.md and ui.md.
+- Gemini quota usage is not displayed. Reading how much is left from Google needs OAuth,
+  a Cloud project and an IAM role, which an API key alone doesn't give, and the numbers
+  are per project and unpublished. A 429 naming a per-day quota is reported in the chat
+  as used up; nothing is hardcoded or predicted.
 ## Open (ask the user, don't guess)
 None currently open.

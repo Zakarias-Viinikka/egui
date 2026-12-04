@@ -1,4 +1,5 @@
-//! Controller: owns the tokio runtime and the state the UI reads.
+//! Controller: owns the tokio runtime, the open tabs, and the state the UI
+//! reads about the tab in front.
 
 mod core;
 mod main_for_managing_chats;
@@ -9,6 +10,7 @@ mod main_for_stopping_current_work;
 mod actions_on_shell_output;
 mod actions_on_settings;
 mod actions_on_pre_approved_commands;
+mod actions_on_provider;
 mod poll;
 
-pub use self::core::{Controller, SidebarEntry, Status};
+pub use self::core::{Controller, Session, SidebarEntry, Status, TabEntry};

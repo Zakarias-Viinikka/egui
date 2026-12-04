@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 const APP_DIR: &str = "ai_harness";
 const KEY_FILE: &str = "api_key";
+const GEMINI_KEY_FILE: &str = "gemini_api_key";
 const PROMPT_FILE: &str = "system_prompt.md";
 const FONT_SIZE_FILE: &str = "font_size";
 const LAST_CHAT_FILE: &str = "last_chat";
@@ -54,6 +55,40 @@ pub fn save_api_key(key: &str) -> Result<(), String> {
         return Err("the key is empty".to_string());
     }
     let path = api_key_path().ok_or("could not find the config folder (HOME is not set)")?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)
+            .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    }
+    write_private(&path, key).map_err(|e| format!("could not write {}: {e}", path.display()))
+}
+
+pub fn gemini_api_key_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join(GEMINI_KEY_FILE))
+}
+
+/// The saved Gemini key if there is one, otherwise `GEMINI_API_KEY`.
+pub fn load_gemini_api_key() -> Option<String> {
+    if let Some(path) = gemini_api_key_path() {
+        if let Ok(text) = fs::read_to_string(&path) {
+            let key = text.trim();
+            if !key.is_empty() {
+                return Some(key.to_string());
+            }
+        }
+    }
+    std::env::var("GEMINI_API_KEY")
+        .ok()
+        .map(|key| key.trim().to_string())
+        .filter(|key| !key.is_empty())
+}
+
+pub fn save_gemini_api_key(key: &str) -> Result<(), String> {
+    let key = key.trim();
+    if key.is_empty() {
+        return Err("the key is empty".to_string());
+    }
+    let path =
+        gemini_api_key_path().ok_or("could not find the config folder (HOME is not set)")?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)
             .map_err(|e| format!("could not create {}: {e}", dir.display()))?;

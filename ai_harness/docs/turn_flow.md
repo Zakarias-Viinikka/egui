@@ -8,7 +8,8 @@ nothing pending), which sends "continue".
 ## Held note
 Text typed while the app is busy goes into the chat's approval note instead of being
 dropped: Enter in the chatbox holds it and clears the box, without stopping the stream and
-without starting a request. The note is appended to whatever the app sends to the model
+without starting a request. A big paste waiting in the composer is held with it as a chip,
+so the paste and the text go out together. The note is appended to whatever the app sends to the model
 next, after the result itself. Every send goes through the one place that appends it, so
 a zap report, a zap error report, a shell output, a format correction, a reasoning-forward,
 a read result and a manual send all carry it, and none can add it twice.
@@ -100,12 +101,14 @@ shell output panel is skipped). No match: the block goes through normal shell ap
 No cap on how many auto-approved runs fire in a row.
 
 ## Waiting popup
-When a block becomes pending and the app's window does not have the keyboard focus, the
+When a block becomes pending and the user can't already see it — the window does not have
+the keyboard focus, or the chat it belongs to is not the tab in front — the
 harness spawns ~/.local/bin/ai_harness_popup with one line: a zap block, a shell command
 or a pre-approval, whichever is waiting. The same happens when a zap denial, cancellation
 or timeout is held for a reason, since the user has to come back to type one. The focus is
 read from egui each frame, so the check is against the window as it stood at that moment.
-Nothing pops while the window is focused, where the pending block is already on screen,
+Nothing pops while the window is focused and that chat is the tab in front, where the
+pending block is already on screen,
 and nothing pops on a block restored from disk: only an arrival counts. The spawn is
 detached and its failure is logged, never sent to the model.
 ## Format errors
