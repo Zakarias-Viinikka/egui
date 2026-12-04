@@ -355,37 +355,47 @@ fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
     let mut close: Option<String> = None;
     ui.horizontal_wrapped(|ui| {
         for tab in &tabs {
-            if tab.is_active {
-                ui.selectable_label(true, egui::RichText::new(shorten(&tab.name)))
-                    .on_hover_text(tab.name.clone());
-            } else {
-                let mut text = egui::RichText::new(shorten(&tab.name));
-                if tab.busy {
-                    text = text.italics();
-                }
-                let hover = if tab.busy {
-                    format!("{} (working)", tab.name)
-                } else {
-                    tab.name.clone()
-                };
-                let response = ui.selectable_label(false, text).on_hover_text(hover);
-                if response.clicked() {
-                    switch_to = Some(tab.id.clone());
-                }
+            // A tab with nothing running is the model waiting on the user,
+            // so it gets a red edge and stands out from the busy ones.
+            let mut frame = egui::Frame::group(ui.style());
+            if !tab.busy {
+                frame.stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(200, 60, 60));
             }
-            let closable = !tab.busy;
-            if ui
-                .add_enabled(closable, egui::Button::new("×").small())
-                .on_hover_text(if closable {
-                    "Close this tab. The chat stays saved."
-                } else {
-                    "Working. Stop it before closing."
-                })
-                .clicked()
-            {
-                close = Some(tab.id.clone());
-            }
-            ui.add_space(6.0);
+            frame.show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if tab.is_active {
+                        ui.selectable_label(true, egui::RichText::new(shorten(&tab.name)))
+                            .on_hover_text(tab.name.clone());
+                    } else {
+                        let mut text = egui::RichText::new(shorten(&tab.name));
+                        if tab.busy {
+                            text = text.italics();
+                        }
+                        let hover = if tab.busy {
+                            format!("{} (working)", tab.name)
+                        } else {
+                            tab.name.clone()
+                        };
+                        let response = ui.selectable_label(false, text).on_hover_text(hover);
+                        if response.clicked() {
+                            switch_to = Some(tab.id.clone());
+                        }
+                    }
+                    let closable = !tab.busy;
+                    if ui
+                        .add_enabled(closable, egui::Button::new("×").small())
+                        .on_hover_text(if closable {
+                            "Close this tab. The chat stays saved."
+                        } else {
+                            "Working. Stop it before closing."
+                        })
+                        .clicked()
+                    {
+                        close = Some(tab.id.clone());
+                    }
+                });
+            });
+            ui.add_space(4.0);
         }
         if ui.button("+").on_hover_text("New tab").clicked() {
             controller.new_chat();
@@ -614,6 +624,26 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
         state.input.clear();
         state.pending_chips.clear();
         controller.new_chat();
+    }
+    // Ctrl+1 to Ctrl+5 bring the tab in that position forward. A slot with
+    // no tab behind it does nothing, so the keys stay harmless with one tab
+    // open.
+    for (slot, key) in [
+        egui::Key::Num1,
+        egui::Key::Num2,
+        egui::Key::Num3,
+        egui::Key::Num4,
+        egui::Key::Num5,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key)) {
+            let id = controller.tabs().get(slot).map(|tab| tab.id.clone());
+            if let Some(id) = id {
+                controller.select_chat(&id);
+            }
+        }
     }
     // Checked before plain Ctrl+S: `consume_key` ignores an extra Shift, so
     // this has to claim Ctrl+Shift+S first or the plain shortcut would eat

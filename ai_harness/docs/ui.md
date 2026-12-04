@@ -5,7 +5,9 @@ drawn as selected and a + at the end that opens a new chat in a new tab. Clickin
 brings it forward; switching does not stop anything, so a background tab keeps streaming,
 keeps its shell running and can put a block in front of the user, which pops up; see
 turn_flow.md. A tab that is working draws in italics and its x is disabled, since closing
-it would orphan its stream, its shell process or a chain waiting in zapgui. The x closes
+it would orphan its stream, its shell process or a chain waiting in zapgui. A tab with
+nothing running is waiting on the user and draws inside a 1 px red border, the tab in
+front and an empty new chat included; a working tab has no border. The x closes
 the tab and leaves the chat saved; the sidebar still lists it.
 Each tab keeps its own chatbox text, chips, open history view, deny reason and preview
 windows, so switching tabs never carries half-typed text into another chat. The sidebar's
@@ -141,6 +143,7 @@ background and text highlight on hover, and the cursor switches to a pointing ha
 | Ctrl+F | Focus the chatbox (leaves an old-turn view) |
 | Ctrl+W | Send rephrase: the model redoes its last reply in plainer words |
 | Ctrl+N | New chat |
+| Ctrl+1 to Ctrl+5 | Bring the tab in that position forward, when there is one |
 ## Scroll areas
 Every scroll area has an explicit id_salt (egui's debug-build ID-clash warning otherwise)
 and a height cap, so a runaway piece of content is at worst slightly ugly, not a broken

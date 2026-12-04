@@ -155,6 +155,13 @@ impl Controller {
                     session.format_error_count = 0;
                     session.read_count = 0;
                 });
+                if !is_reasoning_only {
+                    // The model said its piece and nothing is running, so the
+                    // chat now waits on the user. Same rule as a pending
+                    // block, so a reply landing in a background tab or an
+                    // unfocused window isn't missed.
+                    self.notify_if_not_visible(&chat_id, "the model is waiting for your reply");
+                }
                 if is_reasoning_only {
                     let count = self
                         .with_session(&chat_id, |session| {

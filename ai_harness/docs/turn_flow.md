@@ -105,7 +105,9 @@ When a block becomes pending and the user can't already see it — the window do
 the keyboard focus, or the chat it belongs to is not the tab in front — the
 harness spawns ~/.local/bin/ai_harness_popup with one line: a zap block, a shell command
 or a pre-approval, whichever is waiting. The same happens when a zap denial, cancellation
-or timeout is held for a reason, since the user has to come back to type one. The focus is
+or timeout is held for a reason, since the user has to come back to type one, and when a
+plain-text reply ends a turn, since that leaves the chat waiting on the user with nothing
+on screen to say so. One popup per turn end. The focus is
 read from egui each frame, so the check is against the window as it stood at that moment.
 Nothing pops while the window is focused and that chat is the tab in front, where the
 pending block is already on screen,
