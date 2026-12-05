@@ -38,7 +38,13 @@ impl Controller {
                 session.shell_output.take()
             })
             .flatten();
-        if let Some(text) = queued_output {
+        if let Some(mut text) = queued_output {
+            // An empty message makes Gemini drop the user turn, leaving the
+            // request ending on a model turn (400). A silent success still
+            // has to tell the model something.
+            if text.trim().is_empty() {
+                text = "(no output, exit 0)".to_string();
+            }
             self.send_internal(chat_id, text, Some("shell output".to_string()), Vec::new());
         }
     }

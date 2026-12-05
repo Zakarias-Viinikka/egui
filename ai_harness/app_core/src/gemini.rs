@@ -344,8 +344,12 @@ async fn attempt_once(
     if finish.reason != "STOP" {
         // A refusal arrives as an ordinary end of stream with no text, so
         // without this it shows as an empty reply. The reason and Google's
-        // own finishMessage say what happened. Retrying the same request
-        // would be refused the same way, so this is not retryable.
+        // own finishMessage say what happened. A refusal would be refused
+        // the same way again, so it is not retryable. MALFORMED_RESPONSE is
+        // the model producing output the API can't parse, which is sampling
+        // luck rather than a verdict on the request, so it gets retried. The
+        // partial text is dropped by Restart before the next attempt.
+        let retryable = finish.reason == "MALFORMED_RESPONSE";
         let mut message = format!("Gemini ended the reply early with {}.", finish.reason);
         if let Some(detail) = finish.message {
             message.push(' ');
@@ -354,7 +358,7 @@ async fn attempt_once(
         crate::log::note("gemini::attempt_once", &message);
         return Err(Failure {
             message,
-            retryable: false,
+            retryable,
             retry_after: None,
         });
     }

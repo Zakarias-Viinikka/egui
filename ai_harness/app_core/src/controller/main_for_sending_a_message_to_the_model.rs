@@ -69,7 +69,12 @@ impl Controller {
         // Taking them empties them, so no path can add either twice. They sit
         // after the checks above, so a send that never happens keeps them
         // instead of eating them.
-        let (text, note_chips) = self.append_approval_note(chat_id, text);
+        let (mut text, note_chips) = self.append_approval_note(chat_id, text);
+        // Gemini drops a user turn with no text, which leaves the request
+        // ending on a model turn (400). Chips count as content.
+        if text.trim().is_empty() && chips.is_empty() && note_chips.is_empty() {
+            text = "(empty message)".to_string();
+        }
         // Chips the caller passed come first, then the ones held with the
         // note. Both go ahead of the text when the request is built.
         let mut chips = chips;
