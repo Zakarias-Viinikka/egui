@@ -1798,7 +1798,7 @@ fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
                 frame.fill = egui::Color32::from_rgb(26, 28, 34);
                 frame.stroke =
                     egui::Stroke::new(1.0, egui::Color32::from_gray(80));
-                frame.show(ui, |ui| {
+                let block = frame.show(ui, |ui| {
                     ui.horizontal(|ui| {
                         if !lang.is_empty() {
                             ui.weak(egui::RichText::new(&lang).small());
@@ -1818,13 +1818,32 @@ fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
                     // being able to read it.
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(code)
+                            egui::RichText::new(code.clone())
                                 .monospace()
                                 .size(mono * REPLY_FONT_SCALE),
                         )
                         .wrap_mode(egui::TextWrapMode::Wrap),
                     );
                 });
+                // The box can be taller than the window, and its copy button
+                // sits at the top of it. Once that top scrolls out of view
+                // the button goes with it, so a second one is drawn pinned to
+                // whatever part of the box is still on screen.
+                let box_rect = block.response.rect;
+                let clip = ui.clip_rect();
+                let visible = box_rect.intersect(clip);
+                if box_rect.top() < clip.top() - 1.0 && visible.height() > 28.0 {
+                    let size = egui::vec2(44.0, 20.0);
+                    let pos = egui::pos2(visible.right() - size.x - 6.0, visible.top() + 6.0);
+                    let button =
+                        egui::Button::new(egui::RichText::new("copy").small()).small();
+                    if ui
+                        .put(egui::Rect::from_min_size(pos, size), button)
+                        .clicked()
+                    {
+                        ui.ctx().copy_text(code.clone());
+                    }
+                }
             }
         }
     }
