@@ -45,6 +45,14 @@ Known gaps:
 - Tabs are memory only: which chats were open is not saved, so startup reopens just the
   chat that was in front. Closing a tab that is working is refused.
 ## Log
+### 2026-12-01: The reply no longer bounces when the pinned copy button shows
+- Done: the pinned copy button over a code block taller than the reply area is drawn
+  in a child ui on the button's own rect. It used to be drawn with ui.put, which moves
+  the reply's layout cursor to the button, so everything after the code block was laid
+  out on top of it and the content height changed every frame. With stick_to_bottom on
+  the reply area, the new height pulled the offset to a new bottom each frame, which is
+  the violent flicker seen while scrolling to the end of a page ending in a code block.
+- Left: not compiled or run yet.
 ### 2026-12-01: Gemini requests spaced out, a refusal reported
 - Done: every Gemini request waits until 15 seconds have passed since the last one went
   out, retries included. The wait sits inside the one-permit gate, so it paces the whole

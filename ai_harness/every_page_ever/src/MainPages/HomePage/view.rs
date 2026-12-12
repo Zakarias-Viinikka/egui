@@ -1835,12 +1835,23 @@ fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
                 if box_rect.top() < clip.top() - 1.0 && visible.height() > 28.0 {
                     let size = egui::vec2(44.0, 20.0);
                     let pos = egui::pos2(visible.right() - size.x - 6.0, visible.top() + 6.0);
+                    let rect = egui::Rect::from_min_size(pos, size);
+                    // A child ui instead of ui.put: put moves the reply's cursor
+                    // to the pinned button, so everything drawn after the code
+                    // block lands on top of it and the content height changes
+                    // every frame, which the reply area answers by re-sticking
+                    // to a new bottom. A child ui draws and senses without
+                    // taking space in the parent.
+                    let mut pinned = ui.new_child(
+                        egui::UiBuilder::new().max_rect(rect).layout(
+                            egui::Layout::centered_and_justified(
+                                egui::Direction::TopDown,
+                            ),
+                        ),
+                    );
                     let button =
                         egui::Button::new(egui::RichText::new("copy").small()).small();
-                    if ui
-                        .put(egui::Rect::from_min_size(pos, size), button)
-                        .clicked()
-                    {
+                    if pinned.add(button).clicked() {
                         ui.ctx().copy_text(code.clone());
                     }
                 }
