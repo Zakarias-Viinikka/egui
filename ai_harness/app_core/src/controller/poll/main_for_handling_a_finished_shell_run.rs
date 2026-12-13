@@ -39,9 +39,8 @@ impl Controller {
             })
             .flatten();
         if let Some(mut text) = queued_output {
-            // An empty message makes Gemini drop the user turn, leaving the
-            // request ending on a model turn (400). A silent success still
-            // has to tell the model something.
+            // A silent success still has to tell the model something, so the
+            // turn it answers isn't empty.
             if text.trim().is_empty() {
                 text = "(no output, exit 0)".to_string();
             }

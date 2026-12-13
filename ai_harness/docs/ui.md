@@ -25,14 +25,15 @@ is empty and there is no chatbox until New chat + or Ctrl+N.
   delete acts at once, with no confirmation. New and select are never blocked; deleting
   is blocked for a chat that is still working, on any tab.
 - **Main pane:** shows only the latest turn. Top right: Copy reply, Regenerate and a weak
-  label reading context: N turns, followed by the provider. For a Gemini chat the label
-  continues "· Gemini · M/500 requests today", the locally counted sent requests against
-  the free tier's daily cap (see decisions.md). It is one number for every chat. Regenerate asks the model to redo its last reply: the turn stays and only its
+  label reading context: N turns · Gemini searches: M/500 today, the locally counted
+  searches sent against the free tier's daily cap (see decisions.md). It is one number for
+  every chat. Regenerate asks the model to redo its last reply: the turn stays and only its
   reply is streamed again. It is disabled while the app is busy and when there are no turns.
   The reply scroll area fills the space above the bottom panel.
 - **Right column:** one row per turn, scrolled to the newest. An interrupted turn shows a x
   after its number. Clicking a row shows that turn read-only with a Go back button and the
-  same context label; the chatbox is hidden meanwhile.
+  same context label; the chatbox is hidden meanwhile. The newest turn is the exception:
+  clicking it leaves the history view, since the main pane already shows it.
 ### Main pane bottom panel
 The model's reply draws a fifteenth larger than the rest of the UI, prose and code
 alike, read from the current style so it follows the font size setting. A fenced code
@@ -55,8 +56,10 @@ spinner, held note, Stop button (while busy), chatbox.
 - Reply that was an auto-run read: right-column row reads N (dot) read, dimmed, with a thin
   grey dashed border; the history view heading is "Assistant (auto-run read, no approval)".
 - User message written by the app: amber line "auto-sent by the app: label" above it in
-  the main pane, N (dot) auto-sent in the right column, "App, auto-sent (label)" in the
-  history view.
+  the main pane, N (dot) auto-sent in the right column, and in the history view a folded
+  row reading "App, auto-sent (label) — click to show" that opens and folds the message on
+  click. The reply under it always draws in full. The open state is per turn and lasts
+  until the tab is switched away from.
 - Auto-run turns have a dashed border.
 ## Chatbox
 - Enter sends. While the app is busy it holds the text instead, in the chatbox's held
@@ -99,8 +102,8 @@ is waiting does not lose it: on restart it draws again, header and footer includ
 the model had just sent it. Nothing runs on restore — a shell block still waits for
 Approve, and a zap block is only sent to zapgui when Approved.
 
-A framed box with an opaque fill tinted to its accent: Zap blue, Shell amber. 1.5 px
-accent stroke. Title row is a big, bold, centered heading (Zap or Shell) tinted to the
+A framed box with an opaque fill tinted to its accent: Zap blue, Shell amber, Web search
+a paler blue. 1.5 px accent stroke. Title row is a big, bold, centered heading (Zap or Shell) tinted to the
 accent; the Shell title also carries a small terminal icon to the left of the word. Body
 is monospace, wrapped. Bodies over 12 lines scroll in an area capped at 180 pt; shorter
 ones draw as a plain label.
@@ -116,6 +119,10 @@ the caret as the box appears. Enter, Ctrl+Space or Send sends the report with th
 after it as a separate paragraph; Dismiss, or Esc, sends it with no reason. The typed note
 is cleared either way. The box lives in memory only, like the shell output, and is cleared
 on send, New chat, chat select and deleting the current chat.
+## Web search
+While a search is out, the bottom panel shows a spinner with "searching the web...". It
+keeps the chat busy: the Stop button is there, and Stop drops the search. A failure draws
+in the red status line above everything else and nothing is sent to the model.
 ## Shell output
 Two states. Running: the group reads "shell running" with a spinner and "Esc to interrupt"
 on the right, with live output streaming into a scroll area capped at 180 pt, stuck to the

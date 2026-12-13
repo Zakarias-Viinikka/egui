@@ -12,6 +12,10 @@ pub const PROPOSE_MARKER: &str = "€€";
 /// Marker for a list-pre-approvals block.
 pub const LIST_MARKER: &str = "§§";
 
+/// Marker for a websearch block. Not one of the special Unicode ones: it is
+/// an ordinary tagged line, so it reads as what it does.
+pub const WEBSEARCH_MARKER: &str = "<websearch>";
+
 /// A parsed reply. Saved with a chat when it is waiting for approval, so a
 /// pending block survives a restart; every variant round-trips through a
 /// chat file.
@@ -22,6 +26,9 @@ pub enum Reply {
     Shell(String),
     ProposePreApprove(String),
     ListPreApprovals,
+    /// A research prompt to hand to Gemini's web search. The answer comes
+    /// back as a plain user message.
+    WebSearch(String),
     FormatError(String),
 }
 
@@ -77,6 +84,7 @@ pub fn parse_with_header(text: &str) -> ParsedReply {
             SHELL_MARKER => marks.push((i, Marker::Shell)),
             PROPOSE_MARKER => marks.push((i, Marker::Propose)),
             LIST_MARKER => marks.push((i, Marker::List)),
+            WEBSEARCH_MARKER => marks.push((i, Marker::WebSearch)),
             _ => {}
         }
     }
@@ -139,6 +147,14 @@ pub fn parse_with_header(text: &str) -> ParsedReply {
         Marker::Shell => Reply::Shell(block),
         Marker::Propose => Reply::ProposePreApprove(block),
         Marker::List => Reply::ListPreApprovals,
+        // The prompt is free text, so only a body that was fenced is
+        // stripped; the block is otherwise the research prompt as written.
+        // An empty one has nothing to search for, so it goes back to the
+        // model as a format error rather than to the user as a decision.
+        Marker::WebSearch if block.trim().is_empty() => Reply::FormatError(
+            "a websearch block needs a research prompt inside it".to_string(),
+        ),
+        Marker::WebSearch => Reply::WebSearch(block),
     };
     ParsedReply { header, reply, footer }
 }
@@ -149,6 +165,7 @@ enum Marker {
     Shell,
     Propose,
     List,
+    WebSearch,
 }
 
 impl Marker {
@@ -158,6 +175,7 @@ impl Marker {
             Marker::Shell => SHELL_MARKER,
             Marker::Propose => PROPOSE_MARKER,
             Marker::List => LIST_MARKER,
+            Marker::WebSearch => WEBSEARCH_MARKER,
         }
     }
 }
@@ -189,7 +207,11 @@ fn strip_fence(text: &str) -> Option<String> {
 fn has_marker(text: &str) -> bool {
     text.lines().any(|l| {
         let l = l.trim();
-        l == ZAP_MARKER || l == SHELL_MARKER || l == PROPOSE_MARKER || l == LIST_MARKER
+        l == ZAP_MARKER
+            || l == SHELL_MARKER
+            || l == PROPOSE_MARKER
+            || l == LIST_MARKER
+            || l == WEBSEARCH_MARKER
     })
 }
 
@@ -240,6 +262,30 @@ mod tests {
             parse("€€\necho hi\n§§"),
             Reply::FormatError(_)
         ));
+    }
+
+    #[test]
+    fn lone_websearch_block() {
+        assert_eq!(
+            parse("<websearch>\nwhat changed in Rust 1.90\n<websearch>"),
+            Reply::WebSearch("what changed in Rust 1.90".into())
+        );
+    }
+
+    #[test]
+    fn empty_websearch_is_format_error() {
+        assert!(matches!(
+            parse("<websearch>\n\n<websearch>"),
+            Reply::FormatError(_)
+        ));
+    }
+
+    #[test]
+    fn websearch_header_and_footer() {
+        let parsed = parse_with_header("looking this up\n<websearch>\nq\n<websearch>\ndone");
+        assert_eq!(parsed.header.as_deref(), Some("looking this up"));
+        assert_eq!(parsed.reply, Reply::WebSearch("q".into()));
+        assert_eq!(parsed.footer.as_deref(), Some("done"));
     }
 
     #[test]

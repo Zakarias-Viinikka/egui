@@ -17,11 +17,14 @@ Works:
 - Parser with header and footer around a block; pending block fills the central pane
   with the header above the command, the footer below, buttons pinned at the bottom.
 - Approve/deny, zap through zapgui, shell flow (live output, Esc/Ctrl+S interrupts).
-- Caps: 3 format errors, 20 auto-reads, 3 zap errors, 2 empty replies. Stop saves the
+- Caps: 3 format errors, 35 auto-reads, 3 zap errors, 2 empty replies. Stop saves the
   partial reply (turn marked interrupted), focuses the chatbox. Full history sent each
   request. Auto-sent labels: zap report, zap error report, zap denied, zap cancelled,
   pre-approval list, shell output, reasoning forwarded, format correction.
 - Pre-approved shell commands: propose block, list block, per-chat list, Commands window.
+- Websearch block: the prompt waits for approval, then Gemini searches the web and the
+  answer comes back as a plain user message with the source URLs. No fake trigger for it;
+  it needs a real Gemini key.
 - rg routes as Frame::RgRun with the model's first absolute path as cwd. retry and last
   route as plain text Request frames and read stream-framed replies like a chain does.
   Both ask for approval first; they are sent straight through only when they follow a
@@ -45,6 +48,36 @@ Known gaps:
 - Tabs are memory only: which chats were open is not saved, so startup reopens just the
   chat that was in front. Closing a tab that is working is refused.
 ## Log
+### 2026-12-13: The latest turn leaves the history view, app messages fold
+- Done: clicking the newest turn in the right column closes the history view instead of
+  opening a read-only copy of what the main pane is already showing, which also covers a
+  reply that is still streaming. Clicking any older turn opens it as before.
+- Done: in the history view an app-written message (its auto-sent label is set) draws
+  folded to one row, "App, auto-sent (label) — click to show", which toggles. The reply
+  under it always draws in full. The open set is per tab and per turn, kept with the rest
+  of the composer state, so switching tabs drops it.
+- Done: an open history turn that is no longer an old turn falls back to the live view.
+- Left: not compiled or run yet.
+### 2026-12-13: Gemini becomes a websearch block
+- Done: the provider is gone. `Provider`, `Chat.provider`, `actions_on_provider.rs`, the
+  chooser line above the chatbox and the provider branch in the send path are all
+  removed; every request goes to DeepSeek. Chat files that still carry a provider key
+  load fine, since nothing reads it.
+- Done: `handover.rs`, `Chat.handover_at` and the handover paths in `build_api_messages`
+  are removed with it. History is sent in full again.
+- Done: a fifth block, `<websearch>`, alone on its own line at both ends. The body is a
+  research prompt in the model's own words; an empty body is a format error.
+- Done: it always waits for approval and has no cap. Approving starts `gemini::search`,
+  which puts the prompt and Google's search tool in one generateContent call, and the
+  answer comes back on its own channel as a plain user message labelled "web search",
+  with the grounding URLs appended. A chat counts as busy while a search is out; Stop,
+  a manual send and Regenerate all drop it through the epoch.
+- Done: `gemini.rs` is no longer a streaming chat client. The retry schedule, the 15
+  second spacing, the daily counter and the finishReason check stay, and the request
+  body now carries `tools: [google_search]`. The note telling Gemini to search, answer
+  and list its URLs is hardcoded there.
+- Left: not compiled or run yet. The search tool's field name and the grounding chunk
+  shape are written from the API docs, not from a live response.
 ### 2026-12-01: The reply no longer bounces when the pinned copy button shows
 - Done: the pinned copy button over a code block taller than the reply area is drawn
   in a child ui on the button's own rect. It used to be drawn with ui.put, which moves

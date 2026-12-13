@@ -1,5 +1,5 @@
 use crate::Modals::settings::SettingsModal;
-use app_core::chat::{Provider, Turn};
+use app_core::chat::Turn;
 use app_core::controller::{Controller, Status};
 use app_core::reply::Reply;
 use eframe::egui;
@@ -43,6 +43,9 @@ pub struct HomePageState {
     renaming: Option<RenameState>,
     focus_chatbox: bool,
     viewing_turn: Option<usize>,
+    /// Turns whose app-written message is opened in the history view. A turn
+    /// that isn't in here draws that message folded to a single row.
+    expanded_auto: std::collections::HashSet<usize>,
     show_triggers: bool,
     show_commands: bool,
     /// A snapshot of the full reasoning trace, open in a window. None means
@@ -77,6 +80,7 @@ struct SavedTabUi {
     input: String,
     pending_chips: Vec<String>,
     viewing_turn: Option<usize>,
+    expanded_auto: std::collections::HashSet<usize>,
     deny_reason_open: bool,
     deny_reason: String,
     zap_note: String,
@@ -104,6 +108,7 @@ impl HomePageState {
                 input: std::mem::take(&mut self.input),
                 pending_chips: std::mem::take(&mut self.pending_chips),
                 viewing_turn: self.viewing_turn.take(),
+                expanded_auto: std::mem::take(&mut self.expanded_auto),
                 deny_reason_open: self.deny_reason_open,
                 deny_reason: std::mem::take(&mut self.deny_reason),
                 zap_note: std::mem::take(&mut self.zap_note),
@@ -117,6 +122,7 @@ impl HomePageState {
         self.input.clear();
         self.pending_chips.clear();
         self.viewing_turn = None;
+        self.expanded_auto.clear();
         self.deny_reason_open = false;
         self.deny_reason.clear();
         self.zap_note.clear();
@@ -129,6 +135,7 @@ impl HomePageState {
                 self.input = saved.input;
                 self.pending_chips = saved.pending_chips;
                 self.viewing_turn = saved.viewing_turn;
+                self.expanded_auto = saved.expanded_auto;
                 self.deny_reason_open = saved.deny_reason_open;
                 self.deny_reason = saved.deny_reason;
                 self.zap_note = saved.zap_note;
@@ -687,7 +694,9 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
     }
     if let Some(index) = state.viewing_turn {
         let n = controller.turns().len();
-        if index < n {
+        // A turn that is no longer an old one falls back to the live view:
+        // the latest turn, or a chat that lost turns since the click.
+        if index + 1 < n {
             // Cloned so the reset button can call back into the controller
             // while the turn is still drawn.
             let turn = controller.turns()[index].clone();
@@ -812,22 +821,14 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                 controller.regenerate_last_reply();
             }
             let n = controller.turns().len();
-            let provider_note = match controller.provider() {
-                Provider::DeepSeek => String::new(),
-                Provider::Gemini => {
-                    // Checks for a new day at most once per frame, and only
-                    // touches the disk when the date has changed.
-                    app_core::usage::refresh();
-                    format!(
-                        " · Gemini · {}/{} requests today",
-                        controller.gemini_requests_today(),
-                        app_core::usage::DAILY_LIMIT
-                    )
-                }
-            };
+            // Checks for a new day at most once per frame, and only touches
+            // the disk when the date has changed.
+            app_core::usage::refresh();
             ui.weak(format!(
-                "context: {n} turn{}{provider_note}",
-                if n == 1 { "" } else { "s" }
+                "context: {n} turn{} · Gemini searches: {}/{} today",
+                if n == 1 { "" } else { "s" },
+                controller.gemini_requests_today(),
+                app_core::usage::DAILY_LIMIT
             ));
         });
     });
@@ -887,6 +888,12 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                     ui.weak("zap running...");
                 });
             }
+            if controller.web_search_running() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak("searching the web...");
+                });
+            }
             // Text being held to ride along with a result. Visible the whole
             // time it is held, with an x that puts it back in the chatbox,
             // so it can't disappear into something the user didn't expect.
@@ -914,12 +921,7 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
                 }
             }
             });
-            // Only while the chat can still change backend: once a message
-            // has gone out, the provider is fixed and the line would just be
-            // noise (the turn counter in the top row carries it instead).
-            if controller.provider_is_choosable() {
-                draw_provider_chooser(ui, controller);
-            }
+
             match chatbox(ui, state, busy) {
                 ChatboxAction::None => {}
                 ChatboxAction::Hold(text, chips) => {
@@ -1034,26 +1036,6 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
         });
 }
 
-/// The line above the chatbox saying which backend a fresh chat will use,
-/// with a button to switch it. Drawn only while the chat has no turns.
-fn draw_provider_chooser(ui: &mut egui::Ui, controller: &mut Controller) {
-    let provider = controller.provider();
-    ui.horizontal(|ui| {
-        ui.weak(format!("This chat will use {}.", provider.label()));
-        let other = match provider {
-            Provider::DeepSeek => Provider::Gemini,
-            Provider::Gemini => Provider::DeepSeek,
-        };
-        if ui
-            .button(format!("Set {} instead", other.label()))
-            .on_hover_text("Only possible before the chat's first message.")
-            .clicked()
-        {
-            controller.set_provider(other);
-        }
-    });
-    ui.add_space(4.0);
-}
 
 /// The height the chatbox takes at its default size: the rows it asks for, in
 /// its own font, plus the frame drawn around it. The bottom panel is held to
@@ -1310,7 +1292,11 @@ fn draw_turn_list(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Con
                 ));
             }
             if response.inner {
-                state.viewing_turn = Some(index);
+                // The latest turn is already what the main pane shows, so
+                // clicking it leaves the history view instead of opening a
+                // read-only copy of the reply that is still being streamed.
+                let is_latest = index + 1 == turns.len();
+                state.viewing_turn = if is_latest { None } else { Some(index) };
                 state.reset_confirm = false;
             }
         }
@@ -1376,12 +1362,38 @@ fn draw_history_turn(
         draw_sent_chips(ui, &turn.chips, &mut state.chip_preview);
         ui.add_space(4.0);
     }
-    ui.weak(match &turn.auto_sent {
-        Some(label) => format!("App, auto-sent ({label})"),
-        None => "You".to_string(),
-    });
-    ui.add_space(4.0);
-    ui.label(&turn.user);
+    // A message the app wrote was not typed by the user and is often long, so
+    // it starts folded: one row naming what it was, which clicking opens or
+    // folds again. A message the user typed always draws in full.
+    match &turn.auto_sent {
+        Some(label) => {
+            let expanded = state.expanded_auto.contains(&index);
+            let hint = if expanded { "click to hide" } else { "click to show" };
+            let row = ui
+                .selectable_label(
+                    false,
+                    egui::RichText::new(format!("App, auto-sent ({label}) — {hint}"))
+                        .weak(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if row.clicked() {
+                if expanded {
+                    state.expanded_auto.remove(&index);
+                } else {
+                    state.expanded_auto.insert(index);
+                }
+            }
+            if expanded {
+                ui.add_space(4.0);
+                ui.label(&turn.user);
+            }
+        }
+        None => {
+            ui.weak("You");
+            ui.add_space(4.0);
+            ui.label(&turn.user);
+        }
+    }
     ui.add_space(8.0);
     ui.weak(if turn.auto {
         "Assistant (auto-run read, no approval)"
@@ -1497,6 +1509,13 @@ fn draw_pending(
                 )
             }
         }
+        Reply::WebSearch(prompt) => (
+            "Web search",
+            prompt.as_str(),
+            egui::Color32::from_rgb(160, 200, 255),
+            egui::Color32::from_rgb(24, 32, 46),
+            false,
+        ),
         _ => return,
     };
     let mut frame = egui::Frame::group(ui.style());

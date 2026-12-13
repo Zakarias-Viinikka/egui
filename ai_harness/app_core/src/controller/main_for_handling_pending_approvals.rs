@@ -70,6 +70,10 @@ impl Controller {
                     }
                 }
             }
+            Reply::WebSearch(prompt) => {
+                self.hold_approval_note(&chat_id, note);
+                self.start_web_search(&chat_id, prompt);
+            }
             Reply::ProposePreApprove(command) => {
                 let command = command.trim().to_string();
                 if command.is_empty() {

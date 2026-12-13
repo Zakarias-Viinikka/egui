@@ -5,14 +5,16 @@
 | Zap / shell markers | The two-character markers defined in reply.rs (see reply_format.md) |
 | Zap error retry cap | 3 in a row |
 | Format error cap | 3 in a row (decided) |
-| Read chain cap | 10 requests in a row (decided) |
+| Read chain cap | 35 requests in a row (decided) |
 | Empty denial | Sends "denied, not run" |
 | Thinking snippet interval | About 1.5 seconds |
 | Paste-as-attachment threshold | About 1,000 characters |
 | Storage | One JSON file per chat in <XDG_DATA_HOME or ~/.local/share>/ai_harness/chats/<id>.json |
 | API key | <config>/ai_harness/api_key (mode 0600). DEEPSEEK_API_KEY is a fallback. |
 | Gemini API key | <config>/ai_harness/gemini_api_key (mode 0600). GEMINI_API_KEY is a fallback. |
-| Gemini thinking | includeThoughts on, thinkingLevel HIGH. The model's own default is MINIMAL, which spends nothing and returns no summaries. |
+| Websearch marker | The literal tag <websearch>, alone on its own line, both ends |
+| Websearch approval | Always needs the user's approval, like a shell block |
+| Websearch cap | None |
 | Gemini retries | 6 tries, waits of 2s, 10s, 30s, 1 min, 5 min between them. A server-named delay wins over the schedule, capped at 5 min. |
 | Gemini request spacing | 15 seconds between one request going out and the next, retries included and counted from the last request rather than from the reply. |
 | Crate split | See architecture.md (proposal) |
@@ -27,13 +29,20 @@
   were open are not remembered. With no saved chats the main pane says no chat is open.
   After deleting the current chat the main pane is empty the same way. Ctrl+N opens a
   new chat.
-- History is sent in full on every request, with one exception. A Gemini chat hands over
-  once it passes 50 turns since the last handover: from then until the next handover the
-  model is given turn 0, the NOTE from app_core/handover.rs, and the turns from the
-  handover point onward. Turn 0 stays because it is where the project root and the file
-  layout were given; losing it is what made the model ask for paths it had already been
-  told. The saved chat keeps every turn, so the UI still shows them all. DeepSeek never
-  hands over. Details in architecture.md and handover.rs.
+- History is sent in full on every request. There is one model backend.
+- Gemini is not a chat backend. It is reached only through the websearch block: the model
+  writes a research prompt, the user approves it, Gemini searches the web and answers, and
+  the answer goes back as a plain user message. No chat has a provider, and a saved chat
+  carries no field for one, so an older chat file's provider key is simply unread.
+- A websearch block's body is free text: the research prompt in the model's own words.
+  The note that tells Gemini to search and answer, and to end with its URLs, is hardcoded
+  in gemini.rs, the way the handover note used to be. It is the app's own bookkeeping, not
+  a prompt the user writes.
+- The answer keeps the pages the search grounded on, appended as a list of URLs under the
+  text. Those are the pages Google actually used, which are worth more than any list the
+  model writes itself.
+- The websearch block runs on approve and is what spends a Gemini request. A chat counts
+  as busy while one runs, so nothing else can be sent on it. Details in turn_flow.md.
 - The zap socket client inlines the frame format. The scratch working folder is
   /tmp/ai_harness_scratch. Details in zap_integration.md.
 - Fake responses stay on until the API key is wired (USE_FAKE_RESPONSES in deepseek.rs).
@@ -71,32 +80,34 @@
 - The pending block fills the central pane while it exists. Sidebar, right column and
   chatbox stay.
 - Copy reply button in the main pane and the history view.
+- Clicking the latest turn in the right column leaves the history view rather than opening
+  a read-only copy of what the main pane already shows. Clicking any other turn opens it.
+- In the history view an app-written message draws folded to one row naming its label, and
+  clicking that row opens or folds it. The reply under it always draws in full. The open
+  state is per tab and per turn, and is dropped when the tab is switched away from.
 - Ctrl+Shift inserts a linebreak in the chatbox. Plain Enter sends. Ctrl+Space with text
   in the chatbox sends the text; with an empty chatbox it sends "continue".
 - Regenerate is a button in the main pane's top row, not a shortcut. It redoes the last
   reply in place: the turn and its user message stay, only the reply is streamed again.
   Details in turn_flow.md and ui.md.
 - Gemini requests are spaced 15 seconds apart. The intent is that a chain which keeps
-  asking for more runs in the background while the user does something else, rather than
-  in a burst they sit and wait on. The wait is held inside the provider's one-permit gate,
-  so it delays the tab that is asking and every tab queued behind it, not only the
-  request itself. Stop during the wait sends nothing and counts nothing.
-- A Gemini reply that ends with a finishReason other than STOP is shown as a failure with
-  that reason and Google's own finishMessage, never as an empty reply. A refusal arrives
-  as an ordinary end of stream with no text, so without this the app shows a blank reply
-  and the user has no way to tell what happened. It is not retried: the same request is
+  asking for more searches runs in the background while the user does something else,
+  rather than in a burst they sit and wait on. The wait is held inside the one-permit
+  gate, so it delays the search that is asking and every search queued behind it, not only
+  the request itself. Stop during the wait sends nothing and counts nothing.
+- A Gemini answer that ends with a finishReason other than STOP is shown as a failure with
+  that reason and Google's own finishMessage, never as an empty answer. A refusal arrives
+  as an ordinary response with no text, so without this the app shows a blank answer and
+  the user has no way to tell what happened. It is not retried: the same request is
   refused the same way. It also cannot say which words tripped the filter, because Google
-  does not name them.
-- A Gemini attempt that fails after text reached the UI is retried anyway. The app
-  discards what that attempt streamed and shows the new attempt from nothing, so the
-  reply is regenerated rather than duplicated. This applies to a stream that ends before
-  the model says it is done as well. Details in gemini.rs.
+  does not name them. The request is logged whole once per search, which is what a
+  rejected field has to be traced from.
 - Gemini quota usage is not read from Google. Reading how much is left needs OAuth, a
   Cloud project and an IAM role, which an API key alone doesn't give, and the numbers are
   per project and unpublished. A 429 naming a per-day quota is reported in the chat as
   used up; nothing is predicted from a remaining-quota figure.
 - Instead the app counts its own Gemini requests and shows them against the free tier's
-  500 per day, next to the provider label in the main pane's top row. The count is local
+  500 per day, after the turn counter in the main pane's top row. The count is local
   only: every attempt is counted, retries included, so one turn can add several. It is
   one number for every chat, since the quota is per project. It resets on the computer's
   own day boundary, not Google's midnight Pacific, so the two drift when they disagree.

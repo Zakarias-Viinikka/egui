@@ -63,6 +63,11 @@ pub struct Session {
     pub shell_output: Option<String>,
     pub shell_auto_send: bool,
     pub shell_run: Option<crate::shell::ShellRun>,
+    /// A web search is out to Gemini for this chat.
+    pub search_running: bool,
+    /// Bumped when a search is dropped, so a late answer is thrown away.
+    pub search_epoch: u64,
+    pub search_handle: Option<tokio::task::JoinHandle<()>>,
     pub format_error_count: u32,
     pub read_count: u32,
     pub zap_error_count: u32,
@@ -93,6 +98,9 @@ impl Session {
             shell_output: None,
             shell_auto_send: false,
             shell_run: None,
+            search_running: false,
+            search_epoch: 0,
+            search_handle: None,
             format_error_count: 0,
             read_count: 0,
             zap_error_count: 0,
@@ -107,7 +115,7 @@ impl Session {
     }
 
     pub fn is_busy(&self) -> bool {
-        self.streaming || self.shell_running || self.zap_running
+        self.streaming || self.shell_running || self.zap_running || self.search_running
     }
 
     pub(crate) fn reset_chain_counters(&mut self) {
@@ -154,9 +162,11 @@ pub struct Controller {
     pub(crate) rx: mpsc::Receiver<(String, u64, StreamEvent)>,
     pub(crate) repaint: Arc<dyn Fn() + Send + Sync>,
     pub(crate) api_key: Option<String>,
+    /// The Gemini key, used by the websearch block's search. Not a backend
+    /// choice: nothing about a chat can send DeepSeek elsewhere.
     pub(crate) gemini_api_key: Option<String>,
-    /// The Gemini request coordinator: one permit, so one request is in
-    /// flight across every tab and the rest queue behind it.
+    /// One websearch request at a time, whatever tab it came from, because
+    /// Google's quota is per project.
     pub(crate) gemini_gate: Arc<tokio::sync::Semaphore>,
     pub(crate) system_prompt: String,
     /// The UI font size the app draws at. The getter is `font_size()`, so
@@ -170,6 +180,10 @@ pub struct Controller {
     pub storage_error: Option<String>,
     pub(crate) zap_tx: mpsc::Sender<(String, u64, Result<(ChainKind, String), String>)>,
     pub(crate) zap_rx: mpsc::Receiver<(String, u64, Result<(ChainKind, String), String>)>,
+    /// `(chat id, search epoch, answer or failure)`. The epoch drops the
+    /// answer to a search the user stopped or replaced.
+    pub(crate) search_tx: mpsc::Sender<(String, u64, Result<String, String>)>,
+    pub(crate) search_rx: mpsc::Receiver<(String, u64, Result<String, String>)>,
     /// The chat whose chain holds zapgui's socket, if any. The socket runs
     /// one chain at a time, so a second chat's chain waits in the queue.
     pub(crate) socket_chain: Option<String>,
@@ -188,6 +202,7 @@ impl Controller {
         crate::usage::refresh();
         let (tx, rx) = mpsc::channel();
         let (zap_tx, zap_rx) = mpsc::channel();
+        let (search_tx, search_rx) = mpsc::channel();
         let controller = Self {
             runtime: tokio::runtime::Runtime::new().expect("failed to start tokio runtime"),
             tx,
@@ -204,6 +219,8 @@ impl Controller {
             storage_error: None,
             zap_tx,
             zap_rx,
+            search_tx,
+            search_rx,
             socket_chain: None,
             zap_queue: Vec::new(),
             app_focused: true,
@@ -225,7 +242,7 @@ impl Controller {
         controller
     }
 
-    /// Requests sent to Gemini today, counted locally. One number for every
+    /// Searches sent to Gemini today, counted locally. One number for every
     /// chat, because Google's quota is per project rather than per chat.
     pub fn gemini_requests_today(&self) -> u32 {
         crate::usage::used_today()
@@ -310,6 +327,10 @@ impl Controller {
 
     pub fn zap_running(&self) -> bool {
         self.active_session().is_some_and(|s| s.zap_running)
+    }
+
+    pub fn web_search_running(&self) -> bool {
+        self.active_session().is_some_and(|s| s.search_running)
     }
 
     pub fn thinking(&self) -> &str {
@@ -427,6 +448,7 @@ impl Controller {
             Reply::Zap(_) => "a zap block needs your approval",
             Reply::Shell(_) => "a shell command needs your approval",
             Reply::ProposePreApprove(_) => "a pre-approval needs your approval",
+            Reply::WebSearch(_) => "a web search needs your approval",
             _ => "waiting for your approval",
         };
         let placed = self.with_session(chat_id, |session| {

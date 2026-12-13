@@ -2,13 +2,13 @@
 
 Every model reply is either text alone, or a header followed by exactly one block
 followed by an optional footer. The block is one of shell, zap,
-propose-pre-approval, list-pre-approvals.
+propose-pre-approval, list-pre-approvals, websearch.
 
 Anything else is a format error: two blocks, an unclosed block, mismatched markers.
 
 ## Markers
 
-The four block markers are special Unicode characters defined once in reply.rs.
+Four of the five block markers are special Unicode characters defined once in reply.rs.
 They are never written literally in these docs, because they look like ordinary symbols
 and are easy to miscopy into a zap chain. Their identities:
 
@@ -16,6 +16,8 @@ and are easy to miscopy into a zap chain. Their identities:
 - Shell marker: U+00A5 (YEN SIGN), written twice in a row, alone on its own line.
 - Propose marker: U+20AC (EURO SIGN), written twice in a row, alone on its own line.
 - List marker: U+00A7 (SECTION SIGN), written twice in a row, alone on its own line.
+- Websearch marker: the literal tag <websearch>, alone on its own line. An ordinary
+  tagged line rather than a special character, so it reads as what it does.
 
 The literal bytes live only in reply.rs and in the system prompt the user writes for the
 model. If you need the exact bytes for a chain, read reply.rs.
@@ -27,15 +29,16 @@ its own line again. A shell block is the same shape with the shell marker.
 
 Keep the markers as constants in one place so they are easy to change.
 
-## Pre-approval blocks
-
-The two block types are described below.
-
-
+## Block bodies
 
 A propose-pre-approval block carries one shell command: the body is the exact command
 the model wants pre-approved. A list-pre-approvals block has no body (open marker, close
 marker, nothing between). Details of the flow are in turn_flow.md.
+
+A websearch block carries one research prompt: the body is the prompt the model wants
+Gemini to research on the web, in whatever words it wrote. An empty body is a format
+error, not a block, since there is nothing to search for. Details of the flow are in
+turn_flow.md.
 
 ## Parsing rules
 
@@ -47,6 +50,8 @@ marker, nothing between). Details of the flow are in turn_flow.md.
   footer. Both are optional, both can be empty, both are shown in the pending block
   while the user decides.
 - Shell blocks may carry # comments inside the body for a one-line reason.
+- A websearch block's body is free text, so nothing inside it is read as a marker.
+  It is the one block whose contents are not a command.
 - If the model wants to explain a plan, it sends a text-only reply first and the command
   in a later turn.
 - Interrupted replies have no closing marker and are never executed.
@@ -54,7 +59,7 @@ marker, nothing between). Details of the flow are in turn_flow.md.
 ## Classification
 
 The parser returns a struct with an optional header, one of Text, Zap, Shell,
-ProposePreApprove, ListPreApprovals, FormatError, and an optional footer.
+ProposePreApprove, ListPreApprovals, WebSearch, FormatError, and an optional footer.
 
 Zap blocks are further classified as read or not-a-read by reply.rs is_read: every
 non-blank line must start with cat, ls, head, tail, wc, last, rg or t. Anything else,

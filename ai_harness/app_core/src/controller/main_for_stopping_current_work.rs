@@ -68,6 +68,7 @@ impl Controller {
             crate::shell::interrupt(run);
             self.with_session(&chat_id, |session| session.shell_auto_send = false);
         }
+        self.stop_web_search_of(&chat_id);
         // A held note survives the stop. It is text the user meant to send,
         // and stopping is not a send; wiping it here would drop exactly the
         // typing this feature is here to keep. The bottom panel shows it with

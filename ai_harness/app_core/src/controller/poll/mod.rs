@@ -21,6 +21,9 @@ impl Controller {
             );
             self.handle_zap_socket_result(&chat_id, epoch, res);
         }
+        while let Ok((chat_id, epoch, res)) = self.search_rx.try_recv() {
+            self.handle_web_search_result(&chat_id, epoch, res);
+        }
         self.handle_finished_shell_runs();
     }
 }

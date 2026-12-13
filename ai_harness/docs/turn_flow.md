@@ -26,7 +26,7 @@ in the bottom panel with its x, which puts it back in the chatbox.
 - The read itself runs inside the harness, not in zapgui. See zap_integration.md.
 - The report goes straight back and the next reply arrives automatically. The turn is
   marked auto.
-- **Cap: 20 reads in a row** (requests, not files). The 21st is not run; a red message
+- **Cap: 35 reads in a row** (requests, not files). The 36th is not run; a red message
   shows and the chain waits. Continue lets it go on.
 - Resets on a non-read reply, any user message (including Continue and deny), and
   new/select/delete chat.
@@ -99,6 +99,28 @@ and looks for a byte-exact match in the current chat's list (no substring, no ca
 folding). Match: the block runs and its output auto-sends as the next user message (the
 shell output panel is skipped). No match: the block goes through normal shell approval.
 No cap on how many auto-approved runs fire in a row.
+
+## Websearch block
+The body is a research prompt the model wrote. Gemini searches the web with it and
+answers; the answer comes back to the model as a plain user message, labelled "web
+search" in the turn list.
+
+1. The block waits like any other: the prompt is shown in the pending block under the
+   title "Web search", with Approve and Deny and the usual reason box. Approving it is
+   what spends a Gemini request.
+2. **Approve:** the search starts. The chat counts as busy while it runs, so nothing
+   else can be sent on it, and a spinner says "searching the web...".
+3. On success the answer is auto-sent, with the pages the search grounded on appended
+   after it. The next reply arrives automatically.
+4. On failure the reason is shown in red in the chat and nothing is sent. Gemini's own
+   retry schedule, request spacing and quota handling all apply (see decisions.md), so
+   one approval can cost more than one request.
+5. **Stop** drops the search; its answer, if it still arrives, is thrown away.
+6. No cap.
+7. **Deny:** same as zap. A denied or failed search leaves the model waiting on the user.
+
+The key is the Gemini one from the settings window. With no key set, approving shows
+"no Gemini API key set" instead of searching.
 
 ## Waiting popup
 When a block becomes pending and the user can't already see it — the window does not have

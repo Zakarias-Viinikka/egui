@@ -1,22 +1,17 @@
-//! Gemini (Google AI Studio) chat client. Mirrors `deepseek::stream_chat`'s
-//! signature and event channel so the controller can route to either backend
-//! without caring which one answered.
+//! Gemini (Google AI Studio) client for the websearch block. Not a chat
+//! backend: one research prompt goes out with Google's search tool on, and
+//! one answer comes back as text the controller sends to the model as a
+//! plain user message.
 //!
-//! Retries live here, inside the task. The controller sees `Done`, `Failed`
-//! or `Restart`, and a `Failed` means every attempt has been spent. A retry
-//! after text has already reached the UI sends `Restart` first, so the
-//! partial reply is discarded and the new attempt starts from nothing.
-//! Aborting the task's handle cancels a request that is waiting to retry,
-//! which is what Stop does.
+//! Retries, the request spacing, the daily counter and the finishReason
+//! check all live here, inside the task. The controller sees one Result and
+//! nothing else, so Stop simply drops the task.
 
-use std::sync::{mpsc::Sender, Arc};
+use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
-
-use crate::deepseek::{ApiMessage, StreamEvent};
 
 /// Hardcoded on purpose: changing models means changing code.
 pub const MODEL: &str = "gemini-3.5-flash-lite";
@@ -29,9 +24,9 @@ const MAX_ATTEMPTS: u32 = RETRY_DELAYS_SECS.len() as u32 + 1;
 /// Ceiling for a delay the server asks for, so a bad header can't park the
 /// request for hours.
 const MAX_SERVER_DELAY_SECS: u64 = 300;
-/// How far apart two requests are spaced. The point is that a chain which
-/// keeps asking for more runs in the background at a pace the user can
-/// ignore, rather than in a burst they have to wait on.
+/// How far apart two requests are spaced, counted from the last one going
+/// out. Google's free tier is small and the pace is what keeps a run of
+/// searches inside it.
 const MIN_GAP_SECS: u64 = 15;
 
 /// When the last request went out. The lock is held only long enough to read
@@ -39,10 +34,19 @@ const MIN_GAP_SECS: u64 = 15;
 static LAST_REQUEST: std::sync::Mutex<Option<std::time::Instant>> =
     std::sync::Mutex::new(None);
 
+/// Goes in front of whatever the model wrote, so a research prompt composed
+/// for DeepSeek arrives as work to do rather than as a conversation to
+/// continue. Hardcoded, like the handover note used to be: it is the app's
+/// own bookkeeping, not a prompt the user writes.
+const SYSTEM_NOTE: &str = "You are answering a research request on behalf of another assistant. Search the web and answer the request below directly and concretely. End with every URL you relied on, one per line. If the search turns up nothing usable, say so plainly rather than guessing, and say what you did find.";
+
+fn url() -> String {
+    format!("https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent")
+}
+
 /// Waits until MIN_GAP_SECS have passed since the last request, then records
-/// this one. The gate means one request is in flight at a time, so this is a
-/// gap between requests rather than a queue of them. Aborting the task during
-/// the wait drops the future, which is what Stop does.
+/// this one. Aborting the task during the wait drops the future, which is
+/// what Stop does.
 async fn pace() {
     let gap = Duration::from_secs(MIN_GAP_SECS);
     let wait = match LAST_REQUEST.lock() {
@@ -70,103 +74,58 @@ async fn pace() {
     }
 }
 
-/// Why the model stopped. Only STOP means the reply is complete; anything
-/// else is the API saying it would not finish, and its own message is what
-/// the user needs to read.
-struct Finish {
-    reason: String,
-    message: Option<String>,
-}
-/// The thinking level asked of the model. See ThinkingConfig.
-const THINKING_LEVEL: &str = "HIGH";
-
-fn url() -> String {
-    format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:streamGenerateContent?alt=sse"
-    )
+#[derive(Serialize)]
+struct Part {
+    text: String,
 }
 
 #[derive(Serialize)]
-struct Part<'a> {
-    text: &'a str,
+struct Content {
+    role: String,
+    parts: Vec<Part>,
 }
 
 #[derive(Serialize)]
-struct Content<'a> {
-    role: &'a str,
-    parts: Vec<Part<'a>>,
+struct SystemInstruction {
+    parts: Vec<Part>,
 }
 
 #[derive(Serialize)]
-struct SystemInstruction<'a> {
-    parts: Vec<Part<'a>>,
+struct GoogleSearch {}
+
+/// The search grounding tool. Without it Gemini answers from memory, which
+/// makes the request pointless.
+#[derive(Serialize)]
+struct Tool {
+    google_search: GoogleSearch,
 }
 
 #[derive(Serialize)]
-struct ThinkingConfig {
-    #[serde(rename = "includeThoughts")]
-    include_thoughts: bool,
-    /// How much effort the model spends before answering. The default for
-    /// this model is MINIMAL, which spends nothing and returns no summaries,
-    /// so it is raised here: a thought summary only exists if there was some
-    /// thinking to summarise.
-    #[serde(rename = "thinkingLevel")]
-    thinking_level: &'static str,
+struct RequestBody {
+    #[serde(rename = "systemInstruction")]
+    system_instruction: SystemInstruction,
+    contents: Vec<Content>,
+    tools: Vec<Tool>,
 }
 
-#[derive(Serialize)]
-struct GenerationConfig {
-    #[serde(rename = "thinkingConfig")]
-    thinking_config: ThinkingConfig,
-}
-
-#[derive(Serialize)]
-struct RequestBody<'a> {
-    #[serde(
-        rename = "systemInstruction",
-        skip_serializing_if = "Option::is_none"
-    )]
-    system_instruction: Option<SystemInstruction<'a>>,
-    contents: Vec<Content<'a>>,
-    #[serde(rename = "generationConfig")]
-    generation_config: GenerationConfig,
-}
-
-/// Builds the Gemini request body from the flat message list the controller
-/// builds for every provider. The first message, when it is the system
-/// prompt, becomes the top-level systemInstruction; the rest go into
-/// contents with the assistant role renamed to model.
-fn build_body(messages: &[ApiMessage]) -> RequestBody<'_> {
-    let mut system: Option<&str> = None;
-    let mut contents: Vec<Content<'_>> = Vec::with_capacity(messages.len());
-    for (i, m) in messages.iter().enumerate() {
-        if i == 0 && m.role == "system" {
-            system = Some(m.content.as_str());
-            continue;
-        }
-        let role = if m.role == "assistant" {
-            "model"
-        } else {
-            m.role.as_str()
-        };
-        contents.push(Content {
-            role,
-            parts: vec![Part {
-                text: m.content.as_str(),
-            }],
-        });
-    }
+/// The whole request: the note as the system instruction, the model's
+/// research prompt as the one user turn, and the search tool on.
+fn build_body(prompt: &str) -> RequestBody {
     RequestBody {
-        system_instruction: system.map(|text| SystemInstruction {
-            parts: vec![Part { text }],
-        }),
-        contents,
-        generation_config: GenerationConfig {
-            thinking_config: ThinkingConfig {
-                include_thoughts: true,
-                thinking_level: THINKING_LEVEL,
-            },
+        system_instruction: SystemInstruction {
+            parts: vec![Part {
+                text: SYSTEM_NOTE.to_string(),
+            }],
         },
+        contents: vec![Content {
+            role: "user".to_string(),
+            parts: vec![Part {
+                text: prompt.to_string(),
+            }],
+        }],
+        tools: vec![Tool {
+            google_search: GoogleSearch {},
+        }],
     }
 }
 
@@ -178,64 +137,36 @@ struct Failure {
     retry_after: Option<Duration>,
 }
 
-/// Runs one streamed Gemini request, retrying transient failures. Always
-/// ends by sending `Done` or `Failed`, like `deepseek::stream_chat`, so the
-/// controller's stream handler needs no per-provider branch.
-pub async fn stream_chat(
+/// Runs one web search for `prompt` and returns the answer, with the pages
+/// the search grounded on appended. The gate is held for the whole task
+/// including retries, so one search is in flight at a time across every tab.
+/// Aborting the task releases it.
+pub async fn search(
     api_key: String,
-    chat_id: String,
-    epoch: u64,
-    messages: Vec<ApiMessage>,
-    tx: Sender<(String, u64, StreamEvent)>,
-    repaint: Arc<dyn Fn() + Send + Sync>,
+    prompt: String,
     gate: Arc<tokio::sync::Semaphore>,
-) {
-    let send = |event: StreamEvent| {
-        let _ = tx.send((chat_id.clone(), epoch, event));
-        (*repaint)();
-    };
-    // The gate is the request coordinator: one Gemini request runs at a
-    // time across every tab, and the rest wait here in arrival order. It is
-    // taken before the first attempt and held through retries, so a request
-    // that is backing off still counts as the one in flight. Aborting the
-    // task drops this future, which releases the gate and cancels the wait.
+) -> Result<String, String> {
     let _permit = match gate.acquire_owned().await {
         Ok(permit) => permit,
-        Err(_) => {
-            send(StreamEvent::Failed(
-                "Gemini request queue was closed".to_string(),
-            ));
-            return;
-        }
+        Err(_) => return Err("Gemini request queue was closed".to_string()),
     };
-    match run(&api_key, &messages, &send).await {
-        Ok(()) => send(StreamEvent::Done),
-        Err(e) => send(StreamEvent::Failed(e)),
-    }
-}
-
-async fn run(
-    api_key: &str,
-    messages: &[ApiMessage],
-    send: &impl Fn(StreamEvent),
-) -> Result<(), String> {
-    let body = build_body(messages);
-    // Logged once per task so a rejected field is traceable to what was
+    let body = build_body(&prompt);
+    // Logged once per search so a rejected field is traceable to what was
     // actually sent, not to what the code was meant to send.
     match serde_json::to_string(&body) {
-        Ok(json) => crate::log::note("gemini::run", &format!("request body: {json}")),
+        Ok(json) => crate::log::note("gemini::search", &format!("request body: {json}")),
         Err(e) => crate::log::note(
-            "gemini::run",
+            "gemini::search",
             &format!("could not encode the request body for the log: {e}"),
         ),
     }
-    // One client for every attempt, so the connection pool and the TLS
-    // setup are reused instead of rebuilt per retry.
+    // One client for every attempt, so the connection pool and the TLS setup
+    // are reused instead of rebuilt per retry.
     let client = reqwest::Client::new();
     let mut attempt = 0u32;
     loop {
-        let failure = match attempt_once(&client, api_key, &body, send).await {
-            Ok(()) => return Ok(()),
+        let failure = match attempt_once(&client, &api_key, &body).await {
+            Ok(answer) => return Ok(answer),
             Err(failure) => failure,
         };
         if !failure.retryable {
@@ -248,10 +179,6 @@ async fn run(
                 failure.message
             ));
         }
-        // Whatever this attempt streamed is dropped before the wait, so the
-        // blank screen is the sign that the attempt died and another is
-        // coming. The partial reply is not kept: the retry writes its own.
-        send(StreamEvent::Restart);
         tokio::time::sleep(retry_delay(attempt, failure.retry_after)).await;
     }
 }
@@ -259,14 +186,13 @@ async fn run(
 async fn attempt_once(
     client: &reqwest::Client,
     api_key: &str,
-    body: &RequestBody<'_>,
-    send: &impl Fn(StreamEvent),
-) -> Result<(), Failure> {
+    body: &RequestBody,
+) -> Result<String, Failure> {
     // The wait comes first: the count is requests actually sent, and Stop
     // during the wait means nothing went out.
     pace().await;
     // Every attempt is a request against the daily quota, retries included,
-    // so the count goes here rather than once per turn.
+    // so the count goes here rather than once per search.
     crate::usage::record_one();
     let response = client
         .post(url())
@@ -283,173 +209,146 @@ async fn attempt_once(
         })?;
 
     let status = response.status();
+    let retry_after = response
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_retry_after);
+    let text = match response.text().await {
+        Ok(text) => text,
+        Err(e) => {
+            return Err(Failure {
+                message: format!("could not read the Gemini reply ({status}): {e}"),
+                retryable: true,
+                retry_after,
+            })
+        }
+    };
     if !status.is_success() {
-        let retry_after = response
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(parse_retry_after);
-        let text = response.text().await.unwrap_or_default();
         return Err(failure_from_body(status.as_u16(), &text, retry_after));
     }
-
-    let mut stream = response.bytes_stream();
-    // Bytes, not String: a chunk can end in the middle of a UTF-8 character.
-    let mut buf: Vec<u8> = Vec::new();
-    let mut finish: Option<Finish> = None;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| Failure {
-            message: format!("Gemini stream error: {e}"),
-            retryable: true,
-            retry_after: None,
-        })?;
-        buf.extend_from_slice(&chunk);
-        while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = buf.drain(..=pos).collect();
-            let line = String::from_utf8_lossy(&line);
-            let line = line.trim_end();
-            let Some(rest) = line.strip_prefix("data:") else {
-                continue;
-            };
-            let data = rest.trim();
-            if data.is_empty() {
-                continue;
-            }
-            match handle_data(data, send) {
-                Ok(said_finished) => {
-                    if said_finished.is_some() {
-                        finish = said_finished;
-                    }
-                }
-                Err(failure) => {
-                    crate::log::note(
-                        "gemini::handle_data",
-                        &format!("data line failed: {}", failure.message),
-                    );
-                    return Err(failure);
-                }
-            }
-        }
-    }
-    let Some(finish) = finish else {
-        // The stream ended without the model saying it was done, so the
-        // reply is cut off. Retrying is safe because the partial text is
-        // discarded first.
-        return Err(Failure {
-            message: "Gemini stopped before the reply finished".to_string(),
-            retryable: true,
-            retry_after: None,
-        });
-    };
-    if finish.reason != "STOP" {
-        // A refusal arrives as an ordinary end of stream with no text, so
-        // without this it shows as an empty reply. The reason and Google's
-        // own finishMessage say what happened. A refusal would be refused
-        // the same way again, so it is not retryable. MALFORMED_RESPONSE is
-        // the model producing output the API can't parse, which is sampling
-        // luck rather than a verdict on the request, so it gets retried. The
-        // partial text is dropped by Restart before the next attempt.
-        let retryable = finish.reason == "MALFORMED_RESPONSE";
-        let mut message = format!("Gemini ended the reply early with {}.", finish.reason);
-        if let Some(detail) = finish.message {
-            message.push(' ');
-            message.push_str(&detail);
-        }
-        crate::log::note("gemini::attempt_once", &message);
-        return Err(Failure {
-            message,
-            retryable,
-            retry_after: None,
-        });
-    }
-    Ok(())
+    parse_answer(&text)
 }
 
-/// Handles one data line. Returns the completion reason when the line carried
-/// one, which is the model-finished signal: the endpoint has no sentinel line,
-/// and EOF only proves the transport ended.
-fn handle_data(data: &str, send: &impl Fn(StreamEvent)) -> Result<Option<Finish>, Failure> {
-    // Anything mentioning a thought or a token count is worth having in the
-    // log: the thinking display is fed by those parts, and a reply that
-    // arrived without them is otherwise indistinguishable from one whose
-    // parts were parsed wrong.
-    if data.contains("thought") || data.contains("usageMetadata") {
-        crate::log::note("gemini::handle_data", &format!("chunk: {data}"));
-    }
-    let chunk: Value = serde_json::from_str(data).map_err(|e| Failure {
-        message: format!("Gemini sent a chunk the app could not read ({e}): {data}"),
+/// Pulls the answer out of one response body. The text parts that are not
+/// thinking summaries are the answer; the grounding chunks are the pages the
+/// search actually used, which are worth more than the model's own list.
+fn parse_answer(text: &str) -> Result<String, Failure> {
+    let value: Value = serde_json::from_str(text).map_err(|e| Failure {
+        message: format!("Gemini sent a reply the app could not read ({e}): {text}"),
         retryable: false,
         retry_after: None,
     })?;
-    if let Some(error) = chunk.get("error") {
+    if let Some(error) = value.get("error") {
         let message = error
             .get("message")
             .and_then(|v| v.as_str())
             .unwrap_or("(no message)");
-        let code = error
-            .get("code")
-            .and_then(|v| v.as_u64())
-            .map(|c| c as u16);
+        let code = error.get("code").and_then(|v| v.as_u64()).map(|c| c as u16);
         return Err(failure_from_error(code, message, error, None));
     }
-    let mut finish: Option<Finish> = None;
-    let Some(candidates) = chunk.get("candidates").and_then(|v| v.as_array()) else {
-        crate::log::note(
-            "gemini::handle_data",
-            &format!("chunk without candidates: {chunk}"),
-        );
-        return Ok(None);
+    let Some(candidates) = value.get("candidates").and_then(|v| v.as_array()) else {
+        return Err(Failure {
+            message: format!("Gemini sent no answer: {text}"),
+            retryable: true,
+            retry_after: None,
+        });
     };
+    let mut answer = String::new();
+    let mut sources: Vec<String> = Vec::new();
+    let mut finish: Option<(String, Option<String>)> = None;
     for candidate in candidates {
         if let Some(reason) = candidate
             .get("finishReason")
             .and_then(|v| v.as_str())
             .filter(|reason| !reason.is_empty())
         {
-            finish = Some(Finish {
-                reason: reason.to_string(),
-                message: candidate
+            finish = Some((
+                reason.to_string(),
+                candidate
                     .get("finishMessage")
                     .and_then(|v| v.as_str())
                     .map(str::to_string),
-            });
+            ));
         }
-        let Some(parts) = candidate
+        if let Some(parts) = candidate
             .get("content")
             .and_then(|c| c.get("parts"))
             .and_then(|v| v.as_array())
-        else {
-            continue;
-        };
-        for part in parts {
-            let Some(text) = part.get("text").and_then(|v| v.as_str()) else {
-                // A part with no text still carries useful shape (a thought
-                // signature, a function call). Log it, so a missing thinking
-                // display can be traced to what actually arrived.
-                crate::log::note(
-                    "gemini::handle_data",
-                    &format!("part without text: {part}"),
-                );
-                continue;
-            };
-            if text.is_empty() {
-                continue;
+        {
+            for part in parts {
+                let Some(part_text) = part.get("text").and_then(|v| v.as_str()) else {
+                    // A part with no text still carries shape worth having
+                    // in the log, so a missing answer is traceable to what
+                    // actually arrived.
+                    crate::log::note(
+                        "gemini::parse_answer",
+                        &format!("part without text: {part}"),
+                    );
+                    continue;
+                };
+                // A thought summary is not part of the answer.
+                if part.get("thought").and_then(|v| v.as_bool()) == Some(true) {
+                    continue;
+                }
+                answer.push_str(part_text);
             }
-            emit_part(part, text, send);
+        }
+        if let Some(chunks) = candidate
+            .get("groundingMetadata")
+            .and_then(|m| m.get("groundingChunks"))
+            .and_then(|v| v.as_array())
+        {
+            for chunk in chunks {
+                let Some(uri) = chunk
+                    .get("web")
+                    .and_then(|w| w.get("uri"))
+                    .and_then(|v| v.as_str())
+                else {
+                    continue;
+                };
+                if !sources.iter().any(|seen| seen == uri) {
+                    sources.push(uri.to_string());
+                }
+            }
         }
     }
-    Ok(finish)
-}
-
-/// A part marked `thought` is a thinking summary, which the app shows beside
-/// the reasoning it displays for DeepSeek. Everything else is reply text.
-fn emit_part(part: &Value, text: &str, send: &impl Fn(StreamEvent)) {
-    let is_thought = part.get("thought").and_then(|v| v.as_bool()) == Some(true);
-    if is_thought {
-        send(StreamEvent::Reasoning(text.to_string()));
-    } else {
-        send(StreamEvent::Content(text.to_string()));
+    if let Some((reason, detail)) = finish {
+        if reason != "STOP" {
+            let mut message = format!("Gemini ended the search early with {reason}.");
+            if let Some(detail) = detail {
+                message.push(' ');
+                message.push_str(&detail);
+            }
+            crate::log::note("gemini::parse_answer", &message);
+            return Err(Failure {
+                // MALFORMED_RESPONSE is runtime sampling luck rather than a
+                // verdict on the request, so it gets one more try. A refusal
+                // would be refused the same way again.
+                retryable: reason == "MALFORMED_RESPONSE",
+                message,
+                retry_after: None,
+            });
+        }
     }
+    let answer = answer.trim().to_string();
+    if answer.is_empty() {
+        return Err(Failure {
+            message: "Gemini answered with no text".to_string(),
+            retryable: false,
+            retry_after: None,
+        });
+    }
+    if sources.is_empty() {
+        return Ok(answer);
+    }
+    let mut out = answer;
+    out.push_str("\n\nSources from the search:");
+    for uri in sources {
+        out.push('\n');
+        out.push_str(&uri);
+    }
+    Ok(out)
 }
 
 // ---- failures ----
@@ -475,10 +374,7 @@ fn failure_from_body(status: u16, body: &str, retry_after: Option<Duration>) -> 
     let parsed: Option<Value> = serde_json::from_str(body).ok();
     match parsed.as_ref().and_then(|v| v.get("error")) {
         Some(error) => {
-            let message = error
-                .get("message")
-                .and_then(|v| v.as_str())
-                .unwrap_or(body);
+            let message = error.get("message").and_then(|v| v.as_str()).unwrap_or(body);
             failure_from_error(Some(status), message, error, retry_after)
         }
         None => Failure {

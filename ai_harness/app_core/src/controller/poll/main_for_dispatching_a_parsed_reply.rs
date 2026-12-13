@@ -4,7 +4,7 @@ use super::super::core::{Controller, Status};
 use crate::reply::{self, ParsedReply, Reply};
 
 const FORMAT_ERROR_CAP: u32 = 3;
-const READ_CHAIN_CAP: u32 = 20;
+const READ_CHAIN_CAP: u32 = 35;
 const EMPTY_REPLY_CAP: u32 = 2;
 
 impl Controller {
@@ -224,6 +224,13 @@ impl Controller {
                         ));
                     });
                 }
+            }
+            Reply::WebSearch(prompt) => {
+                self.with_session(&chat_id, |session| {
+                    session.format_error_count = 0;
+                    session.read_count = 0;
+                });
+                self.put_pending(&chat_id, Reply::WebSearch(prompt), header, footer);
             }
             Reply::ProposePreApprove(command) => {
                 self.put_pending(&chat_id, Reply::ProposePreApprove(command), header, footer);
