@@ -5,6 +5,7 @@
 use eframe::egui;
 
 use super::state::HomePageState;
+use crate::ReusableComponents::theme;
 
 /// Moves whatever is typed in the chatbox into the deny reason box, so the
 /// user's text goes with the denial instead of becoming a separate message.
@@ -19,9 +20,9 @@ pub(super) fn append_to_deny_reason(state: &mut HomePageState) {
     state.deny_reason.push_str(&typed);
 }
 
-/// The user's typed text that will ride along with a result: a small box
-/// with a caption saying so, and an x when it is already held and can be
-/// taken back. Returns true when the x was clicked.
+/// The user's typed text that will ride along with a result: a box with a
+/// caption saying so, and an x when it is already held and can be taken
+/// back. Returns true when the x was clicked.
 pub(super) fn draw_held_note(
     ui: &mut egui::Ui,
     text: &str,
@@ -30,32 +31,45 @@ pub(super) fn draw_held_note(
     closable: bool,
 ) -> bool {
     let mut closed = false;
-    let mut frame = egui::Frame::group(ui.style());
-    frame.fill = egui::Color32::from_rgb(44, 40, 30);
-    frame.stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(200, 170, 100));
-    frame.inner_margin = egui::Margin::same(6);
-    frame.show(ui, |ui| {
+    let size = theme::small_size(ui);
+    // Dashed rather than solid: the box is a note about what will happen, not
+    // a card holding something that is already there.
+    let response = egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(9, 6))
+        .show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                if closable && ui.small_button("x").clicked() {
-                    closed = true;
+                if closable {
+                    let x = egui::RichText::new("×").size(size).color(theme::FAINT);
+                    if ui
+                        .add(egui::Button::new(x).frame(false))
+                        .on_hover_text("put it back in the chatbox")
+                        .clicked()
+                    {
+                        closed = true;
+                    }
                 }
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.weak(egui::RichText::new(caption).small());
+                    theme::caption(ui, caption, theme::AMBER);
                     if !text.trim().is_empty() {
                         ui.add(
-                            egui::Label::new(text.to_string())
-                                .wrap_mode(egui::TextWrapMode::Wrap),
+                            egui::Label::new(
+                                egui::RichText::new(text).size(size).color(theme::DIM),
+                            )
+                            .wrap_mode(egui::TextWrapMode::Wrap),
                         );
                     }
                     for chip in chips {
                         let n = chip.chars().count();
-                        ui.weak(format!("pasted {n} chars"));
+                        theme::caption(ui, &format!("pasted {n} chars"), theme::AMBER);
                     }
                 });
             });
         });
-    });
+    })
+    .response;
+    theme::dashed_rect(ui, response.rect, egui::Stroke::new(1.0, theme::AMBER));
     closed
 }
 

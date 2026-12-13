@@ -49,6 +49,30 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2027-01-04: The UI restyled to the terminal mock
+- Done: every region of the home page, the four windows and the settings dialog now
+  draw from ReusableComponents/theme.rs, which holds the palette and the shared drawing
+  helpers, so no region builds a colour of its own. theme::apply runs each frame and puts
+  every text style in the monospace family, squares every corner and drops the shadows;
+  the font size setting then only changes sizes, so the composer and the reply keep their
+  ratio to it.
+- Done: history, code blocks, the windows and settings were the last four, in the order
+  the brief set. The history view is the mock's: one top strip with go back, the reset
+  offer and context, a hairline under it, the stage inset of the live pane, one section
+  label, the user message as a left-bordered quote, and the reply under it.
+- Done: the pending block lost the nested panels that left its command at the top and
+  its buttons at the bottom of the window with a wall of empty card between them, and
+  every card now measures its width after its own inset rather than before it, which is
+  what painted blocks over the turn rail.
+- Done: the palette sits a step above the mock's near-black and the text below its
+  near-white, because the mock is a picture and this is read for hours. The selected chat
+  takes a brighter fill and a bar down its left edge.
+- Done: copy buttons say copied for a moment on themselves, since the clipboard gives no
+  other sign; a running shell, a running zap and a web search carry dots that move, and
+  the thinking square blinks amber and grey while reasoning arrives.
+- Left over: theme::body_size falls back to FONT_SIZE_DEFAULT when the style has no body
+  entry. The style always has one, so the fallback is the right value and stays.
+- Note: compiled clean with cargo check -p every_page_ever after the last change.
 ### 2026-12-19: A reply carrying the tool-call token is thrown away
 - Done: a finished reply whose text carries the opener of the model's tool-call
   syntax is dropped before the parser sees it. The reply is cleared from the turn and

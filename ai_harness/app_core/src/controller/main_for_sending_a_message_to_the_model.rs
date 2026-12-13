@@ -146,6 +146,55 @@ impl Controller {
         self.start_stream(&chat_id, api_key);
     }
 
+    /// A reply that carried the model's tool-call token instead of an answer
+    /// is thrown away, and the reasoning behind it is sent back so the thought
+    /// isn't lost with the garbage. Nothing of the failed reply reaches the
+    /// chat or the parser.
+    ///
+    /// Counted like an empty reply, so a model that keeps emitting the token
+    /// stops after the same cap instead of looping forever.
+    pub(crate) fn handle_failed_output(&mut self, chat_id: &str) {
+        let count = self
+            .with_session(chat_id, |session| {
+                session.empty_reply_count += 1;
+                session.reply.clear();
+                session.thinking_done = true;
+                if let Some(turn) = session.chat.turns.last_mut() {
+                    turn.reply.clear();
+                }
+                session.empty_reply_count
+            })
+            .unwrap_or(0);
+        self.save_session(chat_id);
+        if count >= super::poll::EMPTY_REPLY_CAP {
+            self.with_session(chat_id, |session| {
+                session.status = Status::Failed(format!(
+                    "{} failed outputs in a row. Waiting for you.",
+                    super::poll::EMPTY_REPLY_CAP
+                ));
+            });
+            return;
+        }
+        // Taken before the send: every send clears the reasoning trace, so the
+        // text has to be copied out first or it goes out empty.
+        let reasoning = self
+            .with_session(chat_id, |session| {
+                let reasoning = session.thinking_full.clone();
+                session.reset_thinking();
+                reasoning
+            })
+            .unwrap_or_default();
+        let message = format!(
+            "failed output was generated, so it was thrown away. here's what thought process of yours was preserved: [{reasoning}]. Do not respond to this message directly; answer my previous message again."
+        );
+        self.send_internal(
+            chat_id,
+            message,
+            Some("failed output forwarded".to_string()),
+            Vec::new(),
+        );
+    }
+
     /// Marks one tab as streaming and starts a request with the history as
     /// it stands. The turn being answered is already in place.
     fn start_stream(&mut self, chat_id: &str, api_key: String) {

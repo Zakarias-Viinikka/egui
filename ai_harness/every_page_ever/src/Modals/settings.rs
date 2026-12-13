@@ -1,6 +1,8 @@
 use app_core::controller::Controller;
 use eframe::egui;
 
+use crate::ReusableComponents::theme;
+
 #[derive(Default)]
 pub struct SettingsModal {
     open: bool,
@@ -31,7 +33,20 @@ impl SettingsModal {
         }
         let mut open = true;
         let mut close_clicked = false;
-        egui::Window::new("Settings")
+        // The window's title is the one strip the theme can't reach, so it is
+        // built here: the same small spaced capitals the section labels use.
+        let title_size = ctx
+            .style_of(egui::Theme::Dark)
+            .text_styles
+            .get(&egui::TextStyle::Body)
+            .map(|font| font.size)
+            .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT)
+            * 0.72;
+        let title = egui::RichText::new("SETTINGS")
+            .size(title_size)
+            .extra_letter_spacing(title_size * 0.16)
+            .color(theme::DIM);
+        egui::Window::new(title)
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -47,29 +62,36 @@ impl SettingsModal {
                     self.prompt_loaded = true;
                 }
 
-                ui.label("DeepSeek API key");
+                theme::section(ui, "DeepSeek API key");
+                ui.add_space(4.0);
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut self.key_input)
                         .password(true)
-                        .desired_width(340.0)
+                        .desired_width(f32::INFINITY)
                         .hint_text("paste your key here"),
                 );
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 ui.add_space(4.0);
                 if controller.has_api_key() {
-                    ui.weak("A key is set. Saving a new one replaces it.");
+                    settings_note(ui, "A key is set. Saving a new one replaces it.");
                 } else {
-                    ui.weak("No key set.");
+                    settings_note(ui, "No key set.");
                 }
-                ui.weak(format!(
-                    "Stored outside the project, in {}",
-                    controller.api_key_location()
-                ));
+                settings_note(
+                    ui,
+                    &format!(
+                        "Stored outside the project, in {}",
+                        controller.api_key_location()
+                    ),
+                );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let can_save = !self.key_input.trim().is_empty();
                     let clicked = ui
-                        .add_enabled(can_save, egui::Button::new("Save"))
+                        .add_enabled_ui(can_save, |ui| {
+                            settings_button(ui, "save", theme::FG)
+                        })
+                        .inner
                         .clicked();
                     if (clicked || enter) && can_save {
                         match controller.save_api_key(&self.key_input) {
@@ -80,35 +102,45 @@ impl SettingsModal {
                             Err(error) => self.message = Some((true, error)),
                         }
                     }
-                    if ui.button("Close").clicked() {
+                    if settings_button(ui, "close", theme::DIM).clicked() {
                         close_clicked = true;
                     }
                 });
+                ui.add_space(8.0);
                 ui.separator();
-                ui.label("Gemini API key");
+                ui.add_space(8.0);
+
+                theme::section(ui, "Gemini API key");
+                ui.add_space(4.0);
                 let gemini_field = ui.add(
                     egui::TextEdit::singleline(&mut self.gemini_input)
                         .password(true)
-                        .desired_width(340.0)
+                        .desired_width(f32::INFINITY)
                         .hint_text("paste your Gemini key here"),
                 );
                 let gemini_enter = gemini_field.lost_focus()
                     && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 ui.add_space(4.0);
                 if controller.has_gemini_api_key() {
-                    ui.weak("A Gemini key is set. Saving a new one replaces it.");
+                    settings_note(ui, "A Gemini key is set. Saving a new one replaces it.");
                 } else {
-                    ui.weak("No Gemini key set.");
+                    settings_note(ui, "No Gemini key set.");
                 }
-                ui.weak(format!(
-                    "Stored outside the project, in {}",
-                    controller.gemini_api_key_location()
-                ));
+                settings_note(
+                    ui,
+                    &format!(
+                        "Stored outside the project, in {}",
+                        controller.gemini_api_key_location()
+                    ),
+                );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let can_save = !self.gemini_input.trim().is_empty();
                     let clicked = ui
-                        .add_enabled(can_save, egui::Button::new("Save Gemini key"))
+                        .add_enabled_ui(can_save, |ui| {
+                            settings_button(ui, "save gemini key", theme::FG)
+                        })
+                        .inner
                         .clicked();
                     if (clicked || gemini_enter) && can_save {
                         match controller.save_gemini_api_key(&self.gemini_input) {
@@ -121,21 +153,30 @@ impl SettingsModal {
                         }
                     }
                 });
+                ui.add_space(8.0);
                 ui.separator();
-                ui.label("System prompt");
-                ui.weak("Sent as the first message on every request. Empty means no system prompt.");
+                ui.add_space(8.0);
+
+                theme::section(ui, "System prompt");
+                ui.add_space(4.0);
+                settings_note(
+                    ui,
+                    "Sent as the first message on every request. Empty means no system prompt.",
+                );
+                ui.add_space(4.0);
                 ui.add(
                     egui::TextEdit::multiline(&mut self.prompt_input)
                         .desired_rows(6)
-                        .desired_width(340.0)
+                        .desired_width(f32::INFINITY)
                         .hint_text("write the system prompt here"),
                 );
-                ui.weak(format!(
-                    "Stored in {}",
-                    controller.system_prompt_location()
-                ));
                 ui.add_space(4.0);
-                if ui.button("Save prompt").clicked() {
+                settings_note(
+                    ui,
+                    &format!("Stored in {}", controller.system_prompt_location()),
+                );
+                ui.add_space(4.0);
+                if settings_button(ui, "save prompt", theme::FG).clicked() {
                     match controller.save_system_prompt(&self.prompt_input) {
                         Ok(()) => {
                             self.message =
@@ -144,8 +185,12 @@ impl SettingsModal {
                         Err(error) => self.message = Some((true, error)),
                     }
                 }
+                ui.add_space(8.0);
                 ui.separator();
-                ui.label("Font size");
+                ui.add_space(8.0);
+
+                theme::section(ui, "Font size");
+                ui.add_space(4.0);
                 if !self.font_loaded {
                     self.font_size = controller.font_size();
                     self.font_loaded = true;
@@ -166,13 +211,14 @@ impl SettingsModal {
                     // window, but not saved until the button is pressed.
                     controller.preview_font_size(size);
                 }
-                ui.weak(format!(
-                    "Saved in {}",
-                    controller.font_size_location()
-                ));
+                ui.add_space(4.0);
+                settings_note(
+                    ui,
+                    &format!("Saved in {}", controller.font_size_location()),
+                );
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Save size").clicked() {
+                    if settings_button(ui, "save size", theme::FG).clicked() {
                         match controller.save_font_size(self.font_size) {
                             Ok(()) => {
                                 self.message =
@@ -181,19 +227,30 @@ impl SettingsModal {
                             Err(error) => self.message = Some((true, error)),
                         }
                     }
-                    if ui.button("Reset").clicked() {
+                    if settings_button(ui, "reset", theme::DIM).clicked() {
                         self.font_size = app_core::settings::FONT_SIZE_DEFAULT;
                         controller.preview_font_size(self.font_size);
                     }
                 });
                 if let Some((is_error, text)) = &self.message {
-                    let color = if *is_error {
-                        egui::Color32::LIGHT_RED
-                    } else {
-                        egui::Color32::LIGHT_GREEN
-                    };
-                    ui.colored_label(color, text);
+                    let color = if *is_error { theme::RED } else { theme::OK };
+                    let size = theme::small_size(ui);
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new(text).size(size).color(color));
                 }
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if settings_button(ui, "close", theme::DIM).clicked() {
+                                close_clicked = true;
+                            }
+                        },
+                    );
+                });
                 });
             });
         self.open = open && !close_clicked;
@@ -203,4 +260,21 @@ impl SettingsModal {
             self.gemini_input.clear();
         }
     }
+}
+
+/// A button in the settings window: a hairline box around small text, the
+/// only kind of button the mock draws.
+fn settings_button(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> egui::Response {
+    let size = theme::small_size(ui);
+    ui.add(
+        egui::Button::new(egui::RichText::new(label).size(size).color(color))
+            .stroke(egui::Stroke::new(1.0, theme::LINE2)),
+    )
+}
+
+/// A line of explanation under a field: small and quiet, since it is there to
+/// be read once.
+fn settings_note(ui: &mut egui::Ui, text: &str) {
+    let size = theme::small_size(ui);
+    ui.label(egui::RichText::new(text).size(size).color(theme::FAINT));
 }

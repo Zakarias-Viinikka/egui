@@ -4,6 +4,7 @@
 use eframe::egui;
 
 use super::state::HomePageState;
+use crate::ReusableComponents::theme;
 
 /// A single paste at or above this many characters becomes a chip.
 const PASTE_CHIP_CHARS: usize = 1000;
@@ -28,13 +29,8 @@ pub(super) enum ChatboxAction {
 /// its own font, plus the frame drawn around it. The bottom panel is held to
 /// at least this, so the box gets its room on the first frame as well.
 pub(super) fn chatbox_min_height(ui: &egui::Ui) -> f32 {
-    let body = ui
-        .style()
-        .text_styles
-        .get(&egui::TextStyle::Body)
-        .map(|font| font.size)
-        .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT);
-    let font = egui::FontId::proportional(body * CHATBOX_FONT_SCALE);
+    let body = theme::body_size(ui);
+    let font = egui::FontId::new(body * CHATBOX_FONT_SCALE, egui::FontFamily::Monospace);
     let row = ui.fonts_mut(|f| f.row_height(&font)) + ui.spacing().extra_text_line_spacing;
     // Room for the box's inner margin and the frame around it.
     row * CHATBOX_ROWS as f32 + 24.0
@@ -140,8 +136,17 @@ pub(super) fn chatbox(
         });
     }
 
-    let mut frame = egui::Frame::group(ui.style());
-    frame.inner_margin = egui::Margin::same(6);
+    // The composer is its own frame: a darker fill than the dock, a hairline
+    // border, and nothing rounded. It brightens its edge while it holds the
+    // caret, which is the only thing on the page that changes on focus.
+    let focused = ui.ctx().memory(|m| m.has_focus(id));
+    let mut frame = egui::Frame::NONE
+        .fill(theme::FIELD)
+        .stroke(egui::Stroke::new(
+            1.0,
+            if focused { theme::DIM } else { theme::LINE2 },
+        ))
+        .inner_margin(egui::Margin::same(6));
     frame.show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         if !state.pending_chips.is_empty() {
@@ -150,14 +155,26 @@ pub(super) fn chatbox(
             ui.horizontal_wrapped(|ui| {
                 for (i, chip) in state.pending_chips.iter().enumerate() {
                     let n = chip.chars().count();
-                    let resp = ui
-                        .selectable_label(false, format!("pasted {n} chars"))
+                    let size = theme::tiny_size(ui);
+                    let text = egui::RichText::new(format!("pasted {n} chars"))
+                        .size(size)
+                        .color(theme::DIM);
+                    let chip_response = ui
+                        .add(
+                            egui::Button::new(text)
+                                .stroke(egui::Stroke::new(1.0, theme::LINE2)),
+                        )
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .on_hover_text("click to preview");
-                    if resp.clicked() {
+                    if chip_response.clicked() {
                         preview = Some(i);
                     }
-                    if ui.small_button("x").clicked() {
+                    let x = egui::RichText::new("×").size(size).color(theme::FAINT);
+                    if ui
+                        .add(egui::Button::new(x).frame(false))
+                        .on_hover_text("remove")
+                        .clicked()
+                    {
                         remove = Some(i);
                     }
                 }
@@ -178,18 +195,16 @@ pub(super) fn chatbox(
                 // The composer reads a little larger than the UI, so what is
                 // being written stands out from the reply above it. Taken from
                 // the current style, so it follows the font size setting.
-                let body = ui
-                    .style()
-                    .text_styles
-                    .get(&egui::TextStyle::Body)
-                    .map(|font| font.size)
-                    .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT);
+                let body = theme::body_size(ui);
                 ui.add(
                     egui::TextEdit::multiline(&mut state.input)
                         .id(id)
                         .desired_rows(CHATBOX_ROWS)
                         .desired_width(f32::INFINITY)
-                        .font(egui::FontId::proportional(body * CHATBOX_FONT_SCALE))
+                        .font(egui::FontId::new(
+                            body * CHATBOX_FONT_SCALE,
+                            egui::FontFamily::Monospace,
+                        ))
                         .hint_text("Message DeepSeek")
                         .frame(egui::Frame::NONE),
                 );

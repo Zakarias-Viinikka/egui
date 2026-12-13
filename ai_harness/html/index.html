@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ai_harness — designs</title>
+<style>
+  body { margin: 0; background: #0b0d10; color: #d6dde6; font-family: system-ui, sans-serif; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 48px 24px; }
+  h1 { font-weight: 600; font-size: 1.4em; margin: 0 0 4px; }
+  p.sub { color: #7d8794; margin: 0 0 32px; font-size: .9em; }
+  a.card {
+    display: block; text-decoration: none; color: inherit;
+    border: 1px solid #23262a; border-radius: 10px; padding: 18px 20px; margin-bottom: 14px;
+    background: #111418; transition: border-color .15s, transform .15s;
+  }
+  a.card:hover { border-color: #4a4f55; transform: translateY(-1px); }
+  a.card h2 { margin: 0 0 6px; font-size: 1em; }
+  a.card p { margin: 0; color: #7d8794; font-size: .88em; line-height: 1.6; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 8px; vertical-align: middle; }
+  footer { color: #4a4f55; font-size: .8em; margin-top: 28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ai_harness — UI designs</h1>
+  <p class="sub">Three visual treatments of the same mock. Shared model in <code>core/core.js</code>; each page is only markup, styles and events.</p>
+
+  <a class="card" href="page3/index.html">
+    <h2><span class="swatch" style="background:#8fae91"></span>page3 — terminal &mdash; chosen</h2>
+    <p>Hard edges, uppercase labels, blocks drawn as log cards, turns numbered in a right rail. This is the one being built into the app; see HANDOVER.md.</p>
+  </a>
+
+  <a class="card" href="page1/index.html">
+    <h2><span class="swatch" style="background:#7f9bb8"></span>page1 — dense dark panels</h2>
+    <p>Three columns, boxed blocks with muted titles, monospace everywhere. Was the closest to the current app before the recolour.</p>
+  </a>
+
+  <a class="card" href="page2/index.html">
+    <h2><span class="swatch" style="background:#b08a5e"></span>page2 — dark bubbles</h2>
+    <p>Dark theme. Chat bubbles, a colour stripe down the left of each block, turn pills instead of a list. Was the light warm-paper design.</p>
+  </a>
+
+  <footer>Open any page directly from disk. No build step, no server needed.</footer>
+</div>
+</body>
+</html>

@@ -32,50 +32,94 @@ use super::tabs::draw_tab_bar;
 use super::turn_list::draw_turn_list;
 use super::windows::{draw_chip_preview, draw_commands, draw_thinking_popup, draw_triggers};
 use super::history::draw_history_turn;
+use crate::ReusableComponents::theme;
 
-const SIDEBAR_WIDTH: f32 = 220.0;
-const RIGHT_COLUMN_WIDTH: f32 = 180.0;
+/// The mock's own widths. The sidebar is a little narrower there because its
+/// rows carry one line of small text, and the turn rail is narrow on purpose:
+/// a number and a word, nothing else.
+const SIDEBAR_WIDTH: f32 = 210.0;
+const RIGHT_COLUMN_WIDTH: f32 = 110.0;
+
+/// A side panel: the panel fill, a hairline down the edge that meets the
+/// middle, and room inside.
+fn side_panel() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(theme::PANEL)
+        .inner_margin(egui::Margin {
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 0,
+        })
+}
 
 /// Draws the whole home page: sidebar, right column, main pane.
 /// Side panels must be shown before the CentralPanel.
 pub fn draw(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Controller) {
     state.sync_active(controller.active_chat_id());
-    egui::Panel::left("sidebar")
+    egui::Panel::left("sidebar_v2")
         .resizable(true)
         .default_size(SIDEBAR_WIDTH)
+        .show_separator_line(false)
+        .frame(side_panel())
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("Chats");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("⚙").on_hover_text("Settings").clicked() {
-                        state.settings.open();
-                    }
-                    if !controller.fake_triggers().is_empty()
-                        && ui
-                            .button("Fake")
-                            .on_hover_text("Fake model triggers")
-                            .clicked()
-                    {
-                        state.show_triggers = !state.show_triggers;
-                    }
+            // The header is a strip of its own: a small uppercase label with a
+            // hairline under it, and the two buttons it carries at its right.
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    // Measured inside the frame, after its inset: a width
+                    // taken outside and imposed in here adds the inset back
+                    // on top and pushes the strip past the panel's edge.
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        theme::section(ui, "chats");
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if theme::link(ui, "⚙")
+                                    .on_hover_text("Settings")
+                                    .clicked()
+                                {
+                                    state.settings.open();
+                                }
+                                if !controller.fake_triggers().is_empty()
+                                    && theme::link(ui, "Fake")
+                                        .on_hover_text("Fake model triggers")
+                                        .clicked()
+                                {
+                                    state.show_triggers = !state.show_triggers;
+                                }
+                            },
+                        );
+                    });
                 });
-            });
+            ui.separator();
             draw_chat_list(ui, state, controller);
         });
 
-    egui::Panel::right("turns_column")
+    egui::Panel::right("turns_column_v2")
         .resizable(true)
         .default_size(RIGHT_COLUMN_WIDTH)
+        .show_separator_line(false)
+        .frame(side_panel())
         .show(ui, |ui| {
-            ui.heading("Turns");
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    theme::section(ui, "turns");
+                });
+            ui.separator();
             draw_turn_list(ui, state, controller);
         });
 
-    egui::CentralPanel::default().show(ui, |ui| {
-        draw_tab_bar(ui, controller);
-        ui.separator();
-        draw_main(ui, state, controller);
-    });
+    egui::CentralPanel::default()
+        .frame(egui::Frame::NONE.fill(theme::BG))
+        .show(ui, |ui| {
+            draw_tab_bar(ui, controller);
+            draw_main(ui, state, controller);
+        });
 
     state.settings.draw(ui.ctx(), controller);
     draw_triggers(ui.ctx(), state, controller);
@@ -87,11 +131,27 @@ pub fn draw(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Contr
 fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Controller) {
     handle_global_keys(ui, state, controller);
     if !controller.has_chat() {
-        ui.vertical_centered(|ui| {
-            ui.add_space(40.0);
-            ui.weak("No chat open.");
-            ui.weak("Pick one in the sidebar, or press + above to start a new one.");
-        });
+        // The mock's empty stage: a small uppercase label naming what is
+        // missing, then the line in the faint italic it uses for a reply that
+        // isn't there.
+        egui::Frame::NONE
+            .inner_margin(egui::Margin {
+                left: super::reply_area::STAGE_X,
+                right: super::reply_area::STAGE_X,
+                top: super::reply_area::STAGE_Y,
+                bottom: super::reply_area::STAGE_Y,
+            })
+            .show(ui, |ui| {
+                theme::section(ui, "no chat");
+                ui.add_space(4.0);
+                let size = theme::small_size(ui) * 1.15;
+                ui.label(
+                    egui::RichText::new("No chat open. New chat (Ctrl+N).")
+                        .size(size)
+                        .color(theme::FAINT)
+                        .italics(),
+                );
+            });
         return;
     }
     handle_chat_keys(ui, state, controller);
@@ -131,3 +191,4 @@ fn draw_main(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Cont
     }
     draw_reply(ui, state, controller);
 }
+

@@ -3,19 +3,44 @@
 
 use eframe::egui;
 
+use crate::ReusableComponents::theme;
+
 /// How much larger the model's reply draws than the rest of the UI. Read from
 /// the current style, so it follows the font size setting.
 const REPLY_FONT_SCALE: f32 = 1.15;
 
-/// Draws reply text, giving fenced code blocks their own box: monospaced,
-/// the language named above it, and wrapped rather than scrolled sideways.
+/// The code block's body inset, as in the mock's card body.
+const CODE_PAD: i8 = 10;
+
+/// The copy button a code block carries, drawn the one way everywhere: a
+/// hairline box with the word in it.
+fn copy_button(ui: &mut egui::Ui, code: &str) -> egui::Response {
+    // One id per block body, so two code blocks on screen each say "copied"
+    // for themselves, and the pinned copy of the head button shares the id
+    // and the state with it.
+    let id = egui::Id::new(("copy_code", code));
+    let copied = theme::copied(ui, id);
+    let size = theme::small_size(ui);
+    let (label, color) = if copied {
+        ("copied", theme::OK)
+    } else {
+        ("copy", theme::DIM)
+    };
+    let button = egui::Button::new(egui::RichText::new(label).size(size).color(color))
+        .stroke(egui::Stroke::new(1.0, theme::LINE2));
+    let response = ui.add(button);
+    if response.clicked() {
+        ui.ctx().copy_text(code.to_string());
+        theme::mark_copied(ui.ctx(), id);
+    }
+    response
+}
+
+/// Draws reply text, giving fenced code blocks their own card: a head strip
+/// naming the language, the code in monospace under it, and wrapped rather
+/// than scrolled sideways.
 pub(super) fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
-    let body = ui
-        .style()
-        .text_styles
-        .get(&egui::TextStyle::Body)
-        .map(|font| font.size)
-        .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT);
+    let body = theme::body_size(ui);
     let mono = ui
         .style()
         .text_styles
@@ -28,35 +53,32 @@ pub(super) fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
                 draw_inline_prose(ui, &prose, body * REPLY_FONT_SCALE);
             }
             app_core::code_blocks::Segment::Code { lang, body: code } => {
-                let mut frame = egui::Frame::group(ui.style());
-                frame.fill = egui::Color32::from_rgb(26, 28, 34);
-                frame.stroke = egui::Stroke::new(1.0, egui::Color32::from_gray(80));
-                let block = frame.show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if !lang.is_empty() {
-                            ui.weak(egui::RichText::new(&lang).small());
-                        }
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui.small_button("copy").clicked() {
-                                    ui.ctx().copy_text(code.clone());
-                                }
-                            },
-                        );
+                let block = theme::card().show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    // The head strip: the language's name in the small spaced
+                    // capitals the structural labels use, and the copy button
+                    // at its right end.
+                    theme::card_head_with(ui, &lang, theme::DIM, |ui| {
+                        copy_button(ui, &code);
                     });
                     // Wrapped rather than scrolled sideways: a long line in a
                     // reply ran off the right edge and could only be read by
                     // dragging the block. Alignment of code is worth less than
                     // being able to read it.
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(code.clone())
-                                .monospace()
-                                .size(mono * REPLY_FONT_SCALE),
-                        )
-                        .wrap_mode(egui::TextWrapMode::Wrap),
-                    );
+                    egui::Frame::NONE
+                        .inner_margin(egui::Margin::symmetric(CODE_PAD, 8))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(code.clone())
+                                        .monospace()
+                                        .size(mono * REPLY_FONT_SCALE)
+                                        .color(theme::FG),
+                                )
+                                .wrap_mode(egui::TextWrapMode::Wrap),
+                            );
+                        });
                 });
                 // The box can be taller than the window, and its copy button
                 // sits at the top of it. Once that top scrolls out of view
@@ -66,7 +88,9 @@ pub(super) fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
                 let clip = ui.clip_rect();
                 let visible = box_rect.intersect(clip);
                 if box_rect.top() < clip.top() - 1.0 && visible.height() > 28.0 {
-                    let size = egui::vec2(44.0, 20.0);
+                    // Wide enough for "copied", the longer of the two words
+                    // the button shows.
+                    let size = egui::vec2(60.0, 20.0);
                     let pos =
                         egui::pos2(visible.right() - size.x - 6.0, visible.top() + 6.0);
                     let rect = egui::Rect::from_min_size(pos, size);
@@ -81,11 +105,7 @@ pub(super) fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
                             egui::Layout::centered_and_justified(egui::Direction::TopDown),
                         ),
                     );
-                    let button =
-                        egui::Button::new(egui::RichText::new("copy").small()).small();
-                    if pinned.add(button).clicked() {
-                        ui.ctx().copy_text(code.clone());
-                    }
+                    copy_button(&mut pinned, &code);
                 }
             }
         }
@@ -103,10 +123,26 @@ fn draw_inline_prose(ui: &mut egui::Ui, prose: &str, size: f32) {
         );
         return;
     }
-    let body_font = egui::FontId::proportional(size);
-    let mono_font = egui::FontId::monospace(size * 0.95);
+    // Both families come from the style rather than FontId::proportional and
+    // FontId::monospace: the theme puts every text style in the monospace
+    // family, and asking for the proportional one by name would slip a
+    // different typeface into the middle of a paragraph.
+    let body_family = ui
+        .style()
+        .text_styles
+        .get(&egui::TextStyle::Body)
+        .map(|font| font.family.clone())
+        .unwrap_or(egui::FontFamily::Monospace);
+    let mono_family = ui
+        .style()
+        .text_styles
+        .get(&egui::TextStyle::Monospace)
+        .map(|font| font.family.clone())
+        .unwrap_or(egui::FontFamily::Monospace);
+    let body_font = egui::FontId::new(size, body_family);
+    let mono_font = egui::FontId::new(size * 0.95, mono_family);
     let color = ui.visuals().text_color();
-    let bg = egui::Color32::from_rgb(44, 48, 56);
+    let bg = theme::CODE;
     let mut job = egui::text::LayoutJob::default();
     let mut rest = prose;
     while let Some(start) = rest.find('`') {
@@ -164,10 +200,17 @@ pub(super) fn draw_sent_chips(
         return;
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+        // A chip is a hairline box, as the mock draws it, not egui's
+        // selectable label: the highlight that one paints on hover is a
+        // filled rectangle, and nothing on this page fills on hover.
         for i in (0..chips.len()).rev() {
             let n = chips[i].chars().count();
+            let size = theme::small_size(ui);
+            let label = egui::RichText::new(format!("pasted {n} chars"))
+                .size(size)
+                .color(theme::DIM);
             if ui
-                .selectable_label(false, format!("pasted {n} chars"))
+                .add(egui::Button::new(label).stroke(egui::Stroke::new(1.0, theme::LINE2)))
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text("click to preview")
                 .clicked()

@@ -49,6 +49,7 @@ impl eframe::App for NecessaryStructForEgui {
         self.controller.poll();
         let focused = ui.ctx().input(|i| i.focused);
         self.controller.set_app_focused(focused);
+        every_page_ever::ReusableComponents::theme::apply(ui.ctx());
         apply_font_size(ui.ctx(), self.controller.font_size());
         let ctx = CtxForActuallyDrawing {
             ui,
@@ -81,6 +82,8 @@ fn apply_font_size(ctx: &egui::Context, size: f32) {
             };
             if let Some(existing) = style.text_styles.get(&font) {
                 if (existing.size - want).abs() > 0.01 {
+                    // The family is kept as it is: the theme puts every style
+                    // in the monospace family, and this only changes the size.
                     style
                         .text_styles
                         .insert(font, egui::FontId::new(want, existing.family.clone()));
