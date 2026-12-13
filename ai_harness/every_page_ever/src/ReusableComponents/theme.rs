@@ -298,13 +298,14 @@ pub fn blink_on(ctx: &egui::Context) -> bool {
     ((ctx.input(|i| i.time) / HALF_SECS) as usize) % 2 == 0
 }
 
-/// The dots after a label whose work is still running: one, then two, then
-/// three, on a slow cycle. The restyle took the motion out of the page on
+/// The dots after a label whose work is still running: none, then one, then
+/// two, then three, on a slow cycle, so each pass starts from nothing. The
+/// restyle took the motion out of the page on
 /// purpose, so this is the one place it comes back: a word that never
 /// changes gives no sign that a stream is still alive. Asks for a repaint,
 /// since nothing else would wake the frame while it waits.
 pub fn running_dots(ctx: &egui::Context) -> &'static str {
-    const FRAMES: [&str; 3] = [".", ". .", ". . ."];
+    const FRAMES: [&str; 4] = ["", ".", ". .", ". . ."];
     const STEP_SECS: f64 = 0.45;
     let step = (ctx.input(|i| i.time) / STEP_SECS) as usize % FRAMES.len();
     ctx.request_repaint_after(std::time::Duration::from_millis(450));

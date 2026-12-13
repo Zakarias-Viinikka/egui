@@ -207,7 +207,15 @@ fn draw_thinking(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Cont
                     };
                     theme::dot(ui, color);
                 }
-                let label = egui::RichText::new("thinking")
+                // While the reasoning is still arriving the word carries the
+                // same running dots a running block's head carries, so the
+                // label keeps moving between snippets too.
+                let text = if running {
+                    format!("thinking {}", theme::running_dots(ui.ctx()))
+                } else {
+                    "thinking".to_string()
+                };
+                let label = egui::RichText::new(text)
                     .size(size * 0.92)
                     .extra_letter_spacing(size * 0.1)
                     .color(theme::DIM);

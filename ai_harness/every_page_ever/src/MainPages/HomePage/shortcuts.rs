@@ -5,7 +5,7 @@ use app_core::controller::Controller;
 use eframe::egui;
 
 use super::held_note::append_to_deny_reason;
-use super::state::HomePageState;
+use super::state::{HomePageState, RenameState};
 
 /// Runs the shortcuts that act on their own: new chat, tab selection, Stop.
 /// Called before the main pane knows whether a chat is open.
@@ -67,6 +67,21 @@ pub(super) fn handle_chat_keys(ui: &mut egui::Ui, state: &mut HomePageState, con
     if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
         state.viewing_turn = None;
         state.focus_chatbox = true;
+    }
+    // F2 renames the chat in front. It opens the same field the sidebar's
+    // rename does, in the sidebar row, so there is one place a name is
+    // edited. Ignored while a rename is already open, since the field it
+    // would start would throw away what is being typed in it.
+    if state.renaming.is_none()
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F2))
+    {
+        if let Some(tab) = controller.tabs().into_iter().find(|tab| tab.is_active) {
+            state.renaming = Some(RenameState {
+                id: tab.id,
+                buffer: tab.name,
+                needs_focus: true,
+            });
+        }
     }
     // Esc leaves the history view. It has to sit above the early return in
     // draw_main, because the key handling further down never runs while a

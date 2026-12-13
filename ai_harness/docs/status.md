@@ -49,6 +49,19 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2027-01-05: F2 renames, and the running dots start from nothing
+- Done: F2 opens the sidebar's rename field on the chat in front, the same
+  field a double-click opens, so a name is only ever edited in one place. It
+  is ignored while a rename is already open, since the field it would start
+  would throw away what is being typed. handle_chat_keys in shortcuts.rs owns
+  it; ui.md has the row in its key table.
+- Done: running_dots cycles none, one, two, three dots instead of one, two,
+  three, so each pass starts from a bare word. Every caller gets the change;
+  card_head_running is the only one today.
+- Done: the thinking display puts those dots after its label while the
+  reasoning is still arriving, so it keeps moving between snippets too. Once
+  the reasoning is over the label is plain.
+- Left: F2 not compiled. The dots are written, not seen running.
 ### 2027-01-04: The UI restyled to the terminal mock
 - Done: every region of the home page, the four windows and the settings dialog now
   draw from ReusableComponents/theme.rs, which holds the palette and the shared drawing

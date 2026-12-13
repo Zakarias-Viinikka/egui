@@ -135,7 +135,8 @@ the display shows one snippet at a time, replaced about every 1.5 s regardless o
 speed. Once the answer starts arriving, the buffer is flushed so the final snippet is
 visible even if the timer had not fired. Cleared on every send, Stop, and chat change.
 Shown above the reply. Two states. While reasoning is coming in: a spinner, a bold
-"Thinking" label, and the current snippet in dim italic, all clickable. Once reasoning
+"Thinking" label carrying the running dots a running block's head carries, and the
+current snippet in dim italic, all clickable. Once reasoning
 is over (content started, Stop, or a failed stream): a smaller "Stopped Thinking" label,
 clickable. Clicking either state opens a window with a frozen snapshot of the full
 reasoning trace as it stood at the moment of the click; the model keeps thinking in the
@@ -151,6 +152,7 @@ background and text highlight on hover, and the cursor switches to a pointing ha
 | Esc | In the deny reason box: cancel. On a held zap report: send it without a reason. Else a pending block: open the reason box. Else a running shell: interrupt. Else dismiss shell output |
 | Ctrl+S | Stop (interrupts streaming, a running shell, or a running zap chain) |
 | Ctrl+F | Focus the chatbox (leaves an old-turn view) |
+| F2 | Rename the chat in front, in its sidebar row, the same field a double-click opens. Ignored while a rename is already open |
 | Ctrl+W | Send rephrase: the model redoes its last reply in plainer words |
 | Ctrl+N | New chat |
 | Ctrl+1 to Ctrl+5 | Bring the tab in that position forward, when there is one |
