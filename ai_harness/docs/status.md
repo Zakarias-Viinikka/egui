@@ -48,6 +48,20 @@ Known gaps:
 - Tabs are memory only: which chats were open is not saved, so startup reopens just the
   chat that was in front. Closing a tab that is working is refused.
 ## Log
+
+### 2026-12-19: A reply carrying the tool-call token is thrown away
+- Done: a finished reply whose text carries the opener of the model's tool-call
+  syntax is dropped before the parser sees it. The reply is cleared from the turn and
+  the app auto-sends the reasoning it produced, labelled "failed output forwarded", so
+  the thought survives the garbage and the next reply is generated from it.
+- Done: the check lives in the Done event of poll/main_for_handling_a_streamed_reply.rs,
+  the token in reply.rs, and the send in handle_failed_output in
+  main_for_sending_a_message_to_the_model.rs.
+- Done: it shares the empty-reply counter and its cap of 2, so a model that keeps
+  emitting the token stops instead of looping.
+- Done: turn_flow.md has a Failed output section.
+- Left: not compiled or run. The token is matched anywhere in the reply, not only at
+  its start.
 ### 2026-12-13: Two big files split, and the search counter leaves the top row
 - Done: every_page_ever/HomePage/view.rs (1,941 lines) is one module per region under
   HomePage/: state, tabs, sidebar, turn_list, shortcuts, reply_area, bottom_panel,

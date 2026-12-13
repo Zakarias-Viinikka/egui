@@ -16,6 +16,11 @@ pub const LIST_MARKER: &str = "§§";
 /// an ordinary tagged line, so it reads as what it does.
 pub const WEBSEARCH_MARKER: &str = "<websearch>";
 
+/// The start of the model's tool-call token. It is not part of this app's
+/// reply format, so a reply carrying it is the model's own plumbing leaking
+/// into the text instead of an answer.
+pub const FAILED_OUTPUT_TOKEN: &str = "<｜｜DSML｜｜";
+
 /// A parsed reply. Saved with a chat when it is waiting for approval, so a
 /// pending block survives a restart; every variant round-trips through a
 /// chat file.

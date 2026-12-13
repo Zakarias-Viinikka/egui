@@ -6,7 +6,7 @@ use crate::reply::{self, ParsedReply, Reply};
 
 const FORMAT_ERROR_CAP: u32 = 3;
 const READ_CHAIN_CAP: u32 = 35;
-const EMPTY_REPLY_CAP: u32 = 2;
+pub(crate) const EMPTY_REPLY_CAP: u32 = 2;
 
 impl Controller {
     pub(crate) fn dispatch_parsed_reply(&mut self, chat_id: &str, parsed: ParsedReply) {

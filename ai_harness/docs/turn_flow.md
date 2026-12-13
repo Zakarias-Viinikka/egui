@@ -139,6 +139,26 @@ detached and its failure is logged, never sent to the model.
 Nothing runs. The app sends "Format error: <reason>. One block per message, and no text
 alongside a block. Resend." **Cap: 3 in a row**, then a red message and the chain waits.
 Resets on any valid reply and any user message.
+## Failed output
+A reply that carries the opener of the model's tool-call syntax is not an answer. It is
+the model's own plumbing leaking into the text, and nothing of it is kept: the reply is
+cleared from the turn, the parser never sees it, and the chat does not stop there.
+
+The app sends one message back in its place, holding the reasoning the model produced
+before the garbage:
+
+failed output was generated, so it was thrown away. here's what thought process of yours
+was preserved: [reasoning]. Do not respond to this message directly; answer my previous
+message again.
+
+The message is auto-sent and labelled "failed output forwarded" in the turn list, so the
+thought is not lost with the text it was attached to and the next reply is generated from
+it. A failed output with no reasoning in it before it sends an empty pair of brackets.
+
+**Cap: 2 in a row**, shared with the empty-reply counter, since both mean the reply
+carried nothing usable. At the cap a red message names it and the chain waits. The counter
+resets on a reply that carried text, the same as an empty reply does.
+
 ## Stop
 Aborts the in-flight request, ignores the result of a running zap chain (the chain itself
 still runs in zapgui), and sends SIGINT to any running shell (same as Ctrl+C). The partial

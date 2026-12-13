@@ -68,6 +68,13 @@ impl Controller {
                     })
                     .unwrap_or_default();
                 self.save_session(chat_id);
+                // The model's tool-call token is not an answer and not this
+                // app's business, so a reply carrying it is dropped before the
+                // parser sees it. Only the reasoning it produced is kept.
+                if reply.contains(crate::reply::FAILED_OUTPUT_TOKEN) {
+                    self.handle_failed_output(chat_id);
+                    return;
+                }
                 let parsed = crate::reply::parse_with_header(&reply);
                 self.dispatch_parsed_reply(chat_id, parsed);
             }
