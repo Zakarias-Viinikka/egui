@@ -1,6 +1,7 @@
 //! Building the API message list and starting a request.
 
-use super::core::{Controller, Status};
+use super::controller_state::Controller;
+use super::types::Status;
 use crate::chat::{Chat, DEFAULT_NAME, Turn};
 use crate::deepseek::{self, ApiMessage};
 

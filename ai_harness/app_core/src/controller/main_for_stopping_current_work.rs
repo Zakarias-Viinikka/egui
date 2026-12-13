@@ -2,7 +2,8 @@
 //! all of them at once. Every one of them applies to the tab in front; a
 //! background tab is left alone.
 
-use super::core::{Controller, Status};
+use super::controller_state::Controller;
+use super::types::Status;
 
 impl Controller {
     /// Cancels only the in-flight model reply. The reply is saved with the

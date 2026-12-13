@@ -7,7 +7,7 @@
 //! goes through exactly this path, which is why a restored zap chain is sent
 //! to zapgui fresh.
 
-use super::core::Controller;
+use super::controller_state::Controller;
 use crate::reply::Reply;
 
 impl Controller {

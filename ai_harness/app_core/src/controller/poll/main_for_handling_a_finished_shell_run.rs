@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use super::super::core::Controller;
+use super::super::controller_state::Controller;
 
 impl Controller {
     pub(crate) fn handle_finished_shell_runs(&mut self) {

@@ -5,7 +5,7 @@
 //! waits in `zap_queue` until the first one reports. Reads run inside the
 //! harness and never touch the socket, so they never wait.
 
-use super::core::Controller;
+use super::controller_state::Controller;
 use crate::zap_client::ChainKind;
 
 impl Controller {

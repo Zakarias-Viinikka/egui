@@ -1,6 +1,7 @@
 //! The big match: what to do with each parsed reply shape.
 
-use super::super::core::{Controller, Status};
+use super::super::controller_state::Controller;
+use super::super::types::Status;
 use crate::reply::{self, ParsedReply, Reply};
 
 const FORMAT_ERROR_CAP: u32 = 3;

@@ -1,7 +1,8 @@
 //! Handles one streamed event from the model. On Done, parses the reply
 //! and hands it to the dispatcher.
 
-use super::super::core::{Controller, Status};
+use super::super::controller_state::Controller;
+use super::super::types::Status;
 use crate::deepseek::StreamEvent;
 
 impl Controller {

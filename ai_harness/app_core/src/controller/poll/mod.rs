@@ -7,7 +7,7 @@ mod main_for_dispatching_a_parsed_reply;
 mod main_for_handling_a_zap_socket_result;
 mod main_for_handling_a_finished_shell_run;
 
-use super::core::Controller;
+use super::controller_state::Controller;
 
 impl Controller {
     pub fn poll(&mut self) {

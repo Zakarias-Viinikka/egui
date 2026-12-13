@@ -1,0 +1,184 @@
+//! Finding a tab, and the getters the UI reads the front tab through.
+
+use crate::chat::Turn;
+use crate::deepseek;
+use crate::reply::Reply;
+
+use super::controller_state::Controller;
+use super::session::Session;
+use super::types::{Status, TabEntry};
+
+impl Controller {
+    pub(crate) fn session(&self, id: &str) -> Option<&Session> {
+        self.sessions.iter().find(|s| s.id() == id)
+    }
+
+    pub(crate) fn session_mut(&mut self, id: &str) -> Option<&mut Session> {
+        self.sessions.iter_mut().find(|s| s.id() == id)
+    }
+
+    /// Runs `f` against one session. `None` when no tab has that id, which
+    /// a stream that outlived its tab can produce.
+    pub(crate) fn with_session<R>(
+        &mut self,
+        id: &str,
+        f: impl FnOnce(&mut Session) -> R,
+    ) -> Option<R> {
+        self.session_mut(id).map(f)
+    }
+
+    pub(crate) fn active_index(&self) -> Option<usize> {
+        let id = self.active.as_deref()?;
+        self.sessions.iter().position(|s| s.id() == id)
+    }
+
+    pub fn active_session(&self) -> Option<&Session> {
+        self.sessions.get(self.active_index()?)
+    }
+
+    pub(crate) fn active_session_mut(&mut self) -> Option<&mut Session> {
+        let index = self.active_index()?;
+        self.sessions.get_mut(index)
+    }
+
+    pub fn active_chat_id(&self) -> Option<&str> {
+        self.active.as_deref()
+    }
+
+    pub fn tabs(&self) -> Vec<TabEntry> {
+        self.sessions
+            .iter()
+            .map(|s| TabEntry {
+                id: s.chat.id.clone(),
+                name: s.chat.name.clone(),
+                is_active: self.active.as_deref() == Some(s.chat.id.as_str()),
+                busy: s.is_busy(),
+            })
+            .collect()
+    }
+
+
+    // ---- what the UI reads about the tab in front ----
+
+    pub fn status(&self) -> Status {
+        self.active_session()
+            .map(|s| s.status.clone())
+            .unwrap_or(Status::Idle)
+    }
+
+    pub fn reply(&self) -> &str {
+        self.active_session().map(|s| s.reply.as_str()).unwrap_or("")
+    }
+
+    pub fn last_user_message(&self) -> &str {
+        self.active_session()
+            .map(|s| s.last_user_message.as_str())
+            .unwrap_or("")
+    }
+
+    pub fn shell_running(&self) -> bool {
+        self.active_session().is_some_and(|s| s.shell_running)
+    }
+
+    pub fn shell_output(&self) -> Option<&str> {
+        self.active_session()
+            .and_then(|s| s.shell_output.as_deref())
+    }
+
+    pub fn zap_running(&self) -> bool {
+        self.active_session().is_some_and(|s| s.zap_running)
+    }
+
+    pub fn web_search_running(&self) -> bool {
+        self.active_session().is_some_and(|s| s.search_running)
+    }
+
+    pub fn thinking(&self) -> &str {
+        self.active_session()
+            .map(|s| s.thinking.as_str())
+            .unwrap_or("")
+    }
+
+    pub fn thinking_full(&self) -> &str {
+        self.active_session()
+            .map(|s| s.thinking_full.as_str())
+            .unwrap_or("")
+    }
+
+    pub fn thinking_done(&self) -> bool {
+        self.active_session().is_some_and(|s| s.thinking_done)
+    }
+
+    pub fn has_chat(&self) -> bool {
+        self.active.is_some()
+    }
+
+    /// True while anything is running on any tab.
+    pub fn any_busy(&self) -> bool {
+        self.sessions.iter().any(|s| s.is_busy())
+    }
+
+    /// True while this particular chat has work in flight, whether or not
+    /// its tab is the one in front.
+    pub fn chat_busy(&self, id: &str) -> bool {
+        self.session(id).is_some_and(|s| s.is_busy())
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.active_session().is_some_and(|s| s.is_busy())
+    }
+
+    pub fn turns(&self) -> &[Turn] {
+        self.active_session()
+            .map(|s| s.chat.turns.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub fn fake_triggers(&self) -> &'static [(&'static str, &'static str)] {
+        if deepseek::USE_FAKE_RESPONSES {
+            deepseek::FAKE_TRIGGERS
+        } else {
+            &[]
+        }
+    }
+
+    /// The block waiting for Approve or Deny, if any. Lives on the chat that
+    /// owns it so it is saved and restored with everything else.
+    pub fn pending(&self) -> Option<&Reply> {
+        self.active_session().and_then(|s| s.chat.pending.as_ref())
+    }
+
+    /// The header the model wrote above the current pending block, if any.
+    pub fn pending_header(&self) -> Option<&str> {
+        self.active_session()
+            .and_then(|s| s.chat.pending_header.as_deref())
+    }
+
+    /// The footer the model wrote below the current pending block, if any.
+    pub fn pending_footer(&self) -> Option<&str> {
+        self.active_session()
+            .and_then(|s| s.chat.pending_footer.as_deref())
+    }
+
+    /// The held zap report as its label and text, if one is waiting.
+    pub fn held_zap_report(&self) -> Option<(&str, &str)> {
+        self.active_session()
+            .and_then(|s| s.held_zap_report.as_ref())
+            .map(|(label, text)| (label.as_str(), text.as_str()))
+    }
+
+
+    // ---- counters ----
+
+    pub(crate) fn reset_chain_counters(&mut self, chat_id: &str) {
+        if let Some(session) = self.session_mut(chat_id) {
+            session.reset_chain_counters();
+        }
+    }
+
+    pub(crate) fn reset_thinking(&mut self, chat_id: &str) {
+        if let Some(session) = self.session_mut(chat_id) {
+            session.reset_thinking();
+        }
+    }
+}

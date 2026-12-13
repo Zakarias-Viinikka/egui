@@ -1,7 +1,8 @@
 //! Handles one result from the zap socket. Applies the error cap, labels
 //! the report, and sends it back to the model.
 
-use super::super::core::{Controller, Status};
+use super::super::controller_state::Controller;
+use super::super::types::Status;
 
 const ZAP_ERROR_CAP: u32 = 3;
 

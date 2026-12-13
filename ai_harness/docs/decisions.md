@@ -106,8 +106,8 @@
   Cloud project and an IAM role, which an API key alone doesn't give, and the numbers are
   per project and unpublished. A 429 naming a per-day quota is reported in the chat as
   used up; nothing is predicted from a remaining-quota figure.
-- Instead the app counts its own Gemini requests and shows them against the free tier's
-  500 per day, after the turn counter in the main pane's top row. The count is local
+- Instead the app counts its own Gemini requests, with no display: the count is no longer
+  drawn anywhere, it is only kept in the file below. The count is local
   only: every attempt is counted, retries included, so one turn can add several. It is
   one number for every chat, since the quota is per project. It resets on the computer's
   own day boundary, not Google's midnight Pacific, so the two drift when they disagree.

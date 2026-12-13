@@ -48,6 +48,20 @@ Known gaps:
 - Tabs are memory only: which chats were open is not saved, so startup reopens just the
   chat that was in front. Closing a tab that is working is refused.
 ## Log
+### 2026-12-13: Two big files split, and the search counter leaves the top row
+- Done: every_page_ever/HomePage/view.rs (1,941 lines) is one module per region under
+  HomePage/: state, tabs, sidebar, turn_list, shortcuts, reply_area, bottom_panel,
+  chatbox, pending, history, windows, reply_text, shell_panels, held_note, shorten. Only
+  view.rs is public, and it is still just draw plus the re-export, so the app crate is
+  untouched.
+- Done: app_core/controller/core.rs (642 lines) became controller_state.rs (the struct
+  and constructor), session.rs, session_lookup.rs (every getter), types.rs,
+  pending_block.rs and held_note.rs.
+- Done: docs/ui_files.md is new: which UI file holds what. FIRST_FILE_TO_READ.md and
+  ui.md point at it.
+- Done: the Gemini search count is no longer drawn. The counter is still kept and
+  incremented; only the top-row label went.
+- Left: cargo check --workspace is clean. Nothing exercised in the running app yet.
 ### 2026-12-13: The latest turn leaves the history view, app messages fold
 - Done: clicking the newest turn in the right column closes the history view instead of
   opening a read-only copy of what the main pane is already showing, which also covers a

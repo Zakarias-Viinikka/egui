@@ -19,6 +19,8 @@ with the user's prompt, not from a file in this project.
 | Controller, approvals, auto-reads, retries, caps, deny, stop, continue | turn_flow.md |
 | zapgui socket, zap error detection, shell runner | zap_integration.md |
 | UI layout, chatbox, pending block, shortcuts, scroll caps | ui.md |
+| Which UI file holds what | ui_files.md |
+| Which controller file holds what | controller_files.md |
 | Is a default final? Open questions | decisions.md |
 | Fake model, manual test steps, running tests | testing.md |
 | Old sessions | status_archive.md (rarely needed) |

@@ -1,6 +1,6 @@
 //! Dismissing or sending the finished shell output.
 
-use super::core::Controller;
+use super::controller_state::Controller;
 
 impl Controller {
     pub fn dismiss_shell_output(&mut self) {

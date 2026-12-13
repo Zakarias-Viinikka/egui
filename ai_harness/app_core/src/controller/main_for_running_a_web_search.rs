@@ -5,7 +5,8 @@
 //! a reply that fills a tab's reply buffer; this carries an answer that
 //! becomes a user turn, so it must not land in the middle of a stream.
 
-use super::core::{Controller, Status};
+use super::controller_state::Controller;
+use super::types::Status;
 
 impl Controller {
     /// Starts the search for a block the user approved. The prompt is logged,

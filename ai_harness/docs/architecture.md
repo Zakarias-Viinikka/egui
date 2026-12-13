@@ -16,7 +16,7 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 |---|---|
 | `chat` | `Chat`, `Turn`, `ChatSummary` |
 | `storage` | One JSON file per chat, written via temp file + rename. Save, load, list, rename, delete. |
-| `controller/` | State machine, split across one file per job. core.rs holds the Controller struct, one Session per open tab, and the constructor; every other file has a name that says what it does (main_for_*, actions_on_*). poll/ drains the channels once per frame, then looks at every tab's shell run. |
+| `controller/` | State machine, split across one file per job: controller_state.rs holds the Controller struct and its constructor, session.rs one open tab, session_lookup.rs every getter the UI reads, pending_block.rs and held_note.rs the two blocks the UI puts up. Every other file has a name that says what it does (main_for_*, actions_on_*). poll/ drains the channels once per frame, then looks at every tab's shell run. The full list is in controller_files.md. |
 | `reply` | Parser and `is_read` (see `reply_format.md`) |
 | `deepseek` | SSE streaming client and the fake model (see `testing.md`) |
 | `gemini` | The websearch block's client: one generateContent call with Google's search tool on, returning the answer plus the pages it grounded on. Not a chat backend. Also holds the retry schedule, the 15 second request spacing, and the finishReason check that turns a refused answer into a reported failure. |
@@ -26,7 +26,8 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 | `usage` | Locally counted Gemini requests per day (see decisions.md) |
 | `popup` | Spawns the fading_popup bin, which tells the user the harness is waiting. When it fires is in turn_flow.md. |
 
-`core.rs` exists but isn't described here.
+Every file in app_core and every_page_ever is mapped in controller_files.md and
+ui_files.md.
 
 ## Threads
 

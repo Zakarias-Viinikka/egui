@@ -1,7 +1,9 @@
 //! Opening, switching, closing, renaming and deleting tabs; the sidebar;
 //! saving a tab's chat to disk.
 
-use super::core::{Controller, Session, SidebarEntry};
+use super::controller_state::Controller;
+use super::session::Session;
+use super::types::SidebarEntry;
 use crate::chat::{Chat, ChatSummary};
 use crate::settings;
 use crate::storage;
@@ -181,7 +183,7 @@ impl Controller {
                     return false;
                 }
                 session.chat.turns.truncate(index + 1);
-                session.status = super::core::Status::Idle;
+                session.status = super::types::Status::Idle;
                 session.reset_chain_counters();
                 session.show_latest_turn();
                 true

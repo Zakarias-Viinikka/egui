@@ -1,6 +1,6 @@
 //! Reading and removing the current chat's pre-approved commands.
 
-use super::core::Controller;
+use super::controller_state::Controller;
 
 impl Controller {
     pub fn pre_approved(&self) -> &[String] {

@@ -1,0 +1,122 @@
+//! The Controller struct and its constructor.
+//!
+//! One Controller for the whole app. It owns the tokio runtime, the tabs, the
+//! channels the background tasks report on, and the settings that are read
+//! once at startup. Everything about the work in flight on a chat lives on its
+//! Session, not here.
+
+use std::sync::mpsc;
+use std::sync::Arc;
+
+use crate::chat::ChatSummary;
+use crate::deepseek::StreamEvent;
+use crate::zap_client::ChainKind;
+use crate::{settings, storage};
+
+use super::session::Session;
+
+pub struct Controller {
+    pub(crate) runtime: tokio::runtime::Runtime,
+    /// `(chat id, stream epoch, event)`. The id is what puts a chunk in the
+    /// right tab; the epoch drops one from a task that was cancelled.
+    pub(crate) tx: mpsc::Sender<(String, u64, StreamEvent)>,
+    pub(crate) rx: mpsc::Receiver<(String, u64, StreamEvent)>,
+    pub(crate) repaint: Arc<dyn Fn() + Send + Sync>,
+    pub(crate) api_key: Option<String>,
+    /// The Gemini key, used by the websearch block's search. Not a backend
+    /// choice: nothing about a chat can send DeepSeek elsewhere.
+    pub(crate) gemini_api_key: Option<String>,
+    /// One websearch request at a time, whatever tab it came from, because
+    /// Google's quota is per project.
+    pub(crate) gemini_gate: Arc<tokio::sync::Semaphore>,
+    pub(crate) system_prompt: String,
+    /// The UI font size the app draws at. The getter is `font_size()`, so
+    /// the field needs a different name.
+    pub(crate) ui_font_size: f32,
+    /// One per open tab, in tab order.
+    pub(crate) sessions: Vec<Session>,
+    /// The id of the tab the user is talking to.
+    pub(crate) active: Option<String>,
+    pub(crate) chats: Vec<ChatSummary>,
+    pub storage_error: Option<String>,
+    pub(crate) zap_tx: mpsc::Sender<(String, u64, Result<(ChainKind, String), String>)>,
+    pub(crate) zap_rx: mpsc::Receiver<(String, u64, Result<(ChainKind, String), String>)>,
+    /// `(chat id, search epoch, answer or failure)`. The epoch drops the
+    /// answer to a search the user stopped or replaced.
+    pub(crate) search_tx: mpsc::Sender<(String, u64, Result<String, String>)>,
+    pub(crate) search_rx: mpsc::Receiver<(String, u64, Result<String, String>)>,
+    /// The chat whose chain holds zapgui's socket, if any. The socket runs
+    /// one chain at a time, so a second chat's chain waits in the queue.
+    pub(crate) socket_chain: Option<String>,
+    /// Chains waiting for the socket, in arrival order.
+    pub(crate) zap_queue: Vec<(String, String)>,
+    /// Whether the app's window has the focus. The UI updates it every
+    /// frame; app_core can't ask egui. Starts true so nothing pops up
+    /// before the first frame has been drawn.
+    pub(crate) app_focused: bool,
+}
+
+impl Controller {
+    pub fn new(repaint: Arc<dyn Fn() + Send + Sync>) -> Self {
+        // The day may have rolled over since the app last ran, so the
+        // counter's file is read once before anything can send.
+        crate::usage::refresh();
+        let (tx, rx) = mpsc::channel();
+        let (zap_tx, zap_rx) = mpsc::channel();
+        let (search_tx, search_rx) = mpsc::channel();
+        let controller = Self {
+            runtime: tokio::runtime::Runtime::new().expect("failed to start tokio runtime"),
+            tx,
+            rx,
+            repaint,
+            api_key: settings::load_api_key(),
+            gemini_api_key: settings::load_gemini_api_key(),
+            gemini_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            system_prompt: settings::load_system_prompt(),
+            ui_font_size: settings::load_font_size(),
+            sessions: Vec::new(),
+            active: None,
+            chats: storage::list(),
+            storage_error: None,
+            zap_tx,
+            zap_rx,
+            search_tx,
+            search_rx,
+            socket_chain: None,
+            zap_queue: Vec::new(),
+            app_focused: true,
+        };
+        let mut controller = controller;
+        // Reopen whatever was in front last time, if it still exists, and
+        // exactly one tab: the other chats the user had open are not
+        // remembered. The saved id can point at a chat that was deleted
+        // outside the app, so it is only used when the chat list still has
+        // it. Falling back to the newest chat keeps the first run, and a
+        // stale id, from opening nothing. `storage::list` is newest first,
+        // so the first entry is the newest.
+        let reopen = settings::load_last_chat()
+            .filter(|id| controller.chats.iter().any(|c| &c.id == id))
+            .or_else(|| controller.chats.first().map(|c| c.id.clone()));
+        if let Some(id) = reopen {
+            controller.select_chat(&id);
+        }
+        controller
+    }
+
+    /// Records whether the app's window has the focus. Called by the UI
+    /// every frame.
+    pub fn set_app_focused(&mut self, focused: bool) {
+        self.app_focused = focused;
+    }
+
+    /// Pops up a notification that a chat is waiting on the user, but only
+    /// when they can't already see it: the window is unfocused, or the chat
+    /// isn't the tab in front. A block landing in a background tab is
+    /// invisible otherwise, which is exactly what a tab must not do.
+    pub(crate) fn notify_if_not_visible(&self, chat_id: &str, text: &str) {
+        if self.app_focused && self.active.as_deref() == Some(chat_id) {
+            return;
+        }
+        crate::popup::notify(text);
+    }
+}

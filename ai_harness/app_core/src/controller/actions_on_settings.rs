@@ -1,6 +1,7 @@
 //! API key and system prompt: reads, locations, and saving.
 
-use super::core::{Controller, Status};
+use super::controller_state::Controller;
+use super::types::Status;
 use crate::settings;
 
 impl Controller {

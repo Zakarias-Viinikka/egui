@@ -1,4 +1,6 @@
 # UI
+
+Which file holds which part of the UI is in ui_files.md; this page is behaviour and layout.
 ## Tabs
 The top of the central pane is a row of tabs, one per open chat, with the tab in front
 drawn as selected and a + at the end that opens a new chat in a new tab. Clicking a tab
@@ -25,9 +27,8 @@ is empty and there is no chatbox until New chat + or Ctrl+N.
   delete acts at once, with no confirmation. New and select are never blocked; deleting
   is blocked for a chat that is still working, on any tab.
 - **Main pane:** shows only the latest turn. Top right: Copy reply, Regenerate and a weak
-  label reading context: N turns · Gemini searches: M/500 today, the locally counted
-  searches sent against the free tier's daily cap (see decisions.md). It is one number for
-  every chat. Regenerate asks the model to redo its last reply: the turn stays and only its
+  label reading context: N turns. Regenerate asks the model to redo its last reply: the
+  turn stays and only its
   reply is streamed again. It is disabled while the app is busy and when there are no turns.
   The reply scroll area fills the space above the bottom panel.
 - **Right column:** one row per turn, scrolled to the newest. An interrupted turn shows a x
