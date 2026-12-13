@@ -8,8 +8,8 @@ brings it forward; switching does not stop anything, so a background tab keeps s
 keeps its shell running and can put a block in front of the user, which pops up; see
 turn_flow.md. A tab that is working draws in italics and its x is disabled, since closing
 it would orphan its stream, its shell process or a chain waiting in zapgui. A tab with
-nothing running is waiting on the user and draws inside a 1 px red border, the tab in
-front and an empty new chat included; a working tab has no border. The x closes
+nothing running is waiting on the user and carries a 2 px red line down its left edge,
+the tab in front and an empty new chat included; a working tab has no mark. The x closes
 the tab and leaves the chat saved; the sidebar still lists it.
 Each tab keeps its own chatbox text, chips, open history view, deny reason and preview
 windows, so switching tabs never carries half-typed text into another chat. The sidebar's
@@ -30,7 +30,10 @@ is empty and there is no chatbox until New chat + or Ctrl+N.
   label reading context: N turns. Regenerate asks the model to redo its last reply: the
   turn stays and only its
   reply is streamed again. It is disabled while the app is busy and when there are no turns.
-  The reply scroll area fills the space above the bottom panel.
+  The reply scroll area fills the space above the bottom panel. It follows the
+  reply as it streams and keeps following until the user scrolls up; scrolling back
+  down puts it back on as soon as the view is within a line of the end, rather than
+  needing the exact end, which a growing reply keeps moving away.
 - **Right column:** one row per turn, scrolled to the newest. An interrupted turn shows a x
   after its number. Clicking a row shows that turn read-only with a Go back button and the
   same context label; the chatbox is hidden meanwhile. The newest turn is the exception:

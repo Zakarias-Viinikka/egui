@@ -70,14 +70,27 @@ pub(super) fn draw_top_row(ui: &mut egui::Ui, state: &mut HomePageState, control
     );
 }
 
+/// How close to the end a scroll-down has to land before the reply takes the
+/// view back. egui re-sticks only once the offset is exactly the end, and a
+/// reply that is still streaming keeps pushing that end down, so a wheel
+/// tick on its own could never catch it.
+const GLUE_SLACK: f32 = 24.0;
+
 /// The live turn: the user message (or the label saying the app wrote it),
 /// the thinking display, then the reply. A small uppercase label names who
 /// wrote each part, and the user's message is a left-bordered quote rather
 /// than a bubble.
 pub(super) fn draw_reply(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Controller) {
     let auto_label = controller.turns().last().and_then(|t| t.auto_sent.clone());
+    // The wheel is read before the scroll area, since it takes the delta out
+    // of the input on the frame it uses it.
+    let wheel = if ui.rect_contains_pointer(ui.available_rect_before_wrap()) {
+        ui.input(|i| i.smooth_scroll_delta().y)
+    } else {
+        0.0
+    };
     ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-        egui::ScrollArea::vertical()
+        let output = egui::ScrollArea::vertical()
             .id_salt("main_reply_scroll")
             .auto_shrink([false, false])
             .stick_to_bottom(true)
@@ -93,6 +106,19 @@ pub(super) fn draw_reply(ui: &mut egui::Ui, state: &mut HomePageState, controlle
                         draw_stage(ui, state, controller, auto_label.as_deref());
                     });
             });
+        // Scrolling down to within a line of the end puts the view back on
+        // the reply, the same as scrolling all the way to it. The offset is
+        // asked for past the end: egui clamps it to the end on the next
+        // frame, and landing exactly on the end is what re-arms its
+        // stick-to-bottom.
+        let end = (output.content_size.y - output.inner_rect.height()).max(0.0);
+        if wheel < 0.0 && output.state.offset.y > end - GLUE_SLACK && output.state.offset.y < end
+        {
+            let mut scroll = output.state;
+            scroll.offset.y = output.content_size.y;
+            scroll.store(ui.ctx(), output.id);
+            ui.ctx().request_repaint();
+        }
     });
 }
 

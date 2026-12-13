@@ -49,6 +49,19 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2027-01-05: The reply glues back near the end, and the red tab mark is a line
+- Done: a scroll-down that lands within 24 pt of the end puts the reply back
+  on stick-to-bottom, which egui otherwise re-arms only at the exact end of
+  a reply that keeps growing. draw_reply in reply_area.rs reads the wheel
+  before the scroll area, reads the area's own state after it, and stores an
+  offset past the end for egui to clamp back onto it; GLUE_SLACK is the one
+  number to tune.
+- Done: a resting tab's red mark is a 2 px line down its left edge instead
+  of a box around the whole tab, so a row of resting tabs no longer reads as
+  a row of red frames. tabs.rs; ui.md updated.
+- Left: not compiled or seen running. The wheel reading is
+  smooth_scroll_delta, so a kinetic or touch scroll that arrives without a
+  wheel event does not glue back.
 ### 2027-01-05: F2 renames, and the running dots start from nothing
 - Done: F2 opens the sidebar's rename field on the chat in front, the same
   field a double-click opens, so a name is only ever edited in one place. It

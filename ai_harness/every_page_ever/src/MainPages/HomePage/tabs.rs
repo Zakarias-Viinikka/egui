@@ -14,7 +14,7 @@ use crate::ReusableComponents::theme;
 /// Drawn as a strip of cells divided by hairlines. The tab in front sits on
 /// the selected fill with a short line along its bottom edge, a working tab
 /// is italic, and a tab with nothing running is waiting on the user, so it
-/// carries the red edge that says so. The strip wraps rather than running
+/// carries a red line down its left edge that says so. The strip wraps rather than running
 /// off the right edge, since there is no way to reach a tab that isn't
 /// drawn.
 pub(super) fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
@@ -97,13 +97,15 @@ pub(super) fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
                     );
                 }
                 // A tab with nothing running is the model waiting on the
-                // user, the tab in front and an empty new chat included.
+                // user, the tab in front and an empty new chat included. It
+                // carries a line down its left edge rather than a box around
+                // it: a box on every resting tab is a row of red frames, and
+                // the edge reads as one mark beside the name.
                 if !tab.busy {
-                    painter.rect_stroke(
-                        rect,
-                        egui::CornerRadius::ZERO,
-                        egui::Stroke::new(1.0, theme::RED),
-                        egui::StrokeKind::Inside,
+                    painter.vline(
+                        rect.left(),
+                        rect.y_range(),
+                        egui::Stroke::new(2.0, theme::RED),
                     );
                 }
             }
