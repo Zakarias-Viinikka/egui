@@ -144,7 +144,17 @@ pub fn section(ui: &mut egui::Ui, text: &str) -> egui::Response {
 
 /// The same label in a colour the caller picks, for one that names a thing.
 pub fn caption(ui: &mut egui::Ui, text: &str, color: egui::Color32) -> egui::Response {
-    let size = tiny_size(ui);
+    caption_at(ui, text, color, tiny_size(ui))
+}
+
+/// The caption at a size the caller sets, for a label that has to read
+/// larger than the rest.
+pub fn caption_at(
+    ui: &mut egui::Ui,
+    text: &str,
+    color: egui::Color32,
+    size: f32,
+) -> egui::Response {
     ui.label(
         egui::RichText::new(text.to_uppercase())
             .size(size)

@@ -107,8 +107,10 @@ the model had just sent it. Nothing runs on restore — a shell block still wait
 Approve, and a zap block is only sent to zapgui when Approved.
 
 A framed box with an opaque fill tinted to its accent: Zap blue, Shell amber, Web search
-a paler blue. 1.5 px accent stroke. Title row is a big, bold, centered heading (Zap or Shell) tinted to the
-accent; the Shell title also carries a small terminal icon to the left of the word. Body
+a paler blue. 1.5 px accent stroke. Title row is the spaced capitals every block head uses,
+tinted to the accent; Zap and Shell read larger than the rest (1.35 times the body size, the
+one scale in pending.rs) since they name the blocks the user acts on, and Shell carries the
+shell.png terminal icon to the left of the word at 20 pt. Body
 is monospace, wrapped. Bodies over 12 lines scroll in an area capped at 180 pt; shorter
 ones draw as a plain label.
 Below the body, a right-aligned row has Approve and Deny. Clicking Deny (or pressing Esc

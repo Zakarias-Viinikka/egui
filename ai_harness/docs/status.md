@@ -49,6 +49,14 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2027-01-05: Zap and Shell heads read larger
+- Done: the pending block's head strip draws Zap and Shell bigger than the other
+  heads, 1.35 times the body size, and the shell.png icon beside them at 20 pt
+  instead of 14. Pre-approve and Web search keep the tiny caption size.
+- Done: theme::caption_at takes the size; caption is the same call at tiny_size, so
+  nothing else changed.
+- Left: not compiled or seen running. The numbers are HEAD_SCALE and HEAD_ICON in
+  pending.rs.
 ### 2027-01-05: The reply glues back near the end, and the red tab mark is a line
 - Done: a scroll-down that lands within 24 pt of the end puts the reply back
   on stick-to-bottom, which egui otherwise re-arms only at the exact end of
