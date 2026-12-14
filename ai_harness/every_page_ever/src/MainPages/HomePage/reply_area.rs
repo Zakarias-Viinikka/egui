@@ -12,6 +12,24 @@ use crate::ReusableComponents::theme;
 pub(super) const STAGE_X: i8 = 24;
 pub(super) const STAGE_Y: i8 = 20;
 
+/// A borderless link that brightens to the foreground colour under the
+/// pointer, so the top row's controls say they can be clicked. `enabled`
+/// false grays it out the way egui does for any disabled button.
+fn hover_link(ui: &mut egui::Ui, text: &str, color: egui::Color32, enabled: bool) -> egui::Response {
+    let size = theme::small_size(ui);
+    ui.scope(|ui| {
+        let widgets = &mut ui.style_mut().visuals.widgets;
+        widgets.inactive.fg_stroke.color = color;
+        widgets.hovered.fg_stroke.color = theme::FG;
+        widgets.active.fg_stroke.color = theme::FG;
+        ui.add_enabled(
+            enabled,
+            egui::Button::new(egui::RichText::new(text).size(size)).frame(false),
+        )
+    })
+    .inner
+}
+
 /// Copy reply, Regenerate and the context label. A strip of links with a
 /// hairline under it, the label at the far right in the faint colour.
 pub(super) fn draw_top_row(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Controller) {
@@ -25,7 +43,7 @@ pub(super) fn draw_top_row(ui: &mut egui::Ui, state: &mut HomePageState, control
                 let copied = theme::copied(ui, copy_id);
                 let label = if copied { "copied" } else { "copy" };
                 let color = if copied { theme::OK } else { theme::DIM };
-                if theme::link_color(ui, label, color).clicked()
+                if hover_link(ui, label, color, true).clicked()
                     && !controller.reply().is_empty()
                 {
                     ui.ctx().copy_text(controller.reply().to_string());
@@ -37,16 +55,7 @@ pub(super) fn draw_top_row(ui: &mut egui::Ui, state: &mut HomePageState, control
                         .color(theme::FAINT),
                 );
                 let can_regenerate = !controller.is_busy() && !controller.turns().is_empty();
-                if ui
-                    .add_enabled(
-                        can_regenerate,
-                        egui::Button::new(
-                            egui::RichText::new("regenerate")
-                                .size(theme::small_size(ui))
-                                .color(theme::DIM),
-                        )
-                        .frame(false),
-                    )
+                if hover_link(ui, "regenerate", theme::DIM, can_regenerate)
                     .on_hover_text(
                         "Asks the model to redo its last reply. The message it answered stays.",
                     )

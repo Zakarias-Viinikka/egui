@@ -49,6 +49,12 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2027-01-05: Copy and regenerate brighten on hover
+- Done: copy and regenerate in the main pane's top row go from dim to the foreground
+  colour under the pointer. hover_link in reply_area.rs sets the inactive, hovered and
+  active fg colours on a scoped style and keeps egui's own disabled gray for regenerate
+  while the app is busy. theme::link itself is unchanged.
+- Left: not compiled or seen running.
 ### 2027-01-05: A bar between copy and regenerate
 - Done: a faint | sits between the copy and regenerate links in the main pane's top
   row, so the two read as separate controls. reply_area.rs.
