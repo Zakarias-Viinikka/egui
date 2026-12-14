@@ -49,6 +49,16 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2027-01-05: The turn list clicks on its text, and a bar in the history strip
+- Done: clicking a row in the right column used to work only away from its
+  text. egui's labels are selectable by default, so a label senses click and
+  drag and the hit test hands it the click before the row's own area. The
+  row's labels now draw with selectable(false), through a row_label closure
+  in turn_list.rs.
+- Done: a faint | sits between go back and reset convo to here in the history
+  view's top strip, and is skipped on the last turn where reset is hidden.
+- Left: not compiled or seen running. The label default is global, so the
+  sidebar rows and the tabs may swallow clicks over their text the same way.
 ### 2027-01-05: Copy and regenerate brighten on hover
 - Done: copy and regenerate in the main pane's top row go from dim to the foreground
   colour under the pointer. hover_link in reply_area.rs sets the inactive, hovered and

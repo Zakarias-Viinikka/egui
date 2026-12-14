@@ -59,6 +59,11 @@ fn draw_top_strip(
                 // request carries this prefix and nothing past it. Hidden on
                 // the last turn, where it would do nothing.
                 if index + 1 < turn_count {
+                    ui.label(
+                        egui::RichText::new("|")
+                            .size(theme::small_size(ui))
+                            .color(theme::FAINT),
+                    );
                     if state.reset_confirm {
                         let size = theme::small_size(ui);
                         ui.label(

@@ -35,6 +35,13 @@ pub(super) fn draw_turn_list(
         .show(ui, |ui| {
             let size = theme::small_size(ui);
             let row_height = size * 2.0 + 6.0;
+            // Labels in the row are not selectable: a selectable label
+            // senses click and drag, so it lands on top of the row's own
+            // click area and swallows the click whenever the pointer is over
+            // the text.
+            let row_label = |ui: &mut egui::Ui, text: egui::RichText| {
+                ui.add(egui::Label::new(text).selectable(false))
+            };
             for (index, turn) in turns.iter().enumerate() {
                 let selected = state.viewing_turn == Some(index);
                 let is_auto = turn.auto || turn.auto_sent.is_some();
@@ -89,9 +96,10 @@ pub(super) fn draw_turn_list(
                 let number = egui::RichText::new(format!("{:02}", index + 1))
                     .size(size)
                     .color(if is_auto { theme::FAINT } else { theme::FG });
-                row_ui.label(number);
+                row_label(&mut row_ui, number);
                 if turn.interrupted {
-                    row_ui.label(
+                    row_label(
+                        &mut row_ui,
                         egui::RichText::new("×")
                             .size(size)
                             .color(theme::RED),
@@ -111,7 +119,7 @@ pub(super) fn draw_turn_list(
                     if turn.auto {
                         text = text.italics();
                     }
-                    row_ui.label(text);
+                    row_label(&mut row_ui, text);
                 }
                 response.clone().on_hover_text(turn.user.clone());
 
