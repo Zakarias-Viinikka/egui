@@ -49,6 +49,17 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2027-01-05: The shell head is its icon alone
+- Done: the pending block's head strip drops the word Shell and draws the shell.png
+  icon alone, at 32 pt. Zap keeps its larger caption. pending.rs.
+- Done: hover_link in reply_area.rs now works. The earlier version wrote the widget
+  states' fg_stroke colours, which a button never reads since theme::apply sets
+  visuals.override_text_color. copy and regenerate are painted by hand instead: a
+  galley laid out once, coloured FAINT when disabled and FG while hovered or held
+  down, and painted through galley_with_override_text_color. theme::link is
+  untouched, so go back, reset convo to here and the history copy reply still have
+  no hover change.
+- Left: not compiled or seen running.
 ### 2027-01-05: The turn list clicks on its text, and a bar in the history strip
 - Done: clicking a row in the right column used to work only away from its
   text. egui's labels are selectable by default, so a label senses click and

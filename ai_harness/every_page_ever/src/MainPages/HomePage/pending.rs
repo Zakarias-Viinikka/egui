@@ -140,15 +140,14 @@ pub(super) fn draw_pending(
 /// the app. Their two are the commands the user acts on; the rest name a
 /// thing that has no buttons.
 const HEAD_SCALE: f32 = 1.35;
-/// The shell icon's side, in the same larger proportion.
-const HEAD_ICON: f32 = 20.0;
+/// The shell icon's side.
+const HEAD_ICON: f32 = 32.0;
 
 /// The head strip: the block's type in the small spaced capitals, tinted to
-/// its accent, with the shell's icon in front of it. Zaps and shells are the
-/// two that read larger.
+/// its accent. A zap reads larger than the rest, and a shell draws its icon
+/// alone at HEAD_ICON, with no word beside it.
 fn draw_pending_head(ui: &mut egui::Ui, title: &str, accent: egui::Color32, is_shell: bool) {
-    let large = is_shell || title == "Zap";
-    let size = if large {
+    let size = if title == "Zap" {
         theme::body_size(ui) * HEAD_SCALE
     } else {
         theme::tiny_size(ui)
@@ -170,8 +169,9 @@ fn draw_pending_head(ui: &mut egui::Ui, title: &str, accent: egui::Color32, is_s
                         .fit_to_exact_size(egui::vec2(HEAD_ICON, HEAD_ICON))
                         .tint(accent),
                     );
+                } else {
+                    theme::caption_at(ui, title, accent, size);
                 }
-                theme::caption_at(ui, title, accent, size);
             });
         });
 }

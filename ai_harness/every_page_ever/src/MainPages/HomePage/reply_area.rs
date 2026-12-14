@@ -14,20 +14,41 @@ pub(super) const STAGE_Y: i8 = 20;
 
 /// A borderless link that brightens to the foreground colour under the
 /// pointer, so the top row's controls say they can be clicked. `enabled`
-/// false grays it out the way egui does for any disabled button.
+/// false draws it in the faint colour, the same as a disabled button looks.
+///
+/// Not a Button: theme::apply sets override_text_color on every style, and a
+/// button's text colour reads that before the widget state's own stroke, so
+/// no state colour ever reaches the label. Here the text is laid out by hand
+/// and painted in the colour the state calls for.
 fn hover_link(ui: &mut egui::Ui, text: &str, color: egui::Color32, enabled: bool) -> egui::Response {
     let size = theme::small_size(ui);
-    ui.scope(|ui| {
-        let widgets = &mut ui.style_mut().visuals.widgets;
-        widgets.inactive.fg_stroke.color = color;
-        widgets.hovered.fg_stroke.color = theme::FG;
-        widgets.active.fg_stroke.color = theme::FG;
-        ui.add_enabled(
-            enabled,
-            egui::Button::new(egui::RichText::new(text).size(size)).frame(false),
-        )
-    })
-    .inner
+    let family = ui
+        .style()
+        .text_styles
+        .get(&egui::TextStyle::Body)
+        .map(|font| font.family.clone())
+        .unwrap_or(egui::FontFamily::Monospace);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), egui::FontId::new(size, family), color);
+    let (rect, response) =
+        ui.allocate_exact_size(galley.size(), egui::Sense::click());
+    let shown = if !enabled {
+        theme::FAINT
+    } else if response.hovered() || response.is_pointer_button_down_on() {
+        theme::FG
+    } else {
+        color
+    };
+    // The galley carries the colour it was laid out with, so painting it
+    // plain would ignore `shown`; this call overrides every glyph's colour.
+    ui.painter()
+        .galley_with_override_text_color(rect.left_top(), galley, shown);
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
 }
 
 /// Copy reply, Regenerate and the context label. A strip of links with a
