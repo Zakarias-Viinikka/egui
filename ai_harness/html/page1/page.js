@@ -304,13 +304,13 @@ function renderWindows(chat) {
     out += '<div class="overlay" data-act="closesettings"><div class="window">' +
       '<header>Settings</header>' +
       '<div class="body">Font size: ' + app.fontSize + ' px\n' +
-        'Gemini API key: ' + (app.geminiKey ? 'set' : 'not set') + '\n\n' +
+        'Tavily API key: ' + (app.tavilyKey ? 'set' : 'not set') + '\n\n' +
         'This window is a mock. Nothing here persists.</div>' +
       '<div class="field"><span>Font size</span>' +
         '<button class="btn" data-act="fontdown">−</button>' +
         '<button class="btn" data-act="fontup">+</button>' +
-        '<span>Gemini key</span>' +
-        '<input type="text" id="gemkey" value="' + esc(app.geminiKey) + '">' +
+        '<span>Tavily key</span>' +
+        '<input type="text" id="tavkey" value="' + esc(app.tavilyKey) + '">' +
       '</div>' +
       '<footer><button class="btn" data-act="closesettings">Close</button></footer>' +
     '</div></div>';
@@ -429,7 +429,7 @@ function onInput(e) {
   }
   if (t.id === 'deny-reason') { app.setDenyReason(t.value); return; }
   if (t.id === 'held-reason') { app.setHeldReason(t.value); return; }
-  if (t.id === 'gemkey') { app.setGeminiKey(t.value); return; }
+  if (t.id === 'tavkey') { app.setTavilyKey(t.value); return; }
 }
 
 function onKeyDown(e) {

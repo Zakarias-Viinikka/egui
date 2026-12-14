@@ -32,7 +32,7 @@ actions_on_ file rather than growing an existing one.
 
 ## Other app_core modules
 chat.rs (Chat, Turn), storage.rs (one JSON file per chat), reply.rs (the parser, the
-markers, is_read), deepseek.rs (the streaming client and the fake model), gemini.rs (the
+markers, is_read), deepseek.rs (the streaming client and the fake model), tavily.rs (the
 websearch client), shell.rs, zap_client.rs, zap_read_copied_from_zapcli/,
-zap_whitelist_copied_from_zapgui/, settings.rs, usage.rs, log.rs, popup.rs,
+zap_whitelist_copied_from_zapgui/, settings.rs, log.rs, popup.rs,
 code_blocks.rs. The module map is in architecture.md.

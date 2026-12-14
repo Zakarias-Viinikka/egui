@@ -95,7 +95,7 @@ class App {
     this.tabs = [];
     this.activeTab = null;
     this.fontSize = 14;
-    this.geminiKey = 'demo-key';
+    this.tavilyKey = 'demo-key';
     this.settingsOpen = false;
     this.chipPreview = null;
     this.focusRequest = 0;
@@ -521,8 +521,8 @@ class App {
 
   // ---------- web search ----------
   runSearch(chat, prompt) {
-    if (!this.geminiKey) {
-      chat.statusLine = 'no Gemini API key set';
+    if (!this.tavilyKey) {
+      chat.statusLine = 'no Tavily API key set';
       this.emit();
       return;
     }
@@ -609,7 +609,7 @@ class App {
   openSettings() { this.settingsOpen = true; this.emit(); }
   closeSettings() { this.settingsOpen = false; this.emit(); }
   setFontSize(n) { this.fontSize = n; this.emit(); }
-  setGeminiKey(k) { this.geminiKey = k; this.emit(); }
+  setTavilyKey(k) { this.tavilyKey = k; this.emit(); }
 
   // ---------- seed ----------
   seed() {

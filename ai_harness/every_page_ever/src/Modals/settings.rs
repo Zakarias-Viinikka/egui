@@ -7,7 +7,7 @@ use crate::ReusableComponents::theme;
 pub struct SettingsModal {
     open: bool,
     key_input: String,
-    gemini_input: String,
+    tavily_input: String,
     prompt_input: String,
     prompt_loaded: bool,
     /// The slider's value while the window is open.
@@ -21,7 +21,7 @@ impl SettingsModal {
     pub fn open(&mut self) {
         self.open = true;
         self.key_input.clear();
-        self.gemini_input.clear();
+        self.tavily_input.clear();
         self.prompt_loaded = false;
         self.font_loaded = false;
         self.message = None;
@@ -110,44 +110,44 @@ impl SettingsModal {
                 ui.separator();
                 ui.add_space(8.0);
 
-                theme::section(ui, "Gemini API key");
+                theme::section(ui, "Tavily API key");
                 ui.add_space(4.0);
-                let gemini_field = ui.add(
-                    egui::TextEdit::singleline(&mut self.gemini_input)
+                let tavily_field = ui.add(
+                    egui::TextEdit::singleline(&mut self.tavily_input)
                         .password(true)
                         .desired_width(f32::INFINITY)
-                        .hint_text("paste your Gemini key here"),
+                        .hint_text("paste your Tavily key here"),
                 );
-                let gemini_enter = gemini_field.lost_focus()
+                let tavily_enter = tavily_field.lost_focus()
                     && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 ui.add_space(4.0);
-                if controller.has_gemini_api_key() {
-                    settings_note(ui, "A Gemini key is set. Saving a new one replaces it.");
+                if controller.has_tavily_api_key() {
+                    settings_note(ui, "A Tavily key is set. Saving a new one replaces it.");
                 } else {
-                    settings_note(ui, "No Gemini key set.");
+                    settings_note(ui, "No Tavily key set.");
                 }
                 settings_note(
                     ui,
                     &format!(
                         "Stored outside the project, in {}",
-                        controller.gemini_api_key_location()
+                        controller.tavily_api_key_location()
                     ),
                 );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    let can_save = !self.gemini_input.trim().is_empty();
+                    let can_save = !self.tavily_input.trim().is_empty();
                     let clicked = ui
                         .add_enabled_ui(can_save, |ui| {
-                            settings_button(ui, "save gemini key", theme::FG)
+                            settings_button(ui, "save tavily key", theme::FG)
                         })
                         .inner
                         .clicked();
-                    if (clicked || gemini_enter) && can_save {
-                        match controller.save_gemini_api_key(&self.gemini_input) {
+                    if (clicked || tavily_enter) && can_save {
+                        match controller.save_tavily_api_key(&self.tavily_input) {
                             Ok(()) => {
-                                self.gemini_input.clear();
+                                self.tavily_input.clear();
                                 self.message =
-                                    Some((false, "Gemini key saved.".to_string()));
+                                    Some((false, "Tavily key saved.".to_string()));
                             }
                             Err(error) => self.message = Some((true, error)),
                         }
@@ -257,7 +257,7 @@ impl SettingsModal {
         if !self.open {
             // Don't keep the typed keys around once the window is closed.
             self.key_input.clear();
-            self.gemini_input.clear();
+            self.tavily_input.clear();
         }
     }
 }

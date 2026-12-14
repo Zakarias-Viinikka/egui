@@ -22,9 +22,9 @@ Works:
   request. Auto-sent labels: zap report, zap error report, zap denied, zap cancelled,
   pre-approval list, shell output, reasoning forwarded, format correction.
 - Pre-approved shell commands: propose block, list block, per-chat list, Commands window.
-- Websearch block: the prompt waits for approval, then Gemini searches the web and the
-  answer comes back as a plain user message with the source URLs. No fake trigger for it;
-  it needs a real Gemini key.
+- Websearch block: the prompt waits for approval, then Tavily searches the web and the
+  answer comes back as a plain user message. No fake trigger for it;
+  it needs a real Tavily key.
 - rg routes as Frame::RgRun with the model's first absolute path as cwd. retry and last
   route as plain text Request frames and read stream-framed replies like a chain does.
   Both ask for approval first; they are sent straight through only when they follow a
@@ -48,6 +48,20 @@ Known gaps:
 - Tabs are memory only: which chats were open is not saved, so startup reopens just the
   chat that was in front. Closing a tab that is working is refused.
 ## Log
+
+### 2027-01-06: Gemini swapped for Tavily
+- Done: the websearch block's client is now `tavily.rs`, one POST to
+  https://api.tavily.com/search with the key as a bearer token, asking for Tavily's
+  generated answer and five results. The answer goes back as Tavily wrote it.
+  `gemini.rs` is deleted.
+- Done: `usage.rs` and the daily request counter are deleted, along with the 15 second
+  request spacing and the finishReason handling, all of which were Google's. The retry
+  schedule of six tries stays.
+- Done: the key is `<config>/ai_harness/tavily_api_key` with `TAVILY_API_KEY` as
+  fallback. Settings window, controller fields, the html mock pages and the docs all
+  say Tavily now. The old `gemini_api_key` file can be deleted by hand.
+- Left: not compiled or run. The system prompt in the config folder still describes the
+  block as calling Gemini; that file is the user's.
 
 ### 2027-01-05: The shell head is its icon alone
 - Done: the pending block's head strip drops the word Shell and draws the shell.png

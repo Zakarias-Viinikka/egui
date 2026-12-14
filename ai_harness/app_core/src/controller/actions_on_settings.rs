@@ -15,12 +15,12 @@ impl Controller {
             .unwrap_or_else(|| "(unknown)".to_string())
     }
 
-    pub fn has_gemini_api_key(&self) -> bool {
-        self.gemini_api_key.is_some()
+    pub fn has_tavily_api_key(&self) -> bool {
+        self.tavily_api_key.is_some()
     }
 
-    pub fn gemini_api_key_location(&self) -> String {
-        settings::gemini_api_key_path()
+    pub fn tavily_api_key_location(&self) -> String {
+        settings::tavily_api_key_path()
             .map(|path| path.display().to_string())
             .unwrap_or_else(|| "(unknown)".to_string())
     }
@@ -41,9 +41,9 @@ impl Controller {
         Ok(())
     }
 
-    pub fn save_gemini_api_key(&mut self, key: &str) -> Result<(), String> {
-        settings::save_gemini_api_key(key)?;
-        self.gemini_api_key = Some(key.trim().to_string());
+    pub fn save_tavily_api_key(&mut self, key: &str) -> Result<(), String> {
+        settings::save_tavily_api_key(key)?;
+        self.tavily_api_key = Some(key.trim().to_string());
         // Same as the DeepSeek key: the missing-key failure applies to the
         // tab in front, so that is the one that clears.
         if let Some(session) = self.active_session_mut() {

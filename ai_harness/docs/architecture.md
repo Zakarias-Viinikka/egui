@@ -19,11 +19,10 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 | `controller/` | State machine, split across one file per job: controller_state.rs holds the Controller struct and its constructor, session.rs one open tab, session_lookup.rs every getter the UI reads, pending_block.rs and held_note.rs the two blocks the UI puts up. Every other file has a name that says what it does (main_for_*, actions_on_*). poll/ drains the channels once per frame, then looks at every tab's shell run. The full list is in controller_files.md. |
 | `reply` | Parser and `is_read` (see `reply_format.md`) |
 | `deepseek` | SSE streaming client and the fake model (see `testing.md`) |
-| `gemini` | The websearch block's client: one generateContent call with Google's search tool on, returning the answer plus the pages it grounded on. Not a chat backend. Also holds the retry schedule, the 15 second request spacing, and the finishReason check that turns a refused answer into a reported failure. |
+| `tavily` | The websearch block's client: one search call returning Tavily's generated answer. Not a chat backend. Also holds the retry schedule. |
 | `zap_client` | Socket client to zapgui (see `zap_integration.md`). Carries `ChainKind` and handles three request frame kinds: request (0x01, plain text), chain_run (0x05), rg_run (0x06), plus reply frame decoding for 0x17 and 0x20-0x29. |
 | `shell` | Shell block runner (see `zap_integration.md`) |
 | `settings` | API key, system prompt, font size and last-open chat: load and save |
-| `usage` | Locally counted Gemini requests per day (see decisions.md) |
 | `popup` | Spawns the fading_popup bin, which tells the user the harness is waiting. When it fires is in turn_flow.md. |
 
 Every file in app_core and every_page_ever is mapped in controller_files.md and
@@ -110,7 +109,7 @@ Storage location is in `decisions.md`.
 - **Shell:** every block is a fresh process with no working-directory state. Output is
   shown to the user. A block is sent to the model automatically only when its command
   matches a pre-approved entry in the current chat.
-- **Websearch:** the prompt goes to `gemini::search`, which returns the answer or a
+- **Websearch:** the prompt goes to `tavily::search`, which returns the answer or a
   failure. The answer is auto-sent; a failure is shown in red and nothing is sent. It has
   its own channel rather than the stream one, because its result becomes a user turn
   rather than filling a reply buffer. One search runs at a time across every tab, through

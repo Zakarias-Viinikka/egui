@@ -36,7 +36,7 @@ the model wants pre-approved. A list-pre-approvals block has no body (open marke
 marker, nothing between). Details of the flow are in turn_flow.md.
 
 A websearch block carries one research prompt: the body is the prompt the model wants
-Gemini to research on the web, in whatever words it wrote. An empty body is a format
+Tavily to search the web for, in whatever words it wrote. An empty body is a format
 error, not a block, since there is nothing to search for. Details of the flow are in
 turn_flow.md.
 

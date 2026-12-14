@@ -23,12 +23,11 @@ pub struct Controller {
     pub(crate) rx: mpsc::Receiver<(String, u64, StreamEvent)>,
     pub(crate) repaint: Arc<dyn Fn() + Send + Sync>,
     pub(crate) api_key: Option<String>,
-    /// The Gemini key, used by the websearch block's search. Not a backend
+    /// The Tavily key, used by the websearch block's search. Not a backend
     /// choice: nothing about a chat can send DeepSeek elsewhere.
-    pub(crate) gemini_api_key: Option<String>,
-    /// One websearch request at a time, whatever tab it came from, because
-    /// Google's quota is per project.
-    pub(crate) gemini_gate: Arc<tokio::sync::Semaphore>,
+    pub(crate) tavily_api_key: Option<String>,
+    /// One websearch request at a time, whatever tab it came from.
+    pub(crate) tavily_gate: Arc<tokio::sync::Semaphore>,
     pub(crate) system_prompt: String,
     /// The UI font size the app draws at. The getter is `font_size()`, so
     /// the field needs a different name.
@@ -58,9 +57,6 @@ pub struct Controller {
 
 impl Controller {
     pub fn new(repaint: Arc<dyn Fn() + Send + Sync>) -> Self {
-        // The day may have rolled over since the app last ran, so the
-        // counter's file is read once before anything can send.
-        crate::usage::refresh();
         let (tx, rx) = mpsc::channel();
         let (zap_tx, zap_rx) = mpsc::channel();
         let (search_tx, search_rx) = mpsc::channel();
@@ -70,8 +66,8 @@ impl Controller {
             rx,
             repaint,
             api_key: settings::load_api_key(),
-            gemini_api_key: settings::load_gemini_api_key(),
-            gemini_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            tavily_api_key: settings::load_tavily_api_key(),
+            tavily_gate: Arc::new(tokio::sync::Semaphore::new(1)),
             system_prompt: settings::load_system_prompt(),
             ui_font_size: settings::load_font_size(),
             sessions: Vec::new(),

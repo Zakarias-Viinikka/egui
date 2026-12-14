@@ -38,11 +38,11 @@ reply logic (`fake_reply`). A new trigger needs a line there and a match arm.
 | `slow` | A long slow stream, for Ctrl+S |
 | `reasononly` | Reasoning only, no text. The app auto-forwards the reasoning back as a user message. Second one in a row shows a red cap message. |
 
-The websearch block has no fake trigger, because the answer comes from Gemini rather than
+The websearch block has no fake trigger, because the answer comes from Tavily rather than
 from the fake model. Test it by hand with a real key: have the model send a
 websearch block, approve it, and check that the answer arrives as a new turn labelled
-web search with the source URLs under the text. Without a Gemini key, approving it shows
-"no Gemini API key set" and nothing is sent.
+web search. Without a Tavily key, approving it shows
+"no Tavily API key set" and nothing is sent.
 
 zapgui must be running for anything that runs a chain. Writes under `/tmp/ai_harness_scratch`
 probably open a zapgui review window unless the folder is whitelisted. `create` file names

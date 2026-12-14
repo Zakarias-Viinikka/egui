@@ -34,7 +34,7 @@ controls and sends it as the system message. Don't write prompts in this project
 
 ## Out of scope
 
-- Multiple models or providers. Gemini is not one: it is only reached through the
+- Multiple models or providers. Tavily is not one: it is only reached through the
   websearch block (see turn_flow.md).
 - Regenerate, branching, rewinding to old turns.
 - A working-directory setting (app-level or per-chat).

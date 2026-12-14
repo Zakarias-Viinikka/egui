@@ -33,7 +33,7 @@ pub struct Session {
     pub shell_output: Option<String>,
     pub shell_auto_send: bool,
     pub shell_run: Option<crate::shell::ShellRun>,
-    /// A web search is out to Gemini for this chat.
+    /// A web search is out for this chat.
     pub search_running: bool,
     /// Bumped when a search is dropped, so a late answer is thrown away.
     pub search_epoch: u64,

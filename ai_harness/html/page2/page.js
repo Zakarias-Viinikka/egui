@@ -248,9 +248,9 @@ function renderWindows(chat) {
   let out = '';
   if (app.settingsOpen) {
     out += '<div class="overlay" data-act="closesettings"><div class="window"><header>Settings</header>' +
-      '<div class="body">Font size: ' + app.fontSize + ' px\nGemini key: ' + (app.geminiKey ? 'set' : 'not set') + '</div>' +
+      '<div class="body">Font size: ' + app.fontSize + ' px\nTavily key: ' + (app.tavilyKey ? 'set' : 'not set') + '</div>' +
       '<div class="field"><span>Font size</span><button data-act="fontdown">−</button><button data-act="fontup">+</button>' +
-      '<span>Key</span><input type="text" id="gemkey" value="' + esc(app.geminiKey) + '"></div>' +
+      '<span>Key</span><input type="text" id="tavkey" value="' + esc(app.tavilyKey) + '"></div>' +
       '<footer><button data-act="closesettings">Close</button></footer></div></div>';
   }
   if (app.chipPreview) {
@@ -348,7 +348,7 @@ function onInput(e) {
   }
   if (t.id === 'deny-reason') { app.setDenyReason(t.value); return; }
   if (t.id === 'held-reason') { app.setHeldReason(t.value); return; }
-  if (t.id === 'gemkey') { app.setGeminiKey(t.value); return; }
+  if (t.id === 'tavkey') { app.setTavilyKey(t.value); return; }
 }
 
 function onKeyDown(e) {

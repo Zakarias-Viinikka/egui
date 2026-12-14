@@ -1,5 +1,5 @@
-//! Running a websearch block: the prompt goes to Gemini with the search tool
-//! on, and the answer comes back as a plain user message.
+//! Running a websearch block: the prompt goes to Tavily, and the answer comes
+//! back as a plain user message.
 //!
 //! The search is its own channel, not the stream one. A stream event carries
 //! a reply that fills a tab's reply buffer; this carries an answer that
@@ -12,9 +12,9 @@ impl Controller {
     /// Starts the search for a block the user approved. The prompt is logged,
     /// never kept: it is already in the turn the model wrote it on.
     pub(crate) fn start_web_search(&mut self, chat_id: &str, prompt: String) {
-        let Some(api_key) = self.gemini_api_key.clone() else {
+        let Some(api_key) = self.tavily_api_key.clone() else {
             let message =
-                "No Gemini API key set. Open settings (the cogwheel) and enter it."
+                "No Tavily API key set. Open settings (the cogwheel) and enter it."
                     .to_string();
             self.with_session(chat_id, |session| {
                 session.status = Status::Failed(message);
@@ -34,11 +34,11 @@ impl Controller {
             &format!("chat={chat_id} epoch={epoch} prompt_len={}", prompt.len()),
         );
         let tx = self.search_tx.clone();
-        let gate = self.gemini_gate.clone();
+        let gate = self.tavily_gate.clone();
         let repaint = self.repaint.clone();
         let id = chat_id.to_string();
         let handle = self.runtime.spawn(async move {
-            let result = crate::gemini::search(api_key, prompt, gate).await;
+            let result = crate::tavily::search(api_key, prompt, gate).await;
             let _ = tx.send((id, epoch, result));
             (*repaint)();
         });

@@ -31,7 +31,7 @@ pub enum Reply {
     Shell(String),
     ProposePreApprove(String),
     ListPreApprovals,
-    /// A research prompt to hand to Gemini's web search. The answer comes
+    /// A research prompt to hand to Tavily's search. The answer comes
     /// back as a plain user message.
     WebSearch(String),
     FormatError(String),

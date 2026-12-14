@@ -11,12 +11,12 @@
 | Paste-as-attachment threshold | About 1,000 characters |
 | Storage | One JSON file per chat in <XDG_DATA_HOME or ~/.local/share>/ai_harness/chats/<id>.json |
 | API key | <config>/ai_harness/api_key (mode 0600). DEEPSEEK_API_KEY is a fallback. |
-| Gemini API key | <config>/ai_harness/gemini_api_key (mode 0600). GEMINI_API_KEY is a fallback. |
+| Tavily API key | <config>/ai_harness/tavily_api_key (mode 0600). TAVILY_API_KEY is a fallback. |
 | Websearch marker | The literal tag <websearch>, alone on its own line, both ends |
 | Websearch approval | Always needs the user's approval, like a shell block |
 | Websearch cap | None |
-| Gemini retries | 6 tries, waits of 2s, 10s, 30s, 1 min, 5 min between them. A server-named delay wins over the schedule, capped at 5 min. |
-| Gemini request spacing | 15 seconds between one request going out and the next, retries included and counted from the last request rather than from the reply. |
+| Tavily retries | 6 tries, waits of 2s, 10s, 30s, 1 min, 5 min between them. A server-named delay wins over the schedule, capped at 5 min. |
+| Tavily results per search | 5 |
 | Crate split | See architecture.md (proposal) |
 | System prompt file | <config>/ai_harness/system_prompt.md, edited from the Settings text area |
 | Default pre-approved commands | <config>/ai_harness/pre_approved_defaults.json, edited from the Settings window |
@@ -30,19 +30,16 @@
   After deleting the current chat the main pane is empty the same way. Ctrl+N opens a
   new chat.
 - History is sent in full on every request. There is one model backend.
-- Gemini is not a chat backend. It is reached only through the websearch block: the model
-  writes a research prompt, the user approves it, Gemini searches the web and answers, and
-  the answer goes back as a plain user message. No chat has a provider, and a saved chat
-  carries no field for one, so an older chat file's provider key is simply unread.
+- Tavily is not a chat backend. It is reached only through the websearch block: the model
+  writes a research prompt, the user approves it, Tavily searches the web and returns an
+  answer, and the answer goes back as a plain user message. No chat has a provider, and
+  a saved chat carries no field for one, so an older chat file's provider key is simply
+  unread.
 - A websearch block's body is free text: the research prompt in the model's own words.
-  The note that tells Gemini to search and answer, and to end with its URLs, is hardcoded
-  in gemini.rs, the way the handover note used to be. It is the app's own bookkeeping, not
-  a prompt the user writes.
-- The answer keeps the pages the search grounded on, appended as a list of URLs under the
-  text. Those are the pages Google actually used, which are worth more than any list the
-  model writes itself.
-- The websearch block runs on approve and is what spends a Gemini request. A chat counts
-  as busy while one runs, so nothing else can be sent on it. Details in turn_flow.md.
+- The answer goes back as Tavily wrote it. The result URLs are not appended: Tavily does
+  the research and answers itself, so there is nothing for the app to add.
+- The websearch block runs on approve and is what spends a search. A chat counts as busy
+  while one runs, so nothing else can be sent on it. Details in turn_flow.md.
 - The zap socket client inlines the frame format. The scratch working folder is
   /tmp/ai_harness_scratch. Details in zap_integration.md.
 - Fake responses stay on until the API key is wired (USE_FAKE_RESPONSES in deepseek.rs).
@@ -90,31 +87,7 @@
 - Regenerate is a button in the main pane's top row, not a shortcut. It redoes the last
   reply in place: the turn and its user message stay, only the reply is streamed again.
   Details in turn_flow.md and ui.md.
-- Gemini requests are spaced 15 seconds apart. The intent is that a chain which keeps
-  asking for more searches runs in the background while the user does something else,
-  rather than in a burst they sit and wait on. The wait is held inside the one-permit
-  gate, so it delays the search that is asking and every search queued behind it, not only
-  the request itself. Stop during the wait sends nothing and counts nothing.
-- A Gemini answer that ends with a finishReason other than STOP is shown as a failure with
-  that reason and Google's own finishMessage, never as an empty answer. A refusal arrives
-  as an ordinary response with no text, so without this the app shows a blank answer and
-  the user has no way to tell what happened. It is not retried: the same request is
-  refused the same way. It also cannot say which words tripped the filter, because Google
-  does not name them. The request is logged whole once per search, which is what a
-  rejected field has to be traced from.
-- Gemini quota usage is not read from Google. Reading how much is left needs OAuth, a
-  Cloud project and an IAM role, which an API key alone doesn't give, and the numbers are
-  per project and unpublished. A 429 naming a per-day quota is reported in the chat as
-  used up; nothing is predicted from a remaining-quota figure.
-- Instead the app counts its own Gemini requests, with no display: the count is no longer
-  drawn anywhere, it is only kept in the file below. The count is local
-  only: every attempt is counted, retries included, so one turn can add several. It is
-  one number for every chat, since the quota is per project. It resets on the computer's
-  own day boundary, not Google's midnight Pacific, so the two drift when they disagree.
-  It is a display: reaching 500 stops nothing, and the request that fails still fails.
-  The file is <config>/ai_harness/gemini_usage, one line of date and count.
-- A 429 body is logged whole in ai_harness.log, cut at 2000 characters. The quotaId and
-  quotaMetric in it are the only way an API key can tell which limit was hit, so a
-  per-minute and a per-day rejection can be told apart after the fact.
+- A failed search response is logged whole in ai_harness.log, cut at 2000 characters,
+  since the body is the only place the reason for a rejection is named.
 ## Open (ask the user, don't guess)
 None currently open.
