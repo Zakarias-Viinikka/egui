@@ -31,6 +31,11 @@ pub(super) fn draw_top_row(ui: &mut egui::Ui, state: &mut HomePageState, control
                     ui.ctx().copy_text(controller.reply().to_string());
                     theme::mark_copied(ui.ctx(), copy_id);
                 }
+                ui.label(
+                    egui::RichText::new("|")
+                        .size(theme::small_size(ui))
+                        .color(theme::FAINT),
+                );
                 let can_regenerate = !controller.is_busy() && !controller.turns().is_empty();
                 if ui
                     .add_enabled(

@@ -49,6 +49,10 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2027-01-05: A bar between copy and regenerate
+- Done: a faint | sits between the copy and regenerate links in the main pane's top
+  row, so the two read as separate controls. reply_area.rs.
+- Left: not compiled or seen running.
 ### 2027-01-05: Zap and Shell heads read larger
 - Done: the pending block's head strip draws Zap and Shell bigger than the other
   heads, 1.35 times the body size, and the shell.png icon beside them at 20 pt
