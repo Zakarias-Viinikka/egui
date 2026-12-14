@@ -1,0 +1,1 @@
+the comparison between left and right, specifically the thing that highlights in blue shouldn't happen when it's comparing insert and delete. it should just happen for a replace
