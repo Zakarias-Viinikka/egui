@@ -75,11 +75,14 @@ pub(super) fn draw_chat_list(
                     continue;
                 }
 
-                let can_delete = !controller.chat_busy(&entry.id);
+                let busy = controller.chat_busy(&entry.id);
+                let can_delete = !busy;
                 let mut select = false;
                 let mut action: Option<RowAction> = None;
                 let size = theme::small_size(ui);
-                let text_color = if entry.is_current {
+                let text_color = if entry.depth > 0 && busy {
+                    theme::AMBER
+                } else if entry.is_current {
                     theme::FG
                 } else if entry.depth > 0 {
                     theme::SUBAGENT

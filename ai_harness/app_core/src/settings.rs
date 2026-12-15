@@ -11,7 +11,7 @@ const KEY_FILE: &str = "api_key";
 const TAVILY_KEY_FILE: &str = "tavily_api_key";
 const PROMPT_FILE: &str = "system_prompt.md";
 const FONT_SIZE_FILE: &str = "font_size";
-const LAST_CHAT_FILE: &str = "last_chat";
+const OPEN_TABS_FILE: &str = "open_tabs";
 
 /// Smallest and largest UI font size the settings window will accept.
 pub const FONT_SIZE_MIN: f32 = 8.0;
@@ -152,41 +152,52 @@ pub fn save_font_size(size: f32) -> Result<(), String> {
         .map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
-pub fn last_chat_path() -> Option<PathBuf> {
-    config_dir().map(|dir| dir.join(LAST_CHAT_FILE))
+pub fn open_tabs_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join(OPEN_TABS_FILE))
 }
 
-/// The id of the chat that was open when the app last closed, if there was one.
-pub fn load_last_chat() -> Option<String> {
-    let path = last_chat_path()?;
-    let text = fs::read_to_string(&path).ok()?;
-    let id = text.trim().to_string();
-    if id.is_empty() {
-        None
-    } else {
-        Some(id)
-    }
+/// The tabs that were open when the app last closed: the id of the one in
+/// front (empty when none was) and, after it, every open chat id in tab
+/// order. The active id is also in the list when there is one. An empty
+/// result means nothing was open.
+pub fn load_open_tabs() -> (Option<String>, Vec<String>) {
+    let Some(path) = open_tabs_path() else {
+        return (None, Vec::new());
+    };
+    let Ok(text) = fs::read_to_string(&path) else {
+        return (None, Vec::new());
+    };
+    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    let active = lines
+        .next()
+        .map(str::to_string)
+        .filter(|l| !l.is_empty());
+    let ids: Vec<String> = lines.map(str::to_string).collect();
+    let active = active.filter(|id| ids.contains(id));
+    (active, ids)
 }
 
-pub fn save_last_chat(id: &str) -> Result<(), String> {
+/// Writes the open tabs. An empty list removes the file.
+pub fn save_open_tabs(active: Option<&str>, ids: &[String]) -> Result<(), String> {
     let path =
-        last_chat_path().ok_or("could not find the config folder (HOME is not set)")?;
+        open_tabs_path().ok_or("could not find the config folder (HOME is not set)")?;
+    if ids.is_empty() {
+        return match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!("could not delete {}: {e}", path.display())),
+        };
+    }
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)
             .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
     }
-    fs::write(&path, id).map_err(|e| format!("could not write {}: {e}", path.display()))
-}
-
-pub fn clear_last_chat() -> Result<(), String> {
-    let Some(path) = last_chat_path() else {
-        return Ok(());
-    };
-    match fs::remove_file(&path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("could not delete {}: {e}", path.display())),
+    let mut text = active.unwrap_or("").to_string();
+    for id in ids {
+        text.push('\n');
+        text.push_str(id);
     }
+    fs::write(&path, text).map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
 #[cfg(unix)]

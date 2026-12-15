@@ -88,7 +88,7 @@ pub(super) fn draw_assistant_head(
                     .size(theme::tiny_size(ui))
                     .color(theme::FAINT),
             );
-            if hover_link(ui, "[memory]", theme::DIM, true)
+            if hover_link(ui, "[memory]", theme::MEMORY, true)
                 .on_hover_text("What the model wrote in this reply's memory section")
                 .clicked()
             {
@@ -190,8 +190,8 @@ pub(super) fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
 }
 
 /// The memory section as a card of its own, for a reply with no other text:
-/// a slightly blue fill, the word memory in the blue the websearch head
-/// uses, and the section's text under it.
+/// a slightly blue fill, the word memory in the memory blue-grey, and the
+/// section's text under it.
 fn draw_memory_block(ui: &mut egui::Ui, memory: &str) {
     let mono = ui
         .style()
@@ -208,7 +208,7 @@ fn draw_memory_block(ui: &mut egui::Ui, memory: &str) {
                 .inner_margin(egui::Margin::symmetric(8, 5))
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    theme::caption(ui, "memory", theme::WEB);
+                    theme::caption(ui, "memory", theme::MEMORY);
                 });
             ui.separator();
             egui::Frame::NONE

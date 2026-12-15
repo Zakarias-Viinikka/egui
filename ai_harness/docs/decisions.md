@@ -24,11 +24,12 @@
 - The DeepSeek system prompt is written and stored by the user, not in this project.
 - Zap is a black box. Changes to zap are separate work.
 - A turn is one user message plus its reply (a struct, not a flat list).
-- At startup exactly one tab opens: the chat that was in front when the app last
-  closed if it still exists, and the newest saved chat otherwise. The other chats that
-  were open are not remembered. With no saved chats the main pane says no chat is open.
-  After deleting the current chat the main pane is empty the same way. Ctrl+N opens a
-  new chat.
+- At startup every tab that was open when the app last closed reopens, in tab order,
+  with the one that was in front coming forward; a chat deleted meanwhile is skipped,
+  and the newest saved chat opens when nothing is left to reopen. The open list is
+  written whenever a tab is opened, closed, reordered or brought forward. With no saved
+  chats the main pane says no chat is open. After deleting the current chat the main
+  pane is empty the same way. Ctrl+N opens a new chat.
 - History is sent in full on every request. There is one model backend.
 - Tavily is not a chat backend. It is reached only through the websearch block: the model
   writes a research prompt, the user approves it, Tavily searches the web and returns an

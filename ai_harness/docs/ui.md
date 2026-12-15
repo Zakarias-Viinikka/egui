@@ -24,9 +24,10 @@ New chat + opens a new tab, and selecting a chat from the sidebar brings up its 
 opens one when it has none.
 
 ## Layout
-Full screen. On startup the chat that was open when the app last closed is reopened if
-it still exists, and the newest saved chat otherwise; with no saved chats the main pane
-is empty and there is no chatbox until New chat + or Ctrl+N.
+Full screen. On startup every tab that was open when the app last closed is reopened in
+its order, with the one that was in front coming forward; ids whose chat no longer exists
+are skipped, and with nothing left to reopen the newest saved chat opens instead. With
+no saved chats the main pane is empty and there is no chatbox until New chat + or Ctrl+N.
 - **Left sidebar:** saved chats, with the current unsaved chat pinned above them (a chat is
   saved on its first message). Header: New chat +, the gear Settings button, and a Fake
   button while the fake model is on (see testing.md). Click selects, opening the chat's
@@ -34,6 +35,7 @@ is empty and there is no chatbox until New chat + or Ctrl+N.
   delete acts at once, with no confirmation. New and select are never blocked; deleting
   is blocked for a chat that is still working, on any tab. A chat's subagents sit
   directly under it, indented and in the blue-grey, in the order they were started, and
+  amber while that subagent is working (streaming, shell, zap or search), and
   clicking one opens it as its own tab like any chat. Dragging a row up or down reorders
   it: a line marks the slot it would take, drawn where the drop lands among the rows
   that share its parent, and letting go keeps that order. Subagents are reordered only
@@ -195,8 +197,9 @@ what the model wrote in that section, read-only. No link when the reply has none
 while a reply is still streaming.
 
 A reply with no text outside its memory section has nothing else to show, so the section
-is not hidden: it draws as a card, slightly blue fill, headed memory in the websearch
-blue, the section's text under it.
+is not hidden: it draws as a card, slightly blue fill, headed memory in the memory
+blue-grey, the section's text under it. The link and the card's head word share that
+dark blue-grey, a touch blue and not bright.
 
 ## Keyboard
 | Key | Action |

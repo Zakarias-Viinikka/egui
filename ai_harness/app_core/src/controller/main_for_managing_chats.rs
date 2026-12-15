@@ -112,11 +112,9 @@ impl Controller {
         self.sessions.push(Session::new(chat, false));
         self.active = Some(id);
         self.storage_error = None;
-        // A new chat has no file yet, so there is nothing to reopen. Clearing
-        // the remembered id keeps the next start off whatever was open before.
-        if let Err(error) = settings::clear_last_chat() {
-            self.storage_error = Some(error);
-        }
+        // A new chat has no file yet, so there is nothing to reopen for it;
+        // the list is written anyway so the other tabs come back.
+        self.save_open_tabs();
     }
 
     /// Puts a chat in front: switches to its tab when it already has one,
@@ -133,16 +131,12 @@ impl Controller {
             self.load_subagents_of(id);
             self.active = Some(id.to_string());
             self.storage_error = None;
-            if let Err(error) = settings::save_last_chat(id) {
-                self.storage_error = Some(error);
-            }
+            self.save_open_tabs();
             return;
         }
         if self.session(id).is_some() {
             self.active = Some(id.to_string());
-            if let Err(error) = settings::save_last_chat(id) {
-                self.storage_error = Some(error);
-            }
+            self.save_open_tabs();
             return;
         }
         match storage::load(id) {
@@ -151,9 +145,7 @@ impl Controller {
                 self.load_subagents_of(id);
                 self.active = Some(id.to_string());
                 self.storage_error = None;
-                if let Err(error) = settings::save_last_chat(id) {
-                    self.storage_error = Some(error);
-                }
+                self.save_open_tabs();
             }
             Err(error) => self.storage_error = Some(error),
         }
@@ -201,13 +193,7 @@ impl Controller {
             self.active = next
                 .and_then(|i| self.sessions.get(i))
                 .map(|s| s.chat.id.clone());
-            let result = match &self.active {
-                Some(new_id) => settings::save_last_chat(new_id),
-                None => settings::clear_last_chat(),
-            };
-            if let Err(error) = result {
-                self.storage_error = Some(error);
-            }
+            self.save_open_tabs();
         }
         Some(session)
     }
@@ -304,6 +290,17 @@ impl Controller {
         }
     }
 
+    /// Writes the open tabs to the config folder: the tab in front first,
+    /// then every open tab in order. Called whenever a tab opens, closes,
+    /// reorders or comes forward, so a restart reopens them all.
+    pub(crate) fn save_open_tabs(&mut self) {
+        let active = self.active.clone();
+        let ids: Vec<String> = self.sessions.iter().map(|s| s.chat.id.clone()).collect();
+        if let Err(error) = settings::save_open_tabs(active.as_deref(), &ids) {
+            self.storage_error = Some(error);
+        }
+    }
+
     /// Puts the open tabs in the order given. A tab not named keeps its
     /// place at the end, in the order it had.
     pub fn reorder_tabs(&mut self, ids: &[String]) {
@@ -315,6 +312,7 @@ impl Controller {
         }
         ordered.append(&mut self.sessions);
         self.sessions = ordered;
+        self.save_open_tabs();
     }
 
     /// Drops every turn after `index`, so `index` becomes the chat's last
@@ -368,13 +366,9 @@ impl Controller {
             Ok(()) => {
                 self.with_session(id, |session| session.saved = true);
                 self.storage_error = None;
-                // Only the tab in front decides what reopens next time. A
-                // background tab saving is not a reason to switch to it.
-                if self.active.as_deref() == Some(id) {
-                    if let Err(error) = settings::save_last_chat(id) {
-                        self.storage_error = Some(error);
-                    }
-                }
+                // Only the tab in front decides which tab reopens in front;
+                // a background tab saving is not a reason to switch to it.
+                // The list itself is written whenever the tabs change.
                 match self.chats.iter_mut().find(|c| c.id == summary.id) {
                     Some(existing) => *existing = summary,
                     None => self.chats.insert(0, summary),

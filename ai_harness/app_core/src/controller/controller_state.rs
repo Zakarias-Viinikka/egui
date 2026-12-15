@@ -103,24 +103,39 @@ impl Controller {
             app_focused: true,
         };
         let mut controller = controller;
-        // Reopen whatever was in front last time, if it still exists, and
-        // exactly one tab: the other chats the user had open are not
-        // remembered. The saved id can point at a chat that was deleted
-        // outside the app, so it is only used when the chat list still has
-        // it. Falling back to the newest chat keeps the first run, and a
-        // stale id, from opening nothing. `storage::list` is newest first,
-        // so the first entry is the newest.
-        let reopen = settings::load_last_chat()
-            .filter(|id| controller.chats.iter().any(|c| &c.id == id))
-            .or_else(|| {
-                controller
-                    .chats
-                    .iter()
-                    .find(|c| c.parent.is_none())
-                    .map(|c| c.id.clone())
-            });
-        if let Some(id) = reopen {
-            controller.select_chat(&id);
+        // Reopen every tab that was open last time, in the order it was in,
+        // with the one that was in front coming forward. A saved id can
+        // point at a chat that was deleted outside the app, so only ids
+        // still in the chat list are used. With nothing left to reopen the
+        // newest chat opens instead, so the first run and a stale list both
+        // leave the app with a chat. `storage::list` is newest first, so the
+        // first entry is the newest.
+        let (active, open_ids) = settings::load_open_tabs();
+        let mut restored: Vec<String> = Vec::new();
+        for id in open_ids {
+            if restored.contains(&id) {
+                continue;
+            }
+            if controller.chats.iter().any(|c| &c.id == &id) {
+                restored.push(id);
+            }
+        }
+        if restored.is_empty() {
+            let fallback = controller
+                .chats
+                .iter()
+                .find(|c| c.parent.is_none())
+                .map(|c| c.id.clone());
+            if let Some(id) = fallback {
+                controller.select_chat(&id);
+            }
+        } else {
+            for id in &restored {
+                controller.select_chat(id);
+            }
+            if let Some(active) = active.filter(|a| restored.contains(a)) {
+                controller.select_chat(&active);
+            }
         }
         controller
     }

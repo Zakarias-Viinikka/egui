@@ -300,6 +300,10 @@ pub const CODE: egui::Color32 = egui::Color32::from_rgb(0x24, 0x28, 0x2d);
 /// The card a reply's memory section is drawn in when the reply has no other
 /// text: the block's own fill, pushed slightly blue.
 pub const MEMORY_BG: egui::Color32 = egui::Color32::from_rgb(0x1a, 0x20, 0x29);
+/// The memory link and the memory card's head word: a dark blue-grey, a
+/// touch blue and not bright, so it reads as its own thing without calling
+/// attention.
+pub const MEMORY: egui::Color32 = egui::Color32::from_rgb(0x6f, 0x86, 0x96);
 /// A confirmation that something was saved. Muted, like everything else, but
 /// still readable as a good message rather than a grey one.
 pub const OK: egui::Color32 = egui::Color32::from_rgb(0x8f, 0xae, 0x91);

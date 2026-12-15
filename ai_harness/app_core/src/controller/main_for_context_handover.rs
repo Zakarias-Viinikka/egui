@@ -5,7 +5,6 @@
 use super::controller_state::Controller;
 use super::session::Session;
 use crate::chat::Chat;
-use crate::settings;
 
 const HANDOVER_LABEL: &str = "context handover request";
 /// The label on the new chat's first turn, the handover itself.
@@ -55,9 +54,7 @@ impl Controller {
         self.sessions.push(Session::new(chat, false));
         self.active = Some(id.clone());
         self.storage_error = None;
-        if let Err(error) = settings::clear_last_chat() {
-            self.storage_error = Some(error);
-        }
+        self.save_open_tabs();
         self.reset_chain_counters(&id);
         self.send_internal(
             &id,

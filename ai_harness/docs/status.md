@@ -1,6 +1,32 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-15: The memory link and card head are dark blue-grey
+
+- Done: theme::MEMORY (0x6f, 0x86, 0x96) colours the memory link beside
+  the assistant label and the head word of the memory card; the card's
+  fill stays MEMORY_BG and body stays FG. theme.rs, reply_text.rs, ui.md
+  updated. Subagent 16's work.
+- Left: not compiled or run.
+
+### 2026-12-15: A working subagent row is amber in the sidebar
+
+- Done: a subagent row whose chat is busy (streaming, shell, zap or search)
+  draws its name in theme::AMBER instead of theme::SUBAGENT, so a working
+  subagent stands out in the chat list. sidebar.rs, ui.md updated.
+- Left: not compiled or run.
+
+### 2026-12-15: All open tabs come back on restart
+
+- Done: settings now keeps the open tab list (config/ai_harness/open_tabs,
+  first line the active id, then every open id in tab order; an empty list
+  removes the file) instead of one last_chat id. Controller::save_open_tabs
+  writes it on new chat, select, close, reorder, handover chat; Controller::new
+  reopens every listed chat that still exists and brings the saved active one
+  forward, falling back to the newest chat when none do. ui.md, decisions.md
+  updated.
+- Left: not compiled or run.
+
 ### 2026-12-15: Tabs drag to reorder
 
 - Done: open tabs in the top row can be dragged left or right to change their
