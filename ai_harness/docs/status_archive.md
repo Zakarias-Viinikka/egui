@@ -2,6 +2,76 @@
 
 Older entries from `status.md`, condensed. Newest on top, same as status.md.
 
+### 2026-12-13: The latest turn leaves the history view, app messages fold
+- Clicking the newest turn closes the history view instead of opening a read-only copy.
+  App-written messages fold to one row in the history view, the open set per tab and per
+  turn. An open turn that is no longer an old turn falls back to the live view.
+### 2026-12-13: Gemini becomes a websearch block
+- The provider is gone (`Provider`, `Chat.provider`, the chooser line, `handover.rs`,
+  `Chat.handover_at`); every request goes to DeepSeek and history is sent in full again.
+- A fifth block, `<websearch>`, body one research prompt, empty body a format error. Always
+  waits for approval, no cap. Approving starts `gemini::search`; the answer comes back as a
+  plain user message labelled "web search" with grounding URLs. A chat is busy while a
+  search is out; Stop, manual send and Regenerate drop it through the epoch.
+- `gemini.rs` no longer streams chats. It keeps the retry schedule, 15 s spacing, daily
+  counter and finishReason check, and the request now carries `tools: [google_search]`.
+- Left: not compiled or run; the search tool's field name and the grounding shape came
+  from the API docs, not a live response.
+### 2026-12-01: The reply no longer bounces when the pinned copy button shows
+- The pinned copy button is drawn in a child ui on its own rect. ui.put moved the layout
+  cursor to the button, so the content height changed every frame while stick_to_bottom
+  pulled the offset to a new bottom each frame.
+### 2026-12-01: Gemini requests spaced out, a refusal reported
+- Every Gemini request waits 15 s since the last one, retries included, inside the
+  one-permit gate. Stop during the wait sends nothing.
+- A finishReason other than STOP is reported as a failure carrying the reason and
+  finishMessage instead of an empty reply, not retried. PROHIBITED_CONTENT looks like that.
+- Note: two requests were refused with PROHIBITED_CONTENT and regenerating worked; the
+  context then carried a long terminal dump in turn 0.
+### 2026-12-01: Context handover for long Gemini chats
+- Past 50 turns since the last handover sets `Chat.handover_at` so the next request carries
+  the hardcoded note plus that one turn; turn 0 rides along with every handed-over request.
+  DeepSeek chats never hand over. Saved turns are untouched.
+- Each handover logs one line to ai_harness.log naming the chat and the new handover_at.
+- Note: the note is hardcoded in handover.rs rather than loaded from the settings folder.
+  Its wording is untested against the real model.
+### 2026-12-01: Gemini daily request counter, 429 bodies logged
+- `app_core/usage.rs` counts requests sent today, drawn as "M/500 requests today", one
+  shared number saved to gemini_usage, display only, local day. Google's day is Pacific.
+- A failed Gemini response logs its whole body cut at 2000 characters before classifying.
+### 2026-12-01: Ctrl+1 to Ctrl+5 select a tab
+- Ctrl+1 to Ctrl+5 bring the tab in that position forward; an empty slot does nothing.
+### 2026-12-01: Red waiting tabs, popup on a plain reply
+- A waiting tab draws inside a 1 px red border; a working tab has none.
+- A plain-text reply that ends a turn pops "the model is waiting for your reply" when the
+  window is unfocused or the chat isn't the tab in front.
+### 2026-12-01: Gemini retry schedule, and retrying after text
+- Fixed schedule 2s, 10s, 30s, 1 min, 5 min, six tries, first immediate; a delay the server
+  names still wins, capped at 5 min.
+- A failure after text is retried through StreamEvent::Restart, which clears the reply and
+  thinking display; the partial reply of the dead attempt is dropped.
+### 2026-12-01: No tab at startup; Gemini thoughts
+- Startup reopens one tab, the chat in front last time (newest saved chat when that id is
+  gone).
+- A streamed Gemini reply with no thought parts was the default thinking level MINIMAL.
+  thinkingLevel HIGH made them arrive. The client logs its request body once per task and
+  any chunk mentioning thought or usageMetadata.
+### 2026-12-01: Gemini provider, first pass
+- `Chat.provider` defaults to DeepSeek; `gemini.rs` mirrors `deepseek::stream_chat`; a
+  second key at gemini_api_key with GEMINI_API_KEY as fallback; a chooser line above the
+  chatbox; one request in flight across all tabs through a single-permit semaphore;
+  retries with backoff and jitter; Stop aborts the task.
+- Left: quotas not shown; reading them needs OAuth and an IAM role, not an API key.
+### 2026-11-30: Tabs, one per open chat
+- A row of tabs above the central pane, x to close, + for a new chat; a working tab draws
+  italic and its x is disabled.
+- The Controller holds a list of `Session`s plus `active` instead of one current chat;
+  stream events carry chat id and a per-session epoch.
+- zapgui's socket runs one chain at a time, so a chain from another tab waits in
+  `zap_queue`; reads never wait. The waiting popup also fires for a background tab.
+- Composer state is per tab, keyed by chat id. new_chat and select_chat work while busy;
+  delete and close still refuse for a working chat.
+
 ### 2026-11-30: Regenerate redoes the last reply
 - A Regenerate button in the main pane asks for the last reply again. The turn stays and keeps its user message; its reply is cleared and streams in again. Request building moved into `start_stream`.
 ### 2026-11-30: Typing while busy rides along
