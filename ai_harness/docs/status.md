@@ -50,6 +50,15 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2026-12-15: Ctrl+E asks for one thing at a time, rephrase is tagged
+
+- Done: Ctrl+E sends [one thing at a time], and Ctrl+W now sends [rephrase]
+  instead of the bare word. shortcuts.rs.
+- Done: the prompt in the config folder has [rephrase] in place of rephrase and a
+  [one thing at a time] section: several things at once are fine in the memory, but
+  what reaches the user is one thing at a time.
+- Left: not compiled or run.
+
 ### 2026-12-15: The system message carries the date and time
 
 - Done: build_api_messages in main_for_sending_a_message_to_the_model.rs prefixes

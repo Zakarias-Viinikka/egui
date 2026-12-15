@@ -170,7 +170,8 @@ blue, the section's text under it.
 | Ctrl+S | Stop (interrupts streaming, a running shell, or a running zap chain) |
 | Ctrl+F | Focus the chatbox (leaves an old-turn view) |
 | F2 | Rename the chat in front, in its sidebar row, the same field a double-click opens. Ignored while a rename is already open |
-| Ctrl+W | Send rephrase: the model redoes its last reply in plainer words |
+| Ctrl+W | Send [rephrase]: the model redoes its last reply in plainer words |
+| Ctrl+E | Send [one thing at a time]: the model says one thing at a time from then on |
 | Ctrl+N | New chat |
 | Ctrl+1 to Ctrl+5 | Bring the tab in that position forward, when there is one |
 ## Scroll areas

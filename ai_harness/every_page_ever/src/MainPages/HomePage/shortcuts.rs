@@ -92,13 +92,21 @@ pub(super) fn handle_chat_keys(ui: &mut egui::Ui, state: &mut HomePageState, con
         state.viewing_turn = None;
         state.focus_chatbox = true;
     }
-    // Ctrl+W asks for the last reply again in plainer words. Only the one word
-    // goes out; the system prompt says what it means.
+    // Ctrl+W asks for the last reply again in plainer words. Ctrl+E asks for
+    // one thing at a time. Only the tagged word goes out; the system prompt
+    // says what each means.
     if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W))
         && !controller.is_busy()
         && controller.pending().is_none()
     {
-        controller.send("rephrase".to_string());
+        controller.send("[rephrase]".to_string());
+        state.focus_chatbox = true;
+    }
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::E))
+        && !controller.is_busy()
+        && controller.pending().is_none()
+    {
+        controller.send("[one thing at a time]".to_string());
         state.focus_chatbox = true;
     }
     // Ctrl+Shift+Space approves a pending block and, when that block is a
