@@ -3,7 +3,7 @@
 use app_core::controller::Controller;
 use eframe::egui;
 
-use super::reply_text::{draw_reply_text, draw_sent_chips};
+use super::reply_text::{draw_assistant_head, draw_reply_text, draw_sent_chips};
 use super::state::HomePageState;
 use crate::ReusableComponents::theme;
 
@@ -20,7 +20,7 @@ pub(super) const STAGE_Y: i8 = 20;
 /// button's text colour reads that before the widget state's own stroke, so
 /// no state colour ever reaches the label. Here the text is laid out by hand
 /// and painted in the colour the state calls for.
-fn hover_link(ui: &mut egui::Ui, text: &str, color: egui::Color32, enabled: bool) -> egui::Response {
+pub(super) fn hover_link(ui: &mut egui::Ui, text: &str, color: egui::Color32, enabled: bool) -> egui::Response {
     let size = theme::small_size(ui);
     let family = ui
         .style()
@@ -200,7 +200,7 @@ fn draw_stage(
     }
     draw_thinking(ui, state, controller);
     ui.add_space(2.0);
-    theme::section(ui, "assistant");
+    draw_assistant_head(ui, state, "assistant", controller.reply());
     ui.add_space(6.0);
     draw_reply_text(ui, controller.reply());
 }

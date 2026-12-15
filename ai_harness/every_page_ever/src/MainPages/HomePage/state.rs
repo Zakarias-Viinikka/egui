@@ -27,6 +27,9 @@ pub struct HomePageState {
     /// A snapshot of the full reasoning trace, open in a window. None means
     /// the window is closed.
     pub(super) thinking_popup: Option<String>,
+    /// What one reply's memory section said, open in a window. None means
+    /// the window is closed.
+    pub(super) memory_popup: Option<String>,
     /// Big pastes queued in the composer, one chip per entry. Sent with the
     /// next message; cleared on send or chat change.
     pub(super) pending_chips: Vec<String>,
@@ -63,6 +66,7 @@ struct SavedTabUi {
     zap_note_armed: bool,
     reset_confirm: bool,
     thinking_popup: Option<String>,
+    memory_popup: Option<String>,
     chip_preview: Option<String>,
 }
 
@@ -91,6 +95,7 @@ impl HomePageState {
                 zap_note_armed: self.zap_note_armed,
                 reset_confirm: self.reset_confirm,
                 thinking_popup: self.thinking_popup.take(),
+                memory_popup: self.memory_popup.take(),
                 chip_preview: self.chip_preview.take(),
             };
             self.saved_tabs.insert(previous, saved);
@@ -105,6 +110,7 @@ impl HomePageState {
         self.zap_note_armed = false;
         self.reset_confirm = false;
         self.thinking_popup = None;
+        self.memory_popup = None;
         self.chip_preview = None;
         if let Some(id) = &id {
             if let Some(saved) = self.saved_tabs.remove(id) {
@@ -118,6 +124,7 @@ impl HomePageState {
                 self.zap_note_armed = saved.zap_note_armed;
                 self.reset_confirm = saved.reset_confirm;
                 self.thinking_popup = saved.thinking_popup;
+                self.memory_popup = saved.memory_popup;
                 self.chip_preview = saved.chip_preview;
             }
         }

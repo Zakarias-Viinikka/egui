@@ -6,7 +6,7 @@ use app_core::controller::Controller;
 use eframe::egui;
 
 use super::reply_area::{draw_quote, STAGE_X, STAGE_Y};
-use super::reply_text::{draw_reply_text, draw_sent_chips};
+use super::reply_text::{draw_assistant_head, draw_reply_text, draw_sent_chips};
 use super::state::HomePageState;
 use crate::ReusableComponents::theme;
 
@@ -97,6 +97,30 @@ fn draw_top_strip(
                     {
                         state.reset_confirm = true;
                     }
+                    // The same reset, then this turn's reply is asked for
+                    // again straight away instead of leaving the user to
+                    // click Regenerate afterwards.
+                    ui.label(
+                        egui::RichText::new("|")
+                            .size(theme::small_size(ui))
+                            .color(theme::FAINT),
+                    );
+                    let busy = controller.is_busy();
+                    let regenerated = ui
+                        .add_enabled_ui(!busy, |ui| {
+                            theme::link(ui, "regenerate").on_hover_text(
+                                "Drops every turn after this one, then asks for this turn's reply again.",
+                            )
+                        })
+                        .inner
+                        .clicked();
+                    if regenerated {
+                        controller.reset_chat_to_turn(index);
+                        controller.regenerate_last_reply();
+                        state.viewing_turn = None;
+                        state.reset_confirm = false;
+                        state.focus_chatbox = true;
+                    }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let size = theme::small_size(ui);
@@ -138,9 +162,9 @@ fn draw_old_turn(ui: &mut egui::Ui, state: &mut HomePageState, turn: &Turn, inde
     // One label at the top, naming what the reply is, as the mock draws it,
     // instead of a label above the message and another above the reply.
     if turn.auto {
-        theme::section(ui, "assistant (auto-run read, no approval)");
+        draw_assistant_head(ui, state, "assistant (auto-run read, no approval)", &turn.reply);
     } else {
-        theme::section(ui, "assistant");
+        draw_assistant_head(ui, state, "assistant", &turn.reply);
     }
     ui.add_space(8.0);
     // A message the app wrote was not typed by the user and is often long, so

@@ -248,6 +248,14 @@ async fn run_fake(messages: &[ApiMessage], send: &impl Fn(StreamEvent)) -> Resul
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
     let i = COUNTER.fetch_add(1, Ordering::Relaxed);
     let (pick, thinking_ms, delay_ms) = fake_reply(messages, i);
+    // Every reply carries a memory section now, or the parser rejects it.
+    // Appended here so each trigger keeps its own wording; a trigger with no
+    // text (reasononly) stays empty, and a broken one stays broken.
+    let pick = if pick.trim().is_empty() {
+        pick
+    } else {
+        format!("{pick}\n<memory>\nfake model\n<memory>")
+    };
     if thinking_ms > 0 {
         // Stream a reasoning trace before the answer for the requested
         // duration, cycling the snippets so the display keeps swapping.

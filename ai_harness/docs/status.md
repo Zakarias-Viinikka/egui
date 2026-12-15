@@ -49,6 +49,35 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2027-01-06: A reply with no text shows its memory as a blue card
+
+- Done: when the reply is nothing but its memory section, draw_reply_text draws the
+  section as a card instead of hiding it: MEMORY_BG fill, the head word memory in the
+  websearch blue, the text in monospace under it.
+
+### 2027-01-06: The memory section is hidden, with a link to read it
+
+- Done: draw_reply_text strips the memory section before drawing, in the main pane
+  and the history view alike; the saved reply keeps the section, so the model still
+  sees it next turn, and copy still copies it.
+- Done: a memory link sits beside the assistant label when the reply has a section
+  (draw_assistant_head in reply_text.rs), opening a window with the section as the
+  model wrote it. memory_section in reply.rs pulls the text out; memory_popup lives
+  in HomePageState per tab like the thinking popup.
+
+### 2027-01-06: Every reply must carry a memory section, and regenerate on an old turn
+
+- Done: reply.rs checks every reply for a memory section — the <memory> tag alone on its
+  own line, non-empty text, the tag again — before anything else. Missing, unclosed,
+  empty or doubled is a format error, so the existing format correction sends the model
+  back in the same turn. The section is stripped before markers are looked for, but the
+  saved reply keeps it, so it still reaches the model next turn.
+- Done: run_fake in deepseek.rs appends one to every non-empty fake reply.
+- Done: the system prompt in the config folder explains the section and shows its shape.
+- Done: history.rs has a regenerate link beside reset convo to here: reset_chat_to_turn
+  then regenerate_last_reply. Disabled while busy.
+- Left: not compiled or run. The prompt in the config folder was updated by hand.
+
 ### 2027-01-06: The prompt asks for a summary of what was figured out
 
 - Done: a new section in the system prompt, Summarize what you figured out, says that

@@ -295,6 +295,9 @@ pub fn dashed_rect(ui: &egui::Ui, rect: egui::Rect, stroke: egui::Stroke) {
 }
 /// The tint behind an inline code span, a shade above the reply's own ground.
 pub const CODE: egui::Color32 = egui::Color32::from_rgb(0x24, 0x28, 0x2d);
+/// The card a reply's memory section is drawn in when the reply has no other
+/// text: the block's own fill, pushed slightly blue.
+pub const MEMORY_BG: egui::Color32 = egui::Color32::from_rgb(0x1a, 0x20, 0x29);
 /// A confirmation that something was saved. Muted, like everything else, but
 /// still readable as a good message rather than a grey one.
 pub const OK: egui::Color32 = egui::Color32::from_rgb(0x8f, 0xae, 0x91);

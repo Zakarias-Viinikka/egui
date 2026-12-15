@@ -148,6 +148,18 @@ reasoning trace as it stood at the moment of the click; the model keeps thinking
 background, the snapshot does not update. The section clears on the next send or chat
 change. The clickable pieces use the standard egui selectable-label style, so their
 background and text highlight on hover, and the cursor switches to a pointing hand.
+## Memory link
+
+Every reply carries a memory section, which the reply drawing hides. Beside the assistant
+label above a reply — in the main pane and in the history view — a memory link appears
+when the reply has one, with a faint bar before it. Clicking it opens a window holding
+what the model wrote in that section, read-only. No link when the reply has none, as
+while a reply is still streaming.
+
+A reply with no text outside its memory section has nothing else to show, so the section
+is not hidden: it draws as a card, slightly blue fill, headed memory in the websearch
+blue, the section's text under it.
+
 ## Keyboard
 | Key | Action |
 |---|---|

@@ -144,6 +144,49 @@ pub(super) fn draw_thinking_popup(ctx: &egui::Context, state: &mut HomePageState
     }
 }
 
+/// What one reply's memory section said, opened by the memory link beside the
+/// assistant label.
+pub(super) fn draw_memory_popup(ctx: &egui::Context, state: &mut HomePageState) {
+    let Some(snapshot) = state.memory_popup.clone() else {
+        return;
+    };
+    let mut open = true;
+    let mut close_clicked = false;
+    egui::Window::new(window_title(ctx, "memory"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(true)
+        .default_width(500.0)
+        .show(ctx, |ui| {
+            window_note(
+                ui,
+                "What the model wrote in the reply's memory section. Kept in the history it sees next turn, hidden in the reply itself.",
+            );
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical()
+                .id_salt("memory_popup_scroll")
+                .max_height(400.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    let size = theme::small_size(ui);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&snapshot)
+                                .size(size)
+                                .color(theme::DIM),
+                        )
+                        .wrap_mode(egui::TextWrapMode::Wrap),
+                    );
+                });
+            if window_foot(ui) {
+                close_clicked = true;
+            }
+        });
+    if !open || close_clicked {
+        state.memory_popup = None;
+    }
+}
+
 /// Window listing the fake model's trigger words. Clicking one fills the chatbox.
 pub(super) fn draw_triggers(
     ctx: &egui::Context,

@@ -3,6 +3,7 @@
 
 use eframe::egui;
 
+use super::reply_area::hover_link;
 use crate::ReusableComponents::theme;
 
 /// How much larger the model's reply draws than the rest of the UI. Read from
@@ -36,10 +37,51 @@ fn copy_button(ui: &mut egui::Ui, code: &str) -> egui::Response {
     response
 }
 
+/// The assistant label above a reply, with a memory link beside it when the
+/// reply carries a memory section. Clicking the link opens what the model
+/// wrote in it.
+pub(super) fn draw_assistant_head(
+    ui: &mut egui::Ui,
+    state: &mut super::state::HomePageState,
+    label: &str,
+    reply: &str,
+) {
+    ui.horizontal(|ui| {
+        theme::section(ui, label);
+        if let Some(memory) = app_core::reply::memory_section(reply) {
+            ui.label(
+                egui::RichText::new("|")
+                    .size(theme::tiny_size(ui))
+                    .color(theme::FAINT),
+            );
+            if hover_link(ui, "[memory]", theme::DIM, true)
+                .on_hover_text("What the model wrote in this reply's memory section")
+                .clicked()
+            {
+                state.memory_popup = Some(memory);
+            }
+        }
+    });
+}
+
 /// Draws reply text, giving fenced code blocks their own card: a head strip
 /// naming the language, the code in monospace under it, and wrapped rather
 /// than scrolled sideways.
 pub(super) fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
+    // The memory section stays in the saved reply, since the model reads it
+    // next turn, but it is not shown.
+    let memory = app_core::reply::memory_section(text);
+    let text = app_core::reply::strip_memory(text);
+    let text = text.as_str();
+    // A reply that is nothing but its memory section has nothing else to
+    // show, so the section is drawn as a slightly blue card instead of
+    // being hidden.
+    if text.trim().is_empty() {
+        if let Some(memory) = memory {
+            draw_memory_block(ui, &memory);
+            return;
+        }
+    }
     let body = theme::body_size(ui);
     let mono = ui
         .style()
@@ -110,6 +152,45 @@ pub(super) fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
             }
         }
     }
+}
+
+/// The memory section as a card of its own, for a reply with no other text:
+/// a slightly blue fill, the word memory in the blue the websearch head
+/// uses, and the section's text under it.
+fn draw_memory_block(ui: &mut egui::Ui, memory: &str) {
+    let mono = ui
+        .style()
+        .text_styles
+        .get(&egui::TextStyle::Monospace)
+        .map(|font| font.size)
+        .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT);
+    egui::Frame::NONE
+        .fill(theme::MEMORY_BG)
+        .stroke(egui::Stroke::new(1.0, theme::LINE2))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(8, 5))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    theme::caption(ui, "memory", theme::WEB);
+                });
+            ui.separator();
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(CODE_PAD, 8))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(memory.to_string())
+                                .monospace()
+                                .size(mono * REPLY_FONT_SCALE)
+                                .color(theme::FG),
+                        )
+                        .wrap_mode(egui::TextWrapMode::Wrap),
+                    );
+                });
+        });
 }
 
 /// Draws reply prose with each pair of backticks and what is between them

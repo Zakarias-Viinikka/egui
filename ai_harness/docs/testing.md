@@ -17,7 +17,9 @@ chat, so start a new one between tests. With no trigger, replies cycle through t
 create, shell and a broken block. A denial gets a plain text reply.
 
 `FAKE_TRIGGERS` in `deepseek.rs` is the one table behind the menu, the `help` reply and the
-reply logic (`fake_reply`). A new trigger needs a line there and a match arm.
+reply logic (`fake_reply`). A new trigger needs a line there and a match arm. run_fake
+appends a memory section to every non-empty reply so the parser accepts it; a trigger
+that is meant to break the format still breaks it.
 
 | Trigger | What you should see |
 |---|---|
