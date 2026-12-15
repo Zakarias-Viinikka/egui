@@ -160,8 +160,10 @@ waits in the controller queue and is sent when its turn ends. While a parent
 is waiting on a subagent's deliberate reply, the bottom panel shows a running
 "waiting for subagent N" card. If the subagent ends a turn with plain text and
 no deliberate reply, it is told once that the orchestrator is still waiting;
-if it does it again, the parent is sent an app message saying the subagent is
-idle, so neither side is left hanging.
+if it does it again, the parent is nudged automatically with what the subagent
+replied in place of a deliberate reply (its plain text, memory section stripped,
+or a note that the response was empty), so the parent decides what to do next.
+A subagent awaited by its parent gets no waiting-on-the-user mark on its tab.
 
 A subagent talks back only through deliberate replies (see reply_format.md).
 Each one reaches the parent as a user message labelled "subagent N". If the

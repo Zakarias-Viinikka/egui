@@ -1,6 +1,26 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-15: A subagent waiting on approval is red in the sidebar
+
+- Done: SidebarEntry gained a pending flag (true for an open session whose
+  chat has a pending block). A subagent row draws its name in theme::RED
+  while a block (zap, shell, websearch) waits on the user, ahead of the
+  amber working colour. types.rs, main_for_managing_chats.rs, sidebar.rs,
+  ui.md updated.
+- Left: not compiled or run.
+
+### 2026-12-15: A stuck subagent waits on its parent, not the user
+
+- Done: when a subagent ends a second turn with plain text and no
+  deliberate reply, the parent is automatically nudged with what the
+  subagent replied (plain text, memory stripped, or an empty-response
+  note), sent straight away or parked in the inbox if the parent is
+  streaming. A subagent its parent is awaiting gets no red
+  waiting-on-the-user mark on its tab (tabs() in session_lookup.rs).
+  turn_flow.md, ui.md updated.
+- Left: not compiled or run.
+
 ### 2026-12-15: The memory link and card head are dark blue-grey
 
 - Done: theme::MEMORY (0x6f, 0x86, 0x96) colours the memory link beside

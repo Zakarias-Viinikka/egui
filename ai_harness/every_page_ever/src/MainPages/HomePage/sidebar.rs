@@ -80,7 +80,9 @@ pub(super) fn draw_chat_list(
                 let mut select = false;
                 let mut action: Option<RowAction> = None;
                 let size = theme::small_size(ui);
-                let text_color = if entry.depth > 0 && busy {
+                let text_color = if entry.depth > 0 && entry.pending {
+                    theme::RED
+                } else if entry.depth > 0 && busy {
                     theme::AMBER
                 } else if entry.is_current {
                     theme::FG

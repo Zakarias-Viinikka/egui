@@ -68,7 +68,9 @@ impl Controller {
                     name: s.chat.name.clone(),
                     is_active: self.active.as_deref() == Some(s.chat.id.as_str()),
                     busy,
-                    awaiting_user: !busy && !subagent_waiting_on_parent(s),
+                    awaiting_user: !busy
+                        && !subagent_waiting_on_parent(s)
+                        && !self.subagent_awaiting.iter().any(|(_, c, _)| c == &s.chat.id),
                 }
             })
             .collect()

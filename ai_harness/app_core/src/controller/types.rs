@@ -18,6 +18,8 @@ pub struct SidebarEntry {
     /// The chat this row sits under, None for a chat of its own. A drag
     /// only reorders rows that share it.
     pub parent: Option<String>,
+    /// A block (zap, shell, websearch) is waiting for approval on this chat.
+    pub pending: bool,
 }
 
 /// One entry in the tab row.

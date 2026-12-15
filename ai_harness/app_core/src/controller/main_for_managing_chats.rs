@@ -24,6 +24,7 @@ impl Controller {
                         is_current: self.active.as_deref() == Some(chat.id.as_str()),
                         depth: 0,
                         parent: None,
+                        pending: chat.pending.is_some(),
                     },
                 ));
             }
@@ -38,6 +39,7 @@ impl Controller {
                         is_current: self.active.as_deref() == Some(chat.id.as_str()),
                         depth: 0,
                         parent: None,
+                        pending: false,
                     },
                 ));
             }
@@ -76,6 +78,7 @@ impl Controller {
                         is_current: self.active.as_deref() == Some(chat.id.as_str()),
                         depth,
                         parent: Some(parent_id.to_string()),
+                        pending: chat.pending.is_some(),
                     },
                 ));
             }
@@ -90,6 +93,7 @@ impl Controller {
                         is_current: self.active.as_deref() == Some(chat.id.as_str()),
                         depth,
                         parent: Some(parent_id.to_string()),
+                        pending: false,
                     },
                 ));
             }

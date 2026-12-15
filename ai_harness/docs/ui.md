@@ -12,7 +12,8 @@ nothing running is waiting on the user and carries a 2 px red line under its nam
 wide as the name, sitting a few pixels above the tab's bottom line (which the tab in
 front also draws), the tab in front and an empty new chat included; a working tab has no
 mark. A subagent's tab takes no mark either once the subagent has sent its parent a
-deliberate reply: it is waiting on the parent, not the user. The x closes
+deliberate reply, or while its parent is waiting on it: it is waiting on the parent,
+not the user, and the parent decides what to do next. The x closes
 the tab and leaves the chat saved; the sidebar still lists it.
 A tab can be dragged left or right along the row to change its place: a press that
 moves past a few pixels becomes a drag, a vertical line marks the slot under the
@@ -35,7 +36,8 @@ no saved chats the main pane is empty and there is no chatbox until New chat + o
   delete acts at once, with no confirmation. New and select are never blocked; deleting
   is blocked for a chat that is still working, on any tab. A chat's subagents sit
   directly under it, indented and in the blue-grey, in the order they were started, and
-  amber while that subagent is working (streaming, shell, zap or search), and
+  red while one of its blocks waits for approval, amber while that subagent is working
+  (streaming, shell, zap or search), and
   clicking one opens it as its own tab like any chat. Dragging a row up or down reorders
   it: a line marks the slot it would take, drawn where the drop lands among the rows
   that share its parent, and letting go keeps that order. Subagents are reordered only

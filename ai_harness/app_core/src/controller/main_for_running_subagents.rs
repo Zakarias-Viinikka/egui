@@ -136,12 +136,28 @@ impl Controller {
             );
         } else {
             self.subagent_awaiting.remove(pos);
-            self.send_internal(
-                &parent,
-                format!("subagent {subagent_id} ended its turn without a deliberate reply to you. It is idle; send it another message with a subagent talk block if you still need its answer."),
-                Some(format!("subagent {subagent_id} idle")),
-                Vec::new(),
-            );
+            // Nudge the parent automatically with what the subagent replied
+            // in place of a deliberate reply, so the parent decides what to
+            // do next instead of the subagent waiting on the user.
+            let child_reply = self
+                .session(child_id)
+                .map(|s| reply::strip_memory(&s.reply))
+                .unwrap_or_default();
+            let text = if child_reply.trim().is_empty() {
+                format!("subagent {subagent_id} gave an empty response and no deliberate reply to you.")
+            } else {
+                format!("subagent {subagent_id} replied with no deliberate reply to you. Its response:\n\n{child_reply}")
+            };
+            if self.session(&parent).is_some_and(|s| !s.streaming) {
+                self.send_internal(
+                    &parent,
+                    text,
+                    Some(format!("subagent {subagent_id} idle")),
+                    Vec::new(),
+                );
+            } else {
+                self.subagent_inbox.push((parent, subagent_id, text));
+            }
         }
     }
 
