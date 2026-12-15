@@ -71,8 +71,9 @@ through `put_pending` / `clear_pending` (which save) and `hold_approval_note` /
 ## Tabs
 A tab is a chat, so a chat has at most one tab. The Controller keeps `sessions`, one
 Session per open tab, and `active`, the id of the tab in front. Subagents are Sessions
-too, in `subagents`, found by the same session lookups but never tabs or sidebar rows.
-A Session is the chat plus
+too, in `subagents` while they are only a parent's background children; picking one
+from its indented sidebar row moves it into `sessions` as an ordinary tab, and closing
+that tab puts it back in `subagents`. A Session is the chat plus
 everything about the work in flight on it: the reply buffer, streaming flag and stream
 handle, the stream epoch, status, the thinking trace, the held zap report, the zap flags
 and epoch, the shell flags and run, the websearch flags and handle, and the four counters.

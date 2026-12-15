@@ -4,32 +4,104 @@
 use super::controller_state::Controller;
 use super::session::Session;
 use super::types::SidebarEntry;
-use crate::chat::{Chat, ChatSummary};
+use crate::chat::{sort_key, Chat, ChatSummary};
 use crate::settings;
 use crate::storage;
 
 impl Controller {
     pub fn sidebar(&self) -> Vec<SidebarEntry> {
-        let mut entries: Vec<SidebarEntry> = Vec::new();
+        let mut rows: Vec<(f64, SidebarEntry)> = Vec::new();
         // A chat with no file yet still needs a row, or a brand new tab
         // would be reachable only from the tab row.
         for session in &self.sessions {
-            if !session.saved {
-                entries.push(SidebarEntry {
-                    id: session.chat.id.clone(),
-                    name: session.chat.name.clone(),
-                    is_current: self.active.as_deref() == Some(session.chat.id.as_str()),
-                });
+            if !session.saved && session.chat.parent.is_none() {
+                let chat = &session.chat;
+                rows.push((
+                    sort_key(chat.sort_order, chat.parent.as_deref(), chat.created_ms),
+                    SidebarEntry {
+                        id: chat.id.clone(),
+                        name: chat.name.clone(),
+                        is_current: self.active.as_deref() == Some(chat.id.as_str()),
+                        depth: 0,
+                        parent: None,
+                    },
+                ));
             }
         }
         for chat in &self.chats {
-            entries.push(SidebarEntry {
-                id: chat.id.clone(),
-                name: chat.name.clone(),
-                is_current: self.active.as_deref() == Some(chat.id.as_str()),
-            });
+            if chat.parent.is_none() {
+                rows.push((
+                    sort_key(chat.sort_order, chat.parent.as_deref(), chat.created_ms),
+                    SidebarEntry {
+                        id: chat.id.clone(),
+                        name: chat.name.clone(),
+                        is_current: self.active.as_deref() == Some(chat.id.as_str()),
+                        depth: 0,
+                        parent: None,
+                    },
+                ));
+            }
+        }
+        // The sort runs here and not only in storage because an unsaved tab
+        // has no file to have sorted its row: its position lives in memory
+        // until the chat's first message writes it out. A stable sort keeps
+        // rows with the same key in the order they were pushed.
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Every chat's subagents sit directly under it, indented, in
+        // sidebar order.
+        let mut entries: Vec<SidebarEntry> = Vec::new();
+        for (_, row) in rows {
+            let id = row.id.clone();
+            entries.push(row);
+            entries.extend(self.child_entries(&id, 1));
         }
         entries
+    }
+
+    /// The subagent chats of `parent_id`, `depth` rows in, each followed by
+    /// its own subagents. Open copies come first so a renamed or brand new
+    /// subagent shows its current name; saved ones fill in the rest.
+    fn child_entries(&self, parent_id: &str, depth: usize) -> Vec<SidebarEntry> {
+        let mut found: Vec<(f64, SidebarEntry)> = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        for session in self.sessions.iter().chain(self.subagents.iter()) {
+            let chat = &session.chat;
+            if chat.parent.as_deref() == Some(parent_id) {
+                seen.push(chat.id.clone());
+                found.push((
+                    sort_key(chat.sort_order, chat.parent.as_deref(), chat.created_ms),
+                    SidebarEntry {
+                        id: chat.id.clone(),
+                        name: chat.name.clone(),
+                        is_current: self.active.as_deref() == Some(chat.id.as_str()),
+                        depth,
+                        parent: Some(parent_id.to_string()),
+                    },
+                ));
+            }
+        }
+        for chat in &self.chats {
+            if chat.parent.as_deref() == Some(parent_id) && !seen.contains(&chat.id) {
+                found.push((
+                    sort_key(chat.sort_order, chat.parent.as_deref(), chat.created_ms),
+                    SidebarEntry {
+                        id: chat.id.clone(),
+                        name: chat.name.clone(),
+                        is_current: self.active.as_deref() == Some(chat.id.as_str()),
+                        depth,
+                        parent: Some(parent_id.to_string()),
+                    },
+                ));
+            }
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut out = Vec::new();
+        for (_, entry) in found {
+            let id = entry.id.clone();
+            out.push(entry);
+            out.extend(self.child_entries(&id, depth + 1));
+        }
+        out
     }
 
     /// Opens a new chat in a new tab and puts it in front. Running work on
@@ -48,9 +120,22 @@ impl Controller {
     }
 
     /// Puts a chat in front: switches to its tab when it already has one,
-    /// otherwise loads it into a new tab.
+    /// otherwise loads it into a new tab. A subagent that is only a
+    /// background child of its parent becomes a tab of its own when picked
+    /// from the sidebar, the same as any chat.
     pub fn select_chat(&mut self, id: &str) {
         if self.active.as_deref() == Some(id) {
+            return;
+        }
+        if let Some(index) = self.subagents.iter().position(|s| s.id() == id) {
+            let session = self.subagents.remove(index);
+            self.sessions.push(session);
+            self.load_subagents_of(id);
+            self.active = Some(id.to_string());
+            self.storage_error = None;
+            if let Err(error) = settings::save_last_chat(id) {
+                self.storage_error = Some(error);
+            }
             return;
         }
         if self.session(id).is_some() {
@@ -74,48 +159,57 @@ impl Controller {
         }
     }
 
-    /// Closes a tab. The chat stays on disk; only the open copy goes.
+    /// Closes a tab. The chat stays on disk; only the open copy goes. A
+    /// subagent's tab goes back to the background it was opened from, so
+    /// its parent's card and talk block still find it.
     pub fn close_tab(&mut self, id: &str) {
         let Some(index) = self.sessions.iter().position(|s| s.id() == id) else {
             return;
         };
         // Closing a tab that is still working would orphan its stream, its
-        // shell process or a chain in zapgui's review window.
-        if self.sessions[index].is_busy() {
+        // shell process or a chain in zapgui's review window. A working
+        // subagent under it counts too.
+        if self.chat_tree_busy(id) {
             return;
         }
-        self.remove_tab_at(index);
-        // Subagents that aren't working stay on disk; closing the tab only
-        // lets go of the open copies.
-        self.unload_subagents_of(id);
+        let Some(session) = self.remove_tab_at(index) else {
+            return;
+        };
+        if session.chat.parent.is_some() {
+            self.subagents.push(session);
+        } else {
+            // Subagents that aren't working stay on disk; closing the tab
+            // only lets go of the open copies.
+            self.unload_subagents_of(id);
+        }
     }
 
-    fn remove_tab_at(&mut self, index: usize) {
+    fn remove_tab_at(&mut self, index: usize) -> Option<Session> {
         if index >= self.sessions.len() {
-            return;
+            return None;
         }
         let id = self.sessions[index].chat.id.clone();
-        self.sessions.remove(index);
-        if self.active.as_deref() != Some(id.as_str()) {
-            return;
+        let session = self.sessions.remove(index);
+        if self.active.as_deref() == Some(id.as_str()) {
+            // The tab in front went away, so the one that took its place
+            // comes forward; closing the last one leaves nothing open.
+            let next = if index < self.sessions.len() {
+                Some(index)
+            } else {
+                index.checked_sub(1)
+            };
+            self.active = next
+                .and_then(|i| self.sessions.get(i))
+                .map(|s| s.chat.id.clone());
+            let result = match &self.active {
+                Some(new_id) => settings::save_last_chat(new_id),
+                None => settings::clear_last_chat(),
+            };
+            if let Err(error) = result {
+                self.storage_error = Some(error);
+            }
         }
-        // The tab in front went away, so the one that took its place comes
-        // forward; closing the last one leaves nothing open.
-        let next = if index < self.sessions.len() {
-            Some(index)
-        } else {
-            index.checked_sub(1)
-        };
-        self.active = next
-            .and_then(|i| self.sessions.get(i))
-            .map(|s| s.chat.id.clone());
-        let result = match &self.active {
-            Some(new_id) => settings::save_last_chat(new_id),
-            None => settings::clear_last_chat(),
-        };
-        if let Err(error) = result {
-            self.storage_error = Some(error);
-        }
+        Some(session)
     }
 
     pub fn rename_chat(&mut self, id: &str, name: &str) {
@@ -155,19 +249,58 @@ impl Controller {
         // A chat that never reached disk has nothing to delete; closing its
         // tab is the whole job.
         let unsaved = self.session(id).is_some_and(|s| !s.saved);
-        if let Some(index) = self.sessions.iter().position(|s| s.id() == id) {
-            self.remove_tab_at(index);
+        let tree = self.descendants_of(id);
+        for chat_id in &tree {
+            if let Some(index) = self.sessions.iter().position(|s| s.id() == chat_id) {
+                let _ = self.remove_tab_at(index);
+            }
         }
-        self.unload_subagents_of(id);
+        self.subagents.retain(|s| !tree.contains(&s.chat.id));
         if unsaved {
+            self.chats.retain(|c| !tree.contains(&c.id));
             return;
         }
         match storage::delete_tree(id) {
             Ok(()) => {
-                self.chats.retain(|c| c.id != id);
+                self.chats.retain(|c| !tree.contains(&c.id));
                 self.storage_error = None;
             }
             Err(error) => self.storage_error = Some(error),
+        }
+    }
+
+    /// Puts one sibling group of the sidebar in the order given: each id
+    /// takes its index as its position, so the order survives a save and a
+    /// restart. Nothing about a chat's parent changes, so a subagent stays
+    /// under its parent wherever it is dropped.
+    pub fn reorder_chats(&mut self, ids: &[String]) {
+        for (index, id) in ids.iter().enumerate() {
+            let order = index as f64;
+            let open_saved = self.session_mut(id).map(|session| {
+                session.chat.sort_order = Some(order);
+                session.saved
+            });
+            match open_saved {
+                // An open chat is saved with its tab: a saved one goes to
+                // disk at once, and an unsaved one carries the order in
+                // memory until its first message writes the chat out.
+                Some(saved) => {
+                    if saved {
+                        self.save_session(id);
+                    }
+                }
+                None => match storage::set_sort_order(id, order) {
+                    Ok(()) => {
+                        // The sidebar reads a closed chat from its summary,
+                        // so the summary moves with the file.
+                        if let Some(summary) = self.chats.iter_mut().find(|c| c.id == *id) {
+                            summary.sort_order = Some(order);
+                        }
+                        self.storage_error = None;
+                    }
+                    Err(error) => self.storage_error = Some(error),
+                },
+            }
         }
     }
 
@@ -211,22 +344,17 @@ impl Controller {
             return;
         };
         let result = storage::save(&session.chat);
-        let is_subagent = session.chat.parent.is_some();
         let summary = ChatSummary {
             id: session.chat.id.clone(),
             name: session.chat.name.clone(),
             created_ms: session.chat.created_ms,
             parent: session.chat.parent.clone(),
+            sort_order: session.chat.sort_order,
         };
         match result {
             Ok(()) => {
                 self.with_session(id, |session| session.saved = true);
                 self.storage_error = None;
-                // A subagent is saved like any chat but has no sidebar row
-                // and never decides what reopens next time.
-                if is_subagent {
-                    return;
-                }
                 // Only the tab in front decides what reopens next time. A
                 // background tab saving is not a reason to switch to it.
                 if self.active.as_deref() == Some(id) {

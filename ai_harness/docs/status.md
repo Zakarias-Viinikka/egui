@@ -1,6 +1,21 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-15: Sidebar chat rows drag to reorder
+- Done: a row can be dragged up or down in the sidebar to change its place, with a 2px
+  line marking the slot under the pointer. Only rows under the same parent reorder, so a
+  subagent stays under its parent and moves among its siblings. The order is kept in
+  `Chat::sort_order` (`Option<f64>`, `#[serde(default)]`, also on `ChatSummary`), saved
+  with the chat; a chat that was never dragged falls back to newest first for chats of
+  its own and oldest first for subagents (chat::sort_key), so a new chat still lands on
+  top. Sidebar, child_entries and storage sort by that key; reorder_chats in
+  main_for_managing_chats.rs assigns 0..n to the sibling group and saves each chat
+  (open saved via save_session, closed via storage::set_sort_order, unsaved in memory
+  until first send). SidebarEntry gained `parent`; HomePageState.dragging_chat holds the
+  row in flight; draw_chat_list rows use Sense::click_and_drag and handle_drag does the
+  line and the drop. ui.md updated.
+- Left: not compiled or run.
+
 ## Current state
 Everything here is assumed compiled and working: the user reports problems, not successes.
 The read verbs copied from zapcli have tests under
@@ -49,6 +64,88 @@ Known gaps:
 - Tabs are memory only: which chats were open is not saved, so startup reopens just the
   chat that was in front. Closing a tab that is working is refused.
 ## Log
+
+### 2026-12-15: Retry ids on the harness side
+
+- Done: zapgui now ends a failed report with a zap-retry:<id> line (the
+  zap_wire::retry_id module). The socket result handler strips it with
+  split_report, keeps the id on Session.retry_id, and with_retry_hint_if_missing
+  writes `retry @<id> 2 5` in the To fix paragraph. A bare retry the model writes
+  gets ` @<id>` inserted after the word retry in the dispatcher when the session
+  has one (retry_names_id/insert_retry_id), and the gate refusal names the @<id>
+  shape. docs/zap_integration.md, turn_flow.md updated.
+- Left: not compiled or run until zapgui also sends the ids (subagent 1 is
+  finishing the zapgui side: id-keyed record map, trailers on reports, request
+  lookup).
+
+### 2026-12-15: A subagent tab that just replied gets no wait mark
+
+- Done: TabEntry.awaiting_user is false for a subagent whose last reply
+  carried a deliberate reply, so its tab draws no red underline; it is
+  waiting on the parent, not the user. session_lookup.rs (tabs and
+  subagent_waiting_on_parent), types.rs, tabs.rs; ui.md updated.
+- Left: not compiled or run.
+
+### 2026-12-15: Subagents get a system prompt section on how to reply
+
+- Done: build_api_messages in main_for_sending_a_message_to_the_model.rs
+  appends SUBAGENT_PROMPT to the system prompt when the chat is a subagent:
+  it says everything arrives from the orchestrator and only text inside a
+  deliberate reply block reaches it. The prompt file is untouched.
+  turn_flow.md updated.
+- Left: not compiled or run.
+
+### 2026-12-15: Waiting on a subagent shows, and a silent subagent is nudged
+
+- Done: the parent records when it is waiting on a subagent; the bottom panel
+  shows a "waiting for subagent N" running card (awaiting_subagent_label,
+  bottom_panel.rs). Clearing happens when a deliberate reply arrives. If the
+  subagent ends a turn with plain text and no deliberate reply while its parent
+  waits, it is sent "orchestrator waiting" once; on the second time the parent
+  is sent an app message "subagent N idle". after_subagent_turn_end in
+  main_for_running_subagents.rs, called from the stream Done handler;
+  subagent_awaiting on the Controller. turn_flow.md and ui.md updated.
+- Left: not compiled or seen running.
+
+### 2026-12-15: A message to a busy subagent waits instead of being dropped
+
+- Done: send_to_subagent used to log and drop a talk block when the subagent
+  was mid-turn; it now holds it in subagent_queue, and poll's
+  flush_subagent_queue sends it once the subagent's stream is over, in order.
+  controller_state.rs, main_for_running_subagents.rs, poll/mod.rs; turn_flow.md
+  updated.
+- Left: not compiled or run.
+
+### 2026-12-15: The blue subagent cards under the reply are gone
+
+- Done: draw_subagent_cards came out of reply_area.rs, subagents_of_active out of
+  main_for_running_subagents.rs, SubagentView out of types.rs and mod.rs,
+  SUBAGENT_BG and theme::subagent_card out of theme.rs. The SUBAGENT colour stays
+  for the sidebar rows and the stats window. ui.md updated. A subagent is now
+  reached only through its sidebar row and its parent's talk blocks.
+- Left: not compiled or run.
+
+### 2026-12-15: Subagents live in the sidebar as child chats
+
+- Done: subagent chats list under their parent in the sidebar (SidebarEntry.depth,
+  child_entries in main_for_managing_chats.rs, sidebar.rs indents and colours them
+  blue-grey). Clicking one opens it as a normal tab: select_chat moves the Session
+  from subagents into sessions, and closing that tab puts it back. Typing into it
+  sends to its own chat.
+- Done: storage::list includes subagent chats, Controller::new's fallback skips them,
+  delete_chat removes the whole tree of summaries and tabs (descendants_of),
+  close_tab refuses while a subagent under it works (chat_tree_busy), and
+  stop_subagents_of, find_subagent, chat_tree_busy and subagents_of_active span
+  tabs too. system_prompt.md, ui.md, turn_flow.md and architecture.md updated.
+- Left: not compiled or run.
+
+### 2026-12-15: Subagent deliberate replies wait for a reply that parsed
+
+- Done: the stream Done handler delivers a subagent's deliberate replies only
+  when the parsed reply is neither MemoryError nor FormatError, so a rejected
+  reply's deliberate replies don't reach the parent as well as the retry's.
+  main_for_handling_a_streamed_reply.rs; turn_flow.md updated.
+- Left: not compiled or run.
 
 ### 2026-12-15: Error counters and a stats window in settings
 

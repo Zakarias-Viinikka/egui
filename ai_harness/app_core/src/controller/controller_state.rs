@@ -40,6 +40,12 @@ pub struct Controller {
     /// Deliberate replies waiting for a parent that was busy when they
     /// arrived: `(parent chat id, subagent id, text)`.
     pub(crate) subagent_inbox: Vec<(String, String, String)>,
+    /// Messages a parent sent to a subagent that was still busy, in
+    /// arrival order: `(subagent chat id, text)`. Sent when its turn ends.
+    pub(crate) subagent_queue: Vec<(String, String)>,
+    /// Parents waiting on a subagent's deliberate reply:
+    /// `(parent chat id, subagent chat id, nudged yet)`.
+    pub(crate) subagent_awaiting: Vec<(String, String, bool)>,
     /// The id of the tab the user is talking to.
     pub(crate) active: Option<String>,
     pub(crate) chats: Vec<ChatSummary>,
@@ -82,6 +88,8 @@ impl Controller {
             sessions: Vec::new(),
             subagents: Vec::new(),
             subagent_inbox: Vec::new(),
+            subagent_queue: Vec::new(),
+            subagent_awaiting: Vec::new(),
             active: None,
             chats: storage::list(),
             storage_error: None,
@@ -104,7 +112,13 @@ impl Controller {
         // so the first entry is the newest.
         let reopen = settings::load_last_chat()
             .filter(|id| controller.chats.iter().any(|c| &c.id == id))
-            .or_else(|| controller.chats.first().map(|c| c.id.clone()));
+            .or_else(|| {
+                controller
+                    .chats
+                    .iter()
+                    .find(|c| c.parent.is_none())
+                    .map(|c| c.id.clone())
+            });
         if let Some(id) = reopen {
             controller.select_chat(&id);
         }

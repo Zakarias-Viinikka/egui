@@ -11,7 +11,8 @@ it would orphan its stream, its shell process or a chain waiting in zapgui. A ta
 nothing running is waiting on the user and carries a 2 px red line under its name, as
 wide as the name, sitting a few pixels above the tab's bottom line (which the tab in
 front also draws), the tab in front and an empty new chat included; a working tab has no
-mark. The x closes
+mark. A subagent's tab takes no mark either once the subagent has sent its parent a
+deliberate reply: it is waiting on the parent, not the user. The x closes
 the tab and leaves the chat saved; the sidebar still lists it.
 Each tab keeps its own chatbox text, chips, open history view, deny reason and preview
 windows, so switching tabs never carries half-typed text into another chat. The sidebar's
@@ -27,7 +28,14 @@ is empty and there is no chatbox until New chat + or Ctrl+N.
   button while the fake model is on (see testing.md). Click selects, opening the chat's
   tab when it isn't open. Double-click, right-click or the ... menu renames or deletes;
   delete acts at once, with no confirmation. New and select are never blocked; deleting
-  is blocked for a chat that is still working, on any tab.
+  is blocked for a chat that is still working, on any tab. A chat's subagents sit
+  directly under it, indented and in the blue-grey, in the order they were started, and
+  clicking one opens it as its own tab like any chat. Dragging a row up or down reorders
+  it: a line marks the slot it would take, drawn where the drop lands among the rows
+  that share its parent, and letting go keeps that order. Subagents are reordered only
+  among their own parent's subagents, never across parents, and a new chat lands on
+  top. The order is saved with the chat (a `sort_order` on the chat file) and survives
+  a restart.
 - **Main pane:** shows only the latest turn. Top right: Copy reply, Regenerate and a weak
   label reading context: N turns. Regenerate asks the model to redo its last reply: the
   turn stays and only its
@@ -60,6 +68,11 @@ the two could settle at nothing. Sizing the floor to the box means the box alway
 fits and no gap is left under it. Top to bottom: red status
 line, storage error, shell output (or the running shell), pending block, zap-running
 spinner, held note, Stop button (while busy), chatbox.
+## Waiting on a subagent
+While the chat in front has sent a subagent a message and no deliberate reply has come
+back yet, the bottom panel shows a running card reading waiting for subagent N, with
+the moving dots, in the subagent blue-grey, beside the zap and search running cards.
+
 ## Error stats window
 The settings window's error stats button opens a small window listing one row per kind
 of model slip (format error, memory error, zap error, unreadable block, retry gate
@@ -69,13 +82,10 @@ and the file the counters are saved in under a hairline. Nothing shows until a s
 has been counted.
 
 ## Subagents
-A subagent's cards sit under the live reply, one blue-grey card per subagent the
-chat in front has started, in the order they were started. The head names it
-(subagent N, with the running dots while it works), the body shows its last reply
-(the memory section hidden; a card scrolls past 220 pt), and under the reply each
-deliberate reply it sent back is captioned in the same blue-grey. A subagent has
-no tab, no sidebar row and no Stop button of its own; Ctrl+S on the parent stops
-it.
+A subagent has an indented row under its parent in the sidebar; clicking it opens
+it as a tab of its own, where you type to it like any chat, and closing that tab
+puts it back in the background. Ctrl+S on the parent stops it too. Nothing extra
+is drawn for a subagent under the live reply.
 
 ## Auto turns
 - Reply that was an auto-run read: right-column row reads N (dot) read, dimmed, with a thin

@@ -258,12 +258,23 @@ fn now_local() -> Option<String> {
     ))
 }
 
+/// Appended to the system prompt for a subagent chat only. The parent
+/// model reaches a subagent with talk blocks and hears back only through
+/// deliberate replies, so a subagent that writes ordinary text thinks it
+/// answered while the orchestrator waits. This says which channel is
+/// which, the same way the prompt file explains it to the parent.
+const SUBAGENT_PROMPT: &str = "## You are a subagent\n\nThis chat was started by another chat, the orchestrator, with a subagent start block, and everything you receive comes from it as user messages. Your reasoning is never sent to it and ordinary text outside a block is not shown to it either. Whatever the orchestrator should know must go inside a deliberate reply block: the literal tag <deliberate reply> alone on its own line, the text, then the tag again on its own line. Put one in the reply that finishes a task or reaches a point the orchestrator needs to hear about, keep it brief, and then stop and wait for its next message.";
+
 fn build_api_messages(chat: &Chat, system_prompt: &str) -> Vec<ApiMessage> {
     let mut out = Vec::with_capacity(chat.turns.len() * 2 + 2);
-    let system = match now_local() {
+    let mut system = match now_local() {
         Some(now) => format!("today is: {now}\n\n{system_prompt}"),
         None => system_prompt.to_string(),
     };
+    if chat.parent.is_some() {
+        system.push_str("\n\n");
+        system.push_str(SUBAGENT_PROMPT);
+    }
     if !system.trim().is_empty() {
         out.push(ApiMessage::system(system));
     }

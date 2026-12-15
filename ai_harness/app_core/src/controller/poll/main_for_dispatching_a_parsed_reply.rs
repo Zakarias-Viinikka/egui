@@ -58,7 +58,7 @@ impl Controller {
                     self.bump_error(crate::error_stats::READ_CHAIN_CAP);
                 }
             }
-            Reply::Zap(block) => {
+            Reply::Zap(mut block) => {
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
                     session.memory_error_count = 0;
@@ -76,6 +76,16 @@ impl Controller {
                 // error report so the next attempt auto-runs.
                 let is_retry =
                     super::super::main_for_running_a_zap_chain::first_word(&block) == "retry";
+                // The failed chain may carry a retry id (`zap-retry:<id>`).
+                // A retry the model wrote without one gets it put in, so
+                // zapgui picks this chain's record when it holds several.
+                if is_retry && !retry_names_id(&block) {
+                    if let Some(id) =
+                        self.session(&chat_id).and_then(|s| s.retry_id.clone())
+                    {
+                        block = insert_retry_id(&block, &id);
+                    }
+                }
                 let says_skip = format!(
                     "{}\n{}",
                     header.as_deref().unwrap_or(""),
@@ -99,7 +109,7 @@ impl Controller {
                         epoch,
                         Ok((
                             crate::zap_client::ChainKind::Failed,
-                            "zap: nothing was written. this block did not run: the last zap edit chain failed, so the next zap edit block must either start with retry or carry the text skipping retry deliberately above or below the block. To retry, the first line starts with retry plus the failed step numbers (or bare retry for every unapplied step), then one corrected step body per number, written like a normal chain step; retry reruns the whole chain from step 1 with those bodies. To abandon the failed chain and resend everything, write skipping retry deliberately above or below the block.".to_string(),
+                            "zap: nothing was written. this block did not run: the last zap edit chain failed, so the next zap edit block must either start with retry or carry the text skipping retry deliberately above or below the block. To retry, the first line starts with retry (followed by @<id> when the report gave a retry id, e.g. retry @r3f2a-7) plus the failed step numbers (or bare retry for every unapplied step), then one corrected step body per number, written like a normal chain step; retry reruns the whole chain from step 1 with those bodies. To abandon the failed chain and resend everything, write skipping retry deliberately above or below the block.".to_string(),
                         )),
                     );
                     return;
@@ -369,4 +379,37 @@ impl Controller {
             }
         }
     }
+}
+
+/// Whether a retry block already names a record: `retry @<id>` has an
+/// `@` token after the word on the first line.
+fn retry_names_id(block: &str) -> bool {
+    let first = block
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    let mut words = first.split_whitespace();
+    words.next();
+    words.next().is_some_and(|w| w.starts_with('@'))
+}
+
+/// Puts ` @<id>` right after the word retry on the first non-empty line,
+/// leaving the rest of the block (numbers, drops, body) as written.
+fn insert_retry_id(block: &str, id: &str) -> String {
+    let mut done = false;
+    let mut out: Vec<String> = Vec::new();
+    for line in block.lines() {
+        if !done {
+            let trimmed = line.trim_start();
+            if let Some(rest) = trimmed.strip_prefix("retry") {
+                let lead = &line[..line.len() - trimmed.len()];
+                out.push(format!("{lead}retry @{id}{rest}"));
+                done = true;
+                continue;
+            }
+        }
+        out.push(line.to_string());
+    }
+    out.join("\n")
 }

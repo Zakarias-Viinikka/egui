@@ -67,8 +67,19 @@ impl Controller {
         // there.
         let can_retry =
             matches!(kind, ChainKind::Failed) && text.starts_with("zap: nothing was written.");
+        // zapgui ends a failed report with a `zap-retry:<id>` line naming the
+        // record a retry should use. The line is taken off before the model
+        // sees the report (the hint below names the id instead) and kept on
+        // the session so a bare retry can be given it.
+        let (text, retry_id) = if can_retry {
+            let (body, id) = zap_wire::retry_id::split_report(&text);
+            (body, id)
+        } else {
+            (text, None)
+        };
+        let id_text = retry_id.as_ref().map(|id| id.as_str().to_string());
         let text = if can_retry {
-            with_retry_hint_if_missing(text)
+            with_retry_hint_if_missing(text, id_text.as_deref())
         } else {
             text
         };
@@ -108,7 +119,12 @@ impl Controller {
                 session.zap_error_count = 0;
             });
         }
-        self.with_session(chat_id, |session| session.must_retry = can_retry);
+        self.with_session(chat_id, |session| {
+            session.must_retry = can_retry;
+            if can_retry {
+                session.retry_id = id_text;
+            }
+        });
         let label = if is_error {
             "zap error report"
         } else if matches!(kind, ChainKind::Denied) {
@@ -150,7 +166,7 @@ impl Controller {
 /// told how to retry whichever chain it was. A Failed report carries no
 /// step clauses, only the failure sentence, so the scan sees the failed
 /// steps alone.
-fn with_retry_hint_if_missing(mut text: String) -> String {
+fn with_retry_hint_if_missing(mut text: String, retry_id: Option<&str>) -> String {
     if text.contains("To fix:") {
         return text;
     }
@@ -181,9 +197,14 @@ fn with_retry_hint_if_missing(mut text: String) -> String {
     failed.sort_unstable();
     failed.dedup();
     let nums: Vec<String> = failed.iter().map(usize::to_string).collect();
+    // The id zapgui put on the record goes right after retry, so a later
+    // retry picks this chain out even with several records around.
+    let target = match retry_id {
+        Some(id) => format!("@{id} {}", nums.join(" ")),
+        None => nums.join(" "),
+    };
     text.push_str(&format!(
-        " To fix: send `retry {}` followed by one corrected step body per number, in that order, written like a normal chain step. retry re-runs the ENTIRE chain from step 1, not just the failed steps: the numbered slots use your new bodies and every other step runs again with its original body, so do not resend the steps that were fine. If a step is already done elsewhere and must not run again, `retry -N` re-runs the entire chain and skips only step N (no body, and several allowed: `retry -2 -5`).",
-        nums.join(" ")
+        " To fix: send `retry {target}` followed by one corrected step body per number, in that order, written like a normal chain step. retry re-runs the ENTIRE chain from step 1, not just the failed steps: the numbered slots use your new bodies and every other step runs again with its original body, so do not resend the steps that were fine. If a step is already done elsewhere and must not run again, `retry -N` re-runs the entire chain and skips only step N (no body, and several allowed: `retry -2 -5`)."
     ));
     text
 }

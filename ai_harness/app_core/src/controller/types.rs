@@ -12,6 +12,12 @@ pub struct SidebarEntry {
     pub id: String,
     pub name: String,
     pub is_current: bool,
+    /// 0 for a chat of its own, 1 for a subagent row under its parent, and
+    /// so on for a subagent's subagents.
+    pub depth: usize,
+    /// The chat this row sits under, None for a chat of its own. A drag
+    /// only reorders rows that share it.
+    pub parent: Option<String>,
 }
 
 /// One entry in the tab row.
@@ -21,15 +27,8 @@ pub struct TabEntry {
     pub name: String,
     pub is_active: bool,
     pub busy: bool,
-}
-
-/// One subagent of the chat in front, as the card under the reply shows it.
-#[derive(Debug, Clone)]
-pub struct SubagentView {
-    pub id: String,
-    pub busy: bool,
-    /// The subagent's last reply, memory and deliberate sections stripped.
-    pub reply: String,
-    /// What it said back to its parent, in order.
-    pub deliberate: Vec<String>,
+    /// Resting and waiting on the user. A normal chat always is when it
+    /// rests; a subagent that has just sent a deliberate reply is waiting on
+    /// its parent instead, so its tab gets no red mark.
+    pub awaiting_user: bool,
 }

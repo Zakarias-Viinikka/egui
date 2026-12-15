@@ -5,7 +5,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-use crate::chat::{Chat, ChatSummary};
+use crate::chat::{sort_key, Chat, ChatSummary};
 
 const APP_DIR: &str = "ai_harness";
 const CHATS_DIR: &str = "chats";
@@ -60,7 +60,7 @@ pub fn load(id: &str) -> Result<Chat, String> {
     serde_json::from_str(&text).map_err(|e| format!("could not parse {}: {e}", path.display()))
 }
 
-/// All saved chats, newest first. Unreadable files are skipped.
+/// All saved chats, in sidebar order. Unreadable files are skipped.
 pub fn list() -> Vec<ChatSummary> {
     let Some(dir) = chats_dir() else {
         return Vec::new();
@@ -74,13 +74,17 @@ pub fn list() -> Vec<ChatSummary> {
         .filter(|path| path.extension().and_then(|x| x.to_str()) == Some("json"))
         .filter_map(|path| fs::read_to_string(path).ok())
         .filter_map(|text| serde_json::from_str::<ChatSummary>(&text).ok())
-        .filter(|chat| chat.parent.is_none())
         .collect();
-    chats.sort_by(|a, b| b.created_ms.cmp(&a.created_ms));
+    // A dragged chat keeps the position it was given; everything else stays
+    // newest first, as it was before dragging existed.
+    chats.sort_by(|a, b| {
+        sort_key(a.sort_order, a.parent.as_deref(), a.created_ms)
+            .total_cmp(&sort_key(b.sort_order, b.parent.as_deref(), b.created_ms))
+    });
     chats
 }
 
-/// Every saved subagent chat whose parent is `parent_id`, oldest first.
+/// Every saved subagent chat whose parent is `parent_id`, in sidebar order.
 pub fn children_of(parent_id: &str) -> Vec<Chat> {
     let Some(dir) = chats_dir() else {
         return Vec::new();
@@ -96,8 +100,18 @@ pub fn children_of(parent_id: &str) -> Vec<Chat> {
         .filter_map(|text| serde_json::from_str::<Chat>(&text).ok())
         .filter(|chat| chat.parent.as_deref() == Some(parent_id))
         .collect();
-    chats.sort_by(|a, b| a.created_ms.cmp(&b.created_ms));
+    chats.sort_by(|a, b| {
+        sort_key(a.sort_order, a.parent.as_deref(), a.created_ms)
+            .total_cmp(&sort_key(b.sort_order, b.parent.as_deref(), b.created_ms))
+    });
     chats
+}
+
+/// Records a chat's sidebar position, leaving the rest of the file alone.
+pub fn set_sort_order(id: &str, order: f64) -> Result<(), String> {
+    let mut chat = load(id)?;
+    chat.sort_order = Some(order);
+    save(&chat)
 }
 
 pub fn rename(id: &str, name: &str) -> Result<(), String> {

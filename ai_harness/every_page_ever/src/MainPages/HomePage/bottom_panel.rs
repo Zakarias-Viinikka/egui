@@ -119,6 +119,12 @@ pub(super) fn draw_bottom_panel(
                                 );
                             });
                         }
+                        if let Some(label) = controller.awaiting_subagent_label() {
+                            theme::card().show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                theme::card_head_running(ui, &label, theme::SUBAGENT);
+                            });
+                        }
                         // Text being held to ride along with a result. Visible the
                         // whole time it is held, with an x that puts it back in the
                         // chatbox, so it can't disappear into something the user

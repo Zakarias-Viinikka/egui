@@ -58,6 +58,18 @@ Reads auto-run, so the model can read anything zap's `hidden.txt` doesn't hide, 
 `~/.config/ai_harness/api_key`, and the content goes to DeepSeek. Adding that path to
 `~/.config/zap/hidden.txt` closes it.
 
+## Retry ids
+
+zapgui names every failed chain it keeps a retry record for: the report ends with a line
+zap-retry:<id> (the same trailer convention as fix_offer), where the id is
+r<salt>-<seq>. The socket result handler takes that line off with
+zap_wire::retry_id::split_report before the model sees the report, keeps the id on the
+session and puts it into the To fix hint (`retry @r3f2a-7 2 5`). A retry the model writes
+without an @id gets the session's id inserted after the word retry, so the right record
+is picked when zapgui holds several; a retry that already names one is left alone.
+zapgui accepts `retry @<id> [step numbers] [-N drops]` with an optional body after a
+newline, and still accepts bare `retry 2 5` / `retry -2` when only one record exists.
+
 ## Zap error detection
 
 `zap_client::is_error_report(report)` matches reports starting with

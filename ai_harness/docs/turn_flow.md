@@ -63,7 +63,9 @@ in the bottom panel with its x, which puts it back in the chatbox.
      zapgui appends a To fix paragraph spelling out the retry shape only for chains
      longer than three steps. The harness appends that same paragraph to any error
      report that names steps and lacks it, so a short chain's failure says how to
-     retry too.
+     retry too. When zapgui named the record (a zap-retry:<id> line, see
+     zap_integration.md), the hint's example carries `retry @<id>`, and a bare retry
+     the model writes gets that id inserted after the word retry.
 3. **Deny:** opens an inline reason box in the pending block. Ctrl+Space or Enter sends
    denied, not run. reason: <reason> (or bare denied, not run if the box is empty).
    Esc cancels the box back to Approve/Deny.
@@ -141,19 +143,32 @@ The key is the Tavily one from the settings window. With no key set, approving s
 ## Subagents
 
 A subagent is a chat the model starts and talks to, one of its own with fresh
-history and no tab or sidebar row. <subagent start N> with the task inside starts
+history. Its system prompt gets an extra section, appended by the app (not in
+the prompt file), saying that everything it receives comes from the orchestrator
+and that what the orchestrator should know goes inside a deliberate reply block. It shows as an indented row under its parent in the sidebar, and
+clicking that row opens it as a tab where you type to it like any chat; closing
+that tab returns it to the background. <subagent start N> with the task inside starts
 it, under the chat that wrote the block; starting a number that already exists
 sends it the task instead. <subagent talk N> sends it another message, and talking
 to a number that doesn't exist sends the parent "no subagent N" back as an app
 message. A subagent runs the same turn flow as any chat: blocks it writes wait
 for the user's approval like any other, reads auto-run, and its replies are saved
-on its own chat file. The parent is the only way anyone reaches a subagent, and a
-subagent a parent starts can start subagents of its own.
+on its own chat file. The parent model reaches it only with talk blocks, and the
+user reaches it through its sidebar row; a subagent a parent starts can start
+subagents of its own. A talk block that arrives while the subagent is mid-turn
+waits in the controller queue and is sent when its turn ends. While a parent
+is waiting on a subagent's deliberate reply, the bottom panel shows a running
+"waiting for subagent N" card. If the subagent ends a turn with plain text and
+no deliberate reply, it is told once that the orchestrator is still waiting;
+if it does it again, the parent is sent an app message saying the subagent is
+idle, so neither side is left hanging.
 
 A subagent talks back only through deliberate replies (see reply_format.md).
 Each one reaches the parent as a user message labelled "subagent N". If the
 parent is still streaming, they wait in the controller's inbox and go out, one
-after another, as soon as its stream ends.
+after another, as soon as its stream ends. Only a reply that parsed delivers
+them: a memory or format error is asked for again, and its deliberate replies
+wait for the retry.
 
 Ctrl+S stops the tab in front and every subagent under it, however deep. Closing
 or deleting a chat that has a working subagent is refused, the same as a working
@@ -234,6 +249,6 @@ Sends "continue" and resets every counter.
 ## Subagent chats on disk
 
 A subagent's chat has the parent's id in parent and its own number in
-subagent_id, and is saved like any chat. The chat list leaves chats with a
-parent out; opening a parent's tab loads its saved subagents into memory, and
-deleting the parent deletes its subagents on disk.
+subagent_id, and is saved like any chat. The sidebar shows it as an indented row
+under its parent; opening a parent's tab loads its saved subagents into memory,
+and deleting the parent deletes its subagents on disk and closes their tabs.

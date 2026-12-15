@@ -61,11 +61,15 @@ impl Controller {
     pub fn tabs(&self) -> Vec<TabEntry> {
         self.sessions
             .iter()
-            .map(|s| TabEntry {
-                id: s.chat.id.clone(),
-                name: s.chat.name.clone(),
-                is_active: self.active.as_deref() == Some(s.chat.id.as_str()),
-                busy: s.is_busy(),
+            .map(|s| {
+                let busy = s.is_busy();
+                TabEntry {
+                    id: s.chat.id.clone(),
+                    name: s.chat.name.clone(),
+                    is_active: self.active.as_deref() == Some(s.chat.id.as_str()),
+                    busy,
+                    awaiting_user: !busy && !subagent_waiting_on_parent(s),
+                }
             })
             .collect()
     }
@@ -197,4 +201,17 @@ impl Controller {
             session.reset_thinking();
         }
     }
+}
+
+/// A subagent that ended its turn with a deliberate reply has handed its
+/// work back to the parent, so it is waiting on the parent, not the user;
+/// its tab takes no red mark for that.
+fn subagent_waiting_on_parent(s: &Session) -> bool {
+    if s.chat.parent.is_none() {
+        return false;
+    }
+    s.chat
+        .turns
+        .last()
+        .is_some_and(|t| !crate::reply::deliberate_replies(&t.reply).is_empty())
 }

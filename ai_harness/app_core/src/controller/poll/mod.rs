@@ -27,6 +27,7 @@ impl Controller {
             self.handle_web_search_result(&chat_id, epoch, res);
         }
         self.flush_subagent_inbox();
+        self.flush_subagent_queue();
         self.handle_finished_shell_runs();
     }
 }

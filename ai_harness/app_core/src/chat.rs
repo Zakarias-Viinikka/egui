@@ -63,6 +63,12 @@ pub struct Chat {
     /// The number the parent wrote in the <subagent start N> tag.
     #[serde(default)]
     pub subagent_id: Option<String>,
+    /// Where the row sits among its siblings in the sidebar, lowest first.
+    /// None means the chat has never been dragged and falls back to the
+    /// order it was created in (see `sort_key`), so a brand new chat lands
+    /// on top without anything having to write an order for it.
+    #[serde(default)]
+    pub sort_order: Option<f64>,
 }
 
 impl Chat {
@@ -83,6 +89,7 @@ impl Chat {
             approval_chips: Vec::new(),
             parent: None,
             subagent_id: None,
+            sort_order: None,
         }
     }
 }
@@ -95,4 +102,18 @@ pub struct ChatSummary {
     /// Set on a subagent's chat, so the chat list leaves it out.
     #[serde(default)]
     pub parent: Option<String>,
+    /// The sidebar position, copied from the chat file. See `Chat::sort_order`.
+    #[serde(default)]
+    pub sort_order: Option<f64>,
+}
+
+/// The value a sidebar row sorts by: the recorded position when the row has
+/// been dragged, else the order it was created in — newest chat on top for a
+/// chat of its own, oldest first for a subagent under its parent.
+pub fn sort_key(sort_order: Option<f64>, parent: Option<&str>, created_ms: u64) -> f64 {
+    match sort_order {
+        Some(order) => order,
+        None if parent.is_none() => -(created_ms as f64),
+        None => created_ms as f64,
+    }
 }

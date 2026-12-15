@@ -31,6 +31,11 @@ pub struct Session {
     /// neither is refused instead of run, so the model is made to use
     /// retry rather than redoing the whole chain.
     pub must_retry: bool,
+    /// The retry id zapgui put on the last failed chain (`zap-retry:<id>`
+    /// at the end of the report), if the report carried one. A bare retry
+    /// from the model gets this id put in, so the right record is picked
+    /// when zapgui holds several.
+    pub retry_id: Option<String>,
     /// A zap report the app holds instead of sending: denials and
     /// cancellations, so the user gets to type a note first. Memory only.
     pub held_zap_report: Option<(String, String)>,
@@ -74,6 +79,7 @@ impl Session {
             zap_epoch: 0,
             zap_result: None,
             must_retry: false,
+            retry_id: None,
             held_zap_report: None,
             shell_running: false,
             shell_output: None,

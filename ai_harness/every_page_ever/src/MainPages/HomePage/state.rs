@@ -17,6 +17,9 @@ pub struct HomePageState {
     pub input: String,
     pub settings: SettingsModal,
     pub(super) renaming: Option<RenameState>,
+    /// The chat row being dragged in the sidebar. None when no drag is in
+    /// flight; cleared on drop or when the row goes away mid-drag.
+    pub(super) dragging_chat: Option<String>,
     pub(super) focus_chatbox: bool,
     pub(super) viewing_turn: Option<usize>,
     /// Turns whose app-written message is opened in the history view. A turn

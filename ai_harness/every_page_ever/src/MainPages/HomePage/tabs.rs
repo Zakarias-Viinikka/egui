@@ -104,7 +104,10 @@ pub(super) fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
                 // so it reads as an underline of the tab, not a border
                 // around it, and a few pixels above the selected tab's
                 // bottom line so the two don't sit on top of each other.
-                if !tab.busy {
+                // A subagent tab that just sent its parent a deliberate
+                // reply is waiting on the parent, not the user, so the
+                // entry says so and gets no line.
+                if tab.awaiting_user {
                     painter.hline(
                         name_rect.x_range(),
                         rect.bottom() - 4.0,

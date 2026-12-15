@@ -6,7 +6,6 @@
 
 use super::controller_state::Controller;
 use super::session::Session;
-use super::types::SubagentView;
 use crate::chat::Chat;
 use crate::reply;
 
@@ -33,7 +32,10 @@ impl Controller {
     /// no such subagent to talk to.
     pub(crate) fn talk_to_subagent(&mut self, parent_id: &str, subagent_id: &str, text: String) {
         match self.find_subagent(parent_id, subagent_id) {
-            Some(id) => self.send_to_subagent(&id, text),
+            Some(id) => {
+                self.mark_awaiting(parent_id, &id);
+                self.send_to_subagent(&id, text)
+            }
             None => {
                 self.bump_error(crate::error_stats::MISSING_SUBAGENT);
                 self.send_internal(
@@ -50,8 +52,9 @@ impl Controller {
 
     /// The open chat id of a parent's subagent with this number, if any.
     pub(crate) fn find_subagent(&self, parent_id: &str, subagent_id: &str) -> Option<String> {
-        self.subagents
+        self.sessions
             .iter()
+            .chain(self.subagents.iter())
             .find(|s| {
                 s.chat.parent.as_deref() == Some(parent_id)
                     && s.chat.subagent_id.as_deref() == Some(subagent_id)
@@ -68,13 +71,93 @@ impl Controller {
             return;
         }
         if self.session(child_id).is_some_and(|s| s.is_busy()) {
+            // The subagent is mid-turn. Hold the message until its turn
+            // ends instead of dropping it, the same way a deliberate reply
+            // waits for a busy parent.
             crate::log::note(
                 "send_to_subagent",
-                &format!("dropped: subagent session {child_id} is busy"),
+                &format!("queued: subagent session {child_id} is busy"),
             );
+            self.subagent_queue.push((child_id.to_string(), text));
             return;
         }
         self.send_internal(child_id, text, None, Vec::new());
+    }
+
+    /// Sends the messages that waited for a busy subagent, in the order
+    /// they arrived, as soon as its stream is over.
+    pub(crate) fn flush_subagent_queue(&mut self) {
+        let mut i = 0;
+        while i < self.subagent_queue.len() {
+            let (child_id, _) = self.subagent_queue[i].clone();
+            let free = self.session(&child_id).is_some_and(|s| !s.streaming);
+            if !free {
+                i += 1;
+                continue;
+            }
+            let (child_id, text) = self.subagent_queue.remove(i);
+            self.send_internal(&child_id, text, None, Vec::new());
+        }
+    }
+
+    /// Records that `parent` is waiting on a deliberate reply from `child`.
+    fn mark_awaiting(&mut self, parent: &str, child: &str) {
+        self.subagent_awaiting
+            .retain(|(p, c, _)| !(p == parent && c == child));
+        self.subagent_awaiting
+            .push((parent.to_string(), child.to_string(), false));
+    }
+
+    /// A subagent's turn ended with a plain text reply. If its parent is
+    /// still waiting on it and no deliberate reply went back, the subagent
+    /// is told once that the orchestrator is still waiting; if it ends
+    /// without a deliberate reply again, the parent is told the subagent is
+    /// idle, so neither side is left hanging.
+    pub(crate) fn after_subagent_turn_end(&mut self, child_id: &str) {
+        let Some(pos) = self
+            .subagent_awaiting
+            .iter()
+            .position(|(_, c, _)| c == child_id)
+        else {
+            return;
+        };
+        let (parent, _, nudged) = self.subagent_awaiting[pos].clone();
+        let subagent_id = self
+            .session(child_id)
+            .and_then(|s| s.chat.subagent_id.clone())
+            .unwrap_or_default();
+        if !nudged {
+            self.subagent_awaiting[pos].2 = true;
+            self.send_internal(
+                child_id,
+                "the orchestrator (the chat that started you) is still waiting for your reply. When you have something for it, answer inside a deliberate reply block: the tag alone on a line, the text, the tag again.".to_string(),
+                Some("orchestrator waiting".to_string()),
+                Vec::new(),
+            );
+        } else {
+            self.subagent_awaiting.remove(pos);
+            self.send_internal(
+                &parent,
+                format!("subagent {subagent_id} ended its turn without a deliberate reply to you. It is idle; send it another message with a subagent talk block if you still need its answer."),
+                Some(format!("subagent {subagent_id} idle")),
+                Vec::new(),
+            );
+        }
+    }
+
+    /// "waiting for subagent N" while the chat in front is waiting on one.
+    pub fn awaiting_subagent_label(&self) -> Option<String> {
+        let parent = self.active.as_deref()?;
+        let id = self
+            .subagent_awaiting
+            .iter()
+            .find(|(p, _, _)| p == parent)?
+            .1
+            .clone();
+        let num = self
+            .session(&id)
+            .and_then(|s| s.chat.subagent_id.clone())?;
+        Some(format!("waiting for subagent {num}"))
     }
 
     /// Pulls the deliberate replies out of a finished reply and sends them
@@ -105,6 +188,7 @@ impl Controller {
         } else {
             self.subagent_inbox.push((parent, subagent_id, text));
         }
+        self.subagent_awaiting.retain(|(_, child, _)| child != chat_id);
     }
 
     /// Sends the deliberate replies that waited for a busy parent, in the
@@ -157,8 +241,9 @@ impl Controller {
     /// Stops every subagent under a chat, however deep.
     pub(crate) fn stop_subagents_of(&mut self, parent_id: &str) {
         let kids: Vec<String> = self
-            .subagents
+            .sessions
             .iter()
+            .chain(self.subagents.iter())
             .filter(|s| s.chat.parent.as_deref() == Some(parent_id))
             .map(|s| s.chat.id.clone())
             .collect();
@@ -175,33 +260,35 @@ impl Controller {
         if self.chat_busy(id) {
             return true;
         }
-        self.subagents
+        self.sessions
             .iter()
+            .chain(self.subagents.iter())
             .filter(|s| s.chat.parent.as_deref() == Some(id))
             .any(|s| s.is_busy() || self.chat_tree_busy(&s.chat.id))
     }
 
-    /// The subagents of the chat in front, for the cards under its reply.
-    /// Each reply is drawn without its memory and deliberate sections; the
-    /// deliberate sections are listed on their own.
-    pub fn subagents_of_active(&self) -> Vec<SubagentView> {
-        let Some(parent) = self.active.as_deref() else {
-            return Vec::new();
-        };
-        self.subagents
-            .iter()
-            .filter(|s| s.chat.parent.as_deref() == Some(parent))
-            .map(|s| {
-                let last_turn = s.chat.turns.last().map(|t| t.reply.as_str()).unwrap_or("");
-                let raw = if !s.reply.is_empty() { s.reply.as_str() } else { last_turn };
-                let shown = reply::strip_deliberate(&reply::strip_memory(raw));
-                SubagentView {
-                    id: s.chat.subagent_id.clone().unwrap_or_default(),
-                    busy: s.is_busy(),
-                    reply: shown.trim().to_string(),
-                    deliberate: reply::deliberate_replies(raw),
+    /// `id` plus every chat under it, however deep: from the saved
+    /// summaries and the open sessions alike.
+    pub(crate) fn descendants_of(&self, id: &str) -> Vec<String> {
+        let mut out = vec![id.to_string()];
+        let mut i = 0;
+        while i < out.len() {
+            let cur = out[i].clone();
+            for chat in &self.chats {
+                if chat.parent.as_deref() == Some(cur.as_str()) && !out.contains(&chat.id) {
+                    out.push(chat.id.clone());
                 }
-            })
-            .collect()
+            }
+            for session in self.sessions.iter().chain(self.subagents.iter()) {
+                if session.chat.parent.as_deref() == Some(cur.as_str())
+                    && !out.contains(&session.chat.id)
+                {
+                    out.push(session.chat.id.clone());
+                }
+            }
+            i += 1;
+        }
+        out
     }
+
 }

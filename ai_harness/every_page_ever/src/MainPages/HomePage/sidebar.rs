@@ -1,7 +1,7 @@
 //! The left sidebar: the New chat button and one row per saved chat, with
 //! rename and delete.
 
-use app_core::controller::Controller;
+use app_core::controller::{Controller, SidebarEntry};
 use eframe::egui;
 
 use super::shorten::shorten;
@@ -64,7 +64,10 @@ pub(super) fn draw_chat_list(
                         );
                     });
             }
-            for entry in entries {
+            // Where each row landed this frame, by index into `entries`, so
+            // the drop line can be placed against the real rows.
+            let mut row_rects: Vec<(usize, egui::Rect)> = Vec::new();
+            for (index, entry) in entries.iter().enumerate() {
                 let renaming_this =
                     state.renaming.as_ref().is_some_and(|r| r.id == entry.id);
                 if renaming_this {
@@ -78,14 +81,18 @@ pub(super) fn draw_chat_list(
                 let size = theme::small_size(ui);
                 let text_color = if entry.is_current {
                     theme::FG
+                } else if entry.depth > 0 {
+                    theme::SUBAGENT
                 } else {
                     theme::DIM
                 };
-                // The name wraps inside the row: 12 px of padding each side
-                // and room at the right for the "…" button. The row grows
-                // to the wrapped text and never gets shorter than before.
+                // The name wraps inside the row: padding each side and room
+                // at the right for the "…" button; a subagent row is pushed
+                // in by its depth. The row grows to the wrapped text and
+                // never gets shorter than before.
+                let indent = 12.0 + entry.depth as f32 * 14.0;
                 let menu_width = size + 20.0;
-                let wrap_width = (ui.available_width() - 24.0 - menu_width).max(20.0);
+                let wrap_width = (ui.available_width() - indent - 12.0 - menu_width).max(20.0);
                 // The family comes from the style, so a chat name draws in
                 // the same monospace as everything else. Asking for the
                 // proportional face by name would put a second typeface in
@@ -103,10 +110,14 @@ pub(super) fn draw_chat_list(
                     wrap_width,
                 );
                 let row_height = (galley.size().y + 16.0).max(size * 2.0 + 8.0);
+                // The row senses drags as well as clicks: a press that
+                // moves starts a reorder, a press that stays a click
+                // selects, renames or opens the menu as before.
                 let (rect, response) = ui.allocate_exact_size(
                     egui::vec2(ui.available_width(), row_height),
-                    egui::Sense::click(),
+                    egui::Sense::click_and_drag(),
                 );
+                row_rects.push((index, rect));
                 // The selected row is the one thing in this column that has
                 // to be found at a glance, so it takes the brighter fill and
                 // a bar down its left edge; the mock's own difference between
@@ -141,14 +152,22 @@ pub(super) fn draw_chat_list(
                 if response.double_clicked() {
                     action = Some(RowAction::Rename);
                 }
-                response.clone().on_hover_text(entry.name.clone());
+                if response.drag_started() {
+                    state.dragging_chat = Some(entry.id.clone());
+                }
+                if state.dragging_chat.is_none() {
+                    response.clone().on_hover_text(entry.name.clone());
+                }
                 response.context_menu(|ui| {
                     if let Some(a) = row_menu(ui, can_delete) {
                         action = Some(a);
                     }
                 });
 
-                let text_rect = rect.shrink2(egui::vec2(12.0, 0.0));
+                let text_rect = egui::Rect::from_min_max(
+                    egui::pos2(rect.left() + indent, rect.top()),
+                    egui::pos2(rect.right() - 12.0, rect.bottom()),
+                );
                 let mut row_ui = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(text_rect)
@@ -200,7 +219,99 @@ pub(super) fn draw_chat_list(
                     None => {}
                 }
             }
+
+            if let Some(dragged) = state.dragging_chat.clone() {
+                handle_drag(ui, state, controller, &entries, &row_rects, &dragged);
+            }
         });
+}
+
+/// Draws the line where a dragged row would land and, on release, hands the
+/// new order of its sibling group to the controller. Only rows that share a
+/// parent move: a subagent is reordered among its parent's subagents and
+/// never leaves that parent.
+fn handle_drag(
+    ui: &mut egui::Ui,
+    state: &mut HomePageState,
+    controller: &mut Controller,
+    entries: &[SidebarEntry],
+    row_rects: &[(usize, egui::Rect)],
+    dragged_id: &str,
+) {
+    let Some(dragged) = entries.iter().find(|e| e.id == dragged_id) else {
+        // The row went away mid-drag (deleted, or the list reloaded without
+        // it), so there is nothing left to place.
+        state.dragging_chat = None;
+        return;
+    };
+    let rect_of = |id: &str| -> Option<egui::Rect> {
+        row_rects.iter().find_map(|(index, rect)| {
+            entries
+                .get(*index)
+                .filter(|entry| entry.id == id)
+                .map(|_| *rect)
+        })
+    };
+    // Siblings are the rows under the same parent; they are also the only
+    // rows this drag can put the dragged one between.
+    let siblings: Vec<&SidebarEntry> = entries
+        .iter()
+        .filter(|e| e.parent == dragged.parent && e.id != dragged_id)
+        .collect();
+    let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) else {
+        // No pointer position (the window lost it): drop the drag rather
+        // than leave the line stuck on screen.
+        state.dragging_chat = None;
+        return;
+    };
+    // The slot is the number of sibling rows the pointer has passed: the
+    // row goes in before the first sibling whose middle is below it, or at
+    // the end when the pointer is under all of them.
+    let slot = siblings
+        .iter()
+        .position(|other| rect_of(&other.id).is_some_and(|rect| pointer.y < rect.center().y))
+        .unwrap_or(siblings.len());
+
+    let mut new_order: Vec<String> = siblings.iter().map(|e| e.id.clone()).collect();
+    new_order.insert(slot, dragged_id.to_string());
+
+    // The line sits on the top edge of the row it goes before, or under the
+    // last sibling when it goes to the end, indented like the row's text.
+    let y = match siblings.get(slot) {
+        Some(next) => rect_of(&next.id).map(|rect| rect.top()),
+        None => siblings
+            .last()
+            .and_then(|last| rect_of(&last.id))
+            .map(|rect| rect.bottom()),
+    };
+    let base = rect_of(dragged_id)
+        .or_else(|| siblings.first().and_then(|first| rect_of(&first.id)));
+    if let (Some(y), Some(base)) = (y, base) {
+        let indent = 12.0 + dragged.depth as f32 * 14.0;
+        let line = egui::Rect::from_min_max(
+            egui::pos2(base.left() + indent, y - 1.0),
+            egui::pos2(base.right() - 12.0, y + 1.0),
+        );
+        ui.painter()
+            .rect_filled(line, egui::CornerRadius::ZERO, theme::FG);
+    }
+    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+
+    // The drag ends when the button comes up anywhere, not only over the
+    // list, and the order the line showed is the one kept.
+    let (released, down) = ui.input(|i| (i.pointer.any_released(), i.pointer.primary_down()));
+    if !released && down {
+        return;
+    }
+    state.dragging_chat = None;
+    let old_order: Vec<String> = entries
+        .iter()
+        .filter(|e| e.parent == dragged.parent)
+        .map(|e| e.id.clone())
+        .collect();
+    if new_order != old_order {
+        controller.reorder_chats(&new_order);
+    }
 }
 
 fn row_menu(ui: &mut egui::Ui, can_delete: bool) -> Option<RowAction> {

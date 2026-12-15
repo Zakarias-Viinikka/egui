@@ -33,4 +33,4 @@ mod types;
 
 pub use self::controller_state::Controller;
 pub use self::session::Session;
-pub use self::types::{SidebarEntry, Status, SubagentView, TabEntry};
+pub use self::types::{SidebarEntry, Status, TabEntry};
