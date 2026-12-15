@@ -81,7 +81,13 @@ impl Controller {
                 return;
             }
         } else {
-            self.with_session(chat_id, |session| session.zap_error_count = 0);
+            self.with_session(chat_id, |session| {
+                session.zap_error_count = 0;
+                session.must_retry = false;
+            });
+        }
+        if is_error {
+            self.with_session(chat_id, |session| session.must_retry = true);
         }
         let label = if is_error {
             "zap error report"

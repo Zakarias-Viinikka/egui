@@ -138,7 +138,7 @@ impl Controller {
     }
 }
 
-fn first_word(block: &str) -> &str {
+pub(super) fn first_word(block: &str) -> &str {
     block
         .lines()
         .map(str::trim)

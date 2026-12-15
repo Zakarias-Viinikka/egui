@@ -17,10 +17,11 @@ Works:
 - Parser with header and footer around a block; pending block fills the central pane
   with the header above the command, the footer below, buttons pinned at the bottom.
 - Approve/deny, zap through zapgui, shell flow (live output, Esc/Ctrl+S interrupts).
-- Caps: 3 format errors, 35 auto-reads, 3 zap errors, 2 empty replies. Stop saves the
-  partial reply (turn marked interrupted), focuses the chatbox. Full history sent each
-  request. Auto-sent labels: zap report, zap error report, zap denied, zap cancelled,
-  pre-approval list, shell output, reasoning forwarded, format correction.
+- Caps: 3 format errors, 35 auto-reads, 3 zap errors, 2 empty replies, 1 memory-error
+  retry (2 memory errors in a row stop). Stop saves the partial reply (turn marked
+  interrupted), focuses the chatbox. Full history sent each request. Auto-sent labels:
+  zap report, zap error report, zap denied, zap cancelled, pre-approval list, shell
+  output, reasoning forwarded, format correction, memory correction.
 - Pre-approved shell commands: propose block, list block, per-chat list, Commands window.
 - Websearch block: the prompt waits for approval, then Tavily searches the web and the
   answer comes back as a plain user message. No fake trigger for it;
@@ -48,6 +49,42 @@ Known gaps:
 - Tabs are memory only: which chats were open is not saved, so startup reopens just the
   chat that was in front. Closing a tab that is working is refused.
 ## Log
+
+### 2026-12-15: The system message carries the date and time
+
+- Done: build_api_messages in main_for_sending_a_message_to_the_model.rs prefixes
+  the system prompt with "today is: YYYY-MM-DD HH:MM", local time, read with
+  libc::localtime_r in now_local. The prompt file in the config folder is untouched;
+  only what is sent carries the line. Without the clock it goes out as before.
+- Left: not compiled or run. The log dates below say 2027-01-06 and were written
+  when the machine clock was off.
+
+### 2027-01-06: After a zap error, a zap edit must retry or say it skips retry
+
+- Done: Session.must_retry is set when a zap error report is sent. While set, the
+  dispatcher refuses any zap edit that doesn't start with retry and doesn't carry the
+  text skipping retry deliberately above or below the block. The refusal goes back as a
+  zap error report (same 3-in-a-row cap) with a message naming retry's shape and the
+  skip phrase. Reads, shell blocks and text are untouched.
+- Done: the flag holds through a read in between and clears when the model retries,
+  when it skips, on a non-error zap report, and in reset_chain_counters (any user
+  message). first_word in main_for_running_a_zap_chain.rs is pub(super) so the
+  dispatcher can check it.
+- Left: not compiled or run.
+
+### 2027-01-06: A memory error gets one retry instead of ending the turn
+
+- Done: reply.rs has its own Reply::MemoryError variant; parse_with_header returns it
+  when the memory check fails, so it no longer routes through the format correction,
+  which asked for a text-only reply and threw the work away.
+- Done: the dispatcher sends the reason as a plain user message labelled "memory
+  correction": "<reason>. format error. try again, though no need to copy paste the
+  memory part." It counts on its own counter, memory_error_count, and
+  MEMORY_ERROR_CAP is 2: one retry, then a red message and the chain waits.
+- Done: reply.rs tests expect MemoryError for the memory failures, and two block-format
+  tests carry a memory section so they still test the block. turn_flow.md and
+  reply_format.md updated.
+- Left: not compiled or run. No fake trigger for a missing memory section.
 
 ### 2027-01-06: A reply with no text shows its memory as a blue card
 

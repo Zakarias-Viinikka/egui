@@ -46,6 +46,12 @@ in the bottom panel with its x, which puts it back in the chatbox.
      zap error still goes through normal approval.
    - **Cap: 3 zap errors in a row** *(default)*. The 3rd is not sent; a red message shows
      and the chain waits. Resets on a successful report and on any user message.
+   - **Retry first.** Until the model answers an error report with a zap block that
+     starts with retry, or with the text skipping retry deliberately above or below the
+     block, any other zap edit is refused: it is not shown and goes straight back to the
+     model as a zap error report (same cap) with a message naming both ways out and the
+     retry shape. It holds through a read in between, and clears when the model retries,
+     skips, gets a non-error report, or the user sends a message.
 3. **Deny:** opens an inline reason box in the pending block. Ctrl+Space or Enter sends
    denied, not run. reason: <reason> (or bare denied, not run if the box is empty).
    Esc cancels the box back to Approve/Deny.
@@ -137,6 +143,17 @@ detached and its failure is logged, never sent to the model.
 Nothing runs. The app sends "Format error: <reason>. One block per message, and no text
 alongside a block. Resend." **Cap: 3 in a row**, then a red message and the chain waits.
 Resets on any valid reply and any user message.
+
+## Memory errors
+A reply whose only fault is its memory section (missing, unclosed, empty or doubled) does
+not go down the format-error path. The reason is auto-sent as a plain user message,
+labelled "memory correction": "<reason>. format error. try again, though no need to copy
+paste the memory part." It asks for the same reply again rather than for a text-only one,
+so the work isn't thrown away.
+
+**One retry.** A second memory error in a row sends no correction; a red message shows
+and the chain waits. It counts on its own counter, so memory errors and format errors
+don't eat into each other's caps. Resets on any valid reply and any user message.
 ## Failed output
 A reply that carries the opener of the model's tool-call syntax is not an answer. It is
 the model's own plumbing leaking into the text, and nothing of it is kept: the reply is
@@ -178,3 +195,4 @@ Sends "continue" and resets every counter.
 | Reads in a row | 20 | non-read reply, any user message, chat change |
 | Zap errors in a row | 3 *(default)* | successful report, any user message |
 | Format errors in a row | 3 | any valid reply, any user message |
+| Memory errors in a row | 2 (one retry) | any valid reply, any user message |

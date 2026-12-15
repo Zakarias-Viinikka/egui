@@ -5,6 +5,9 @@ use super::super::types::Status;
 use crate::reply::{self, ParsedReply, Reply};
 
 const FORMAT_ERROR_CAP: u32 = 3;
+/// Memory errors before the chain stops. The count is of errors, not
+/// retries: the first one is retried, the second stops.
+const MEMORY_ERROR_CAP: u32 = 2;
 const READ_CHAIN_CAP: u32 = 35;
 pub(crate) const EMPTY_REPLY_CAP: u32 = 2;
 
@@ -26,7 +29,10 @@ impl Controller {
         match reply {
             Reply::Zap(block) if reply::is_read(&block) => {
                 self.clear_pending(&chat_id);
-                self.with_session(&chat_id, |session| session.format_error_count = 0);
+                self.with_session(&chat_id, |session| {
+                    session.format_error_count = 0;
+                    session.memory_error_count = 0;
+                });
                 let at_cap = self
                     .session(&chat_id)
                     .is_some_and(|s| s.read_count >= READ_CHAIN_CAP);
@@ -54,6 +60,7 @@ impl Controller {
             Reply::Zap(block) => {
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
+                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 let after_error = self
@@ -61,6 +68,40 @@ impl Controller {
                     .and_then(|s| s.chat.turns.last())
                     .and_then(|t| t.auto_sent.as_deref())
                     == Some("zap error report");
+                // After a zap error the model has to try retry first. A zap
+                // edit that neither starts with retry nor says it is skipping
+                // retry deliberately is refused before the user sees it, the
+                // same way an unparseable block is, and goes back as a zap
+                // error report so the next attempt auto-runs.
+                let is_retry =
+                    super::super::main_for_running_a_zap_chain::first_word(&block) == "retry";
+                let says_skip = format!(
+                    "{}\n{}",
+                    header.as_deref().unwrap_or(""),
+                    footer.as_deref().unwrap_or("")
+                )
+                .to_lowercase()
+                .contains("skipping retry deliberately");
+                let must_retry = self.session(&chat_id).is_some_and(|s| s.must_retry);
+                if must_retry && !is_retry && !says_skip {
+                    self.clear_pending(&chat_id);
+                    let epoch = self
+                        .session(&chat_id)
+                        .map(|s| s.zap_epoch)
+                        .unwrap_or_default();
+                    self.handle_zap_socket_result(
+                        &chat_id,
+                        epoch,
+                        Ok((
+                            crate::zap_client::ChainKind::Failed,
+                            "zap: nothing was written. this block did not run: the last zap reported an error, so the next zap block must either start with retry or carry the text skipping retry deliberately above or below the block. To retry, the first line starts with retry plus the failed step numbers (or bare retry for every unapplied step), then one corrected step body per number, written like a normal chain step; retry reruns the whole chain from step 1 with those bodies. To abandon the failed chain and resend everything, write skipping retry deliberately above or below the block.".to_string(),
+                        )),
+                    );
+                    return;
+                }
+                if must_retry {
+                    self.with_session(&chat_id, |session| session.must_retry = false);
+                }
                 // Zapgui applies chains inside a whitelisted folder with no
                 // review window of its own, so asking here as well meant
                 // clicking twice for work it already trusts.
@@ -115,6 +156,7 @@ impl Controller {
             Reply::Shell(block) => {
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
+                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 let trimmed = block.trim();
@@ -154,6 +196,7 @@ impl Controller {
                 self.clear_pending(&chat_id);
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
+                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 if !is_reasoning_only {
@@ -226,9 +269,41 @@ impl Controller {
                     });
                 }
             }
+            Reply::MemoryError(e) => {
+                self.clear_pending(&chat_id);
+                let count = self
+                    .with_session(&chat_id, |session| {
+                        session.memory_error_count += 1;
+                        session.memory_error_count
+                    })
+                    .unwrap_or(0);
+                if count < MEMORY_ERROR_CAP {
+                    // The reply itself was fine, only its memory section was
+                    // rejected, so the model is just told to try again. The
+                    // format correction would instead ask for a text-only
+                    // reply and throw the work away.
+                    let correction = format!(
+                        "{e}. format error. try again, though no need to copy paste the memory part."
+                    );
+                    self.send_internal(
+                        &chat_id,
+                        correction,
+                        Some("memory correction".to_string()),
+                        Vec::new(),
+                    );
+                } else {
+                    self.with_session(&chat_id, |session| {
+                        session.status = Status::Failed(
+                            "the reply had no usable memory section again after one retry. Waiting for you."
+                                .to_string(),
+                        );
+                    });
+                }
+            }
             Reply::WebSearch(prompt) => {
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
+                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 self.put_pending(&chat_id, Reply::WebSearch(prompt), header, footer);
@@ -237,6 +312,7 @@ impl Controller {
                 self.put_pending(&chat_id, Reply::ProposePreApprove(command), header, footer);
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
+                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
             }
@@ -244,6 +320,7 @@ impl Controller {
                 self.clear_pending(&chat_id);
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
+                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 let list = self

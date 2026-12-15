@@ -40,6 +40,11 @@ pub enum Reply {
     /// back as a plain user message.
     WebSearch(String),
     FormatError(String),
+    /// A reply that was otherwise fine but carried no usable memory
+    /// section. Kept apart from FormatError so the dispatcher can ask for
+    /// the same reply again with the section added, instead of sending the
+    /// format correction, which throws the reply away.
+    MemoryError(String),
 }
 
 /// A parsed reply plus the text above and below the block markers. Both are
@@ -163,7 +168,7 @@ pub fn parse_with_header(text: &str) -> ParsedReply {
     if let Some(e) = memory_error(text) {
         return ParsedReply {
             header: None,
-            reply: Reply::FormatError(e),
+            reply: Reply::MemoryError(e),
             footer: None,
         };
     }
@@ -328,23 +333,31 @@ mod tests {
     }
 
     #[test]
-    fn missing_memory_is_error() {
-        assert!(matches!(parse("hello"), Reply::FormatError(_)));
+    fn missing_memory_is_memory_error() {
+        assert!(matches!(parse("hello"), Reply::MemoryError(_)));
     }
 
     #[test]
-    fn unclosed_memory_is_error() {
+    fn unclosed_memory_is_memory_error() {
         assert!(matches!(
             parse("hello\n<memory>\nfigured out"),
-            Reply::FormatError(_)
+            Reply::MemoryError(_)
         ));
     }
 
     #[test]
-    fn empty_memory_is_error() {
+    fn empty_memory_is_memory_error() {
         assert!(matches!(
             parse("hello\n<memory>\n\n<memory>"),
-            Reply::FormatError(_)
+            Reply::MemoryError(_)
+        ));
+    }
+
+    #[test]
+    fn a_block_without_memory_is_memory_error() {
+        assert!(matches!(
+            parse("©©\ncat /tmp/a\n©©"),
+            Reply::MemoryError(_)
         ));
     }
 
@@ -366,7 +379,10 @@ mod tests {
 
     #[test]
     fn unclosed_block_is_error() {
-        assert!(matches!(parse("©©\ncat /tmp/a\n"), Reply::FormatError(_)));
+        assert!(matches!(
+            parse("©©\ncat /tmp/a\n<memory>\nfigured out\n<memory>"),
+            Reply::FormatError(_)
+        ));
     }
 
     #[test]
@@ -388,7 +404,7 @@ mod tests {
     #[test]
     fn mismatched_propose_list_is_error() {
         assert!(matches!(
-            parse("€€\necho hi\n§§"),
+            parse("€€\necho hi\n§§\n<memory>\nfigured out\n<memory>"),
             Reply::FormatError(_)
         ));
     }

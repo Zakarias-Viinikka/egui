@@ -26,6 +26,11 @@ pub struct Session {
     pub zap_running: bool,
     pub zap_epoch: u64,
     pub zap_result: Option<String>,
+    /// A zap error report went back to the model and it hasn't answered
+    /// with a retry or the skip phrase yet. While set, a zap edit that is
+    /// neither is refused instead of run, so the model is made to use
+    /// retry rather than redoing the whole chain.
+    pub must_retry: bool,
     /// A zap report the app holds instead of sending: denials and
     /// cancellations, so the user gets to type a note first. Memory only.
     pub held_zap_report: Option<(String, String)>,
@@ -40,6 +45,10 @@ pub struct Session {
     pub search_handle: Option<tokio::task::JoinHandle<()>>,
 
     pub format_error_count: u32,
+    /// Replies rejected for their memory section. Separate from the format
+    /// errors, since a memory error gets a retry of its own instead of the
+    /// format correction.
+    pub memory_error_count: u32,
     pub read_count: u32,
     pub zap_error_count: u32,
     pub empty_reply_count: u32,
@@ -64,6 +73,7 @@ impl Session {
             zap_running: false,
             zap_epoch: 0,
             zap_result: None,
+            must_retry: false,
             held_zap_report: None,
             shell_running: false,
             shell_output: None,
@@ -74,6 +84,7 @@ impl Session {
             search_handle: None,
 
             format_error_count: 0,
+            memory_error_count: 0,
             read_count: 0,
             zap_error_count: 0,
             empty_reply_count: 0,
@@ -92,9 +103,11 @@ impl Session {
 
     pub(crate) fn reset_chain_counters(&mut self) {
         self.format_error_count = 0;
+        self.memory_error_count = 0;
         self.read_count = 0;
         self.zap_error_count = 0;
         self.empty_reply_count = 0;
+        self.must_retry = false;
         self.reset_thinking();
     }
 

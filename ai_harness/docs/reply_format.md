@@ -11,7 +11,9 @@ Anything else is a format error: two blocks, an unclosed block, mismatched marke
 Every reply carries one, text or block: the literal tag <memory> alone on its own line,
 the summary of what the model figured out this turn, then the tag again on its own
 line. A reply with no memory section, an unclosed one, an empty one or two of them is a
-format error. It may sit anywhere: above the text, between header and block, or after
+memory error: the parser returns MemoryError, and the app asks for the same reply once
+with the section added. See turn_flow.md. The section may sit anywhere: above the text,
+between header and block, or after
 the block as footer position. The parser strips it before looking for markers, but the
 full reply, section included, stays in the saved turn and therefore in the history sent
 to the model next turn.
@@ -69,7 +71,9 @@ turn_flow.md.
 ## Classification
 
 The parser returns a struct with an optional header, one of Text, Zap, Shell,
-ProposePreApprove, ListPreApprovals, WebSearch, FormatError, and an optional footer.
+ProposePreApprove, ListPreApprovals, WebSearch, MemoryError, FormatError, and an optional
+footer. MemoryError is a reply rejected only for its memory section; it is checked before
+the block markers are looked for.
 
 Zap blocks are further classified as read or not-a-read by reply.rs is_read: every
 non-blank line must start with cat, ls, head, tail, wc, last, rg or t. Anything else,

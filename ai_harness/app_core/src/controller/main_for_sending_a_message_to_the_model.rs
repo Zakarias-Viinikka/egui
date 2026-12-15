@@ -235,10 +235,36 @@ impl Controller {
     }
 }
 
+/// The local date and time, as "YYYY-MM-DD HH:MM". None when the clock
+/// can't be read, so the system prompt still goes out without it.
+fn now_local() -> Option<String> {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs() as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { libc::localtime_r(&secs, &mut tm) };
+    if ok.is_null() {
+        return None;
+    }
+    Some(format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min
+    ))
+}
+
 fn build_api_messages(chat: &Chat, system_prompt: &str) -> Vec<ApiMessage> {
     let mut out = Vec::with_capacity(chat.turns.len() * 2 + 2);
-    if !system_prompt.trim().is_empty() {
-        out.push(ApiMessage::system(system_prompt.to_string()));
+    let system = match now_local() {
+        Some(now) => format!("today is: {now}\n\n{system_prompt}"),
+        None => system_prompt.to_string(),
+    };
+    if !system.trim().is_empty() {
+        out.push(ApiMessage::system(system));
     }
     for turn in chat.turns.iter() {
         out.push(ApiMessage::user(expand_chips(&turn.user, &turn.chips)));
