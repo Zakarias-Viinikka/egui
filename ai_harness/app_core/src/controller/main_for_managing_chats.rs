@@ -63,6 +63,7 @@ impl Controller {
         match storage::load(id) {
             Ok(chat) => {
                 self.sessions.push(Session::new(chat, true));
+                self.load_subagents_of(id);
                 self.active = Some(id.to_string());
                 self.storage_error = None;
                 if let Err(error) = settings::save_last_chat(id) {
@@ -84,6 +85,9 @@ impl Controller {
             return;
         }
         self.remove_tab_at(index);
+        // Subagents that aren't working stay on disk; closing the tab only
+        // lets go of the open copies.
+        self.unload_subagents_of(id);
     }
 
     fn remove_tab_at(&mut self, index: usize) {
@@ -145,7 +149,7 @@ impl Controller {
     }
 
     pub fn delete_chat(&mut self, id: &str) {
-        if self.chat_busy(id) {
+        if self.chat_tree_busy(id) {
             return;
         }
         // A chat that never reached disk has nothing to delete; closing its
@@ -154,10 +158,11 @@ impl Controller {
         if let Some(index) = self.sessions.iter().position(|s| s.id() == id) {
             self.remove_tab_at(index);
         }
+        self.unload_subagents_of(id);
         if unsaved {
             return;
         }
-        match storage::delete(id) {
+        match storage::delete_tree(id) {
             Ok(()) => {
                 self.chats.retain(|c| c.id != id);
                 self.storage_error = None;
@@ -206,15 +211,22 @@ impl Controller {
             return;
         };
         let result = storage::save(&session.chat);
+        let is_subagent = session.chat.parent.is_some();
         let summary = ChatSummary {
             id: session.chat.id.clone(),
             name: session.chat.name.clone(),
             created_ms: session.chat.created_ms,
+            parent: session.chat.parent.clone(),
         };
         match result {
             Ok(()) => {
                 self.with_session(id, |session| session.saved = true);
                 self.storage_error = None;
+                // A subagent is saved like any chat but has no sidebar row
+                // and never decides what reopens next time.
+                if is_subagent {
+                    return;
+                }
                 // Only the tab in front decides what reopens next time. A
                 // background tab saving is not a reason to switch to it.
                 if self.active.as_deref() == Some(id) {

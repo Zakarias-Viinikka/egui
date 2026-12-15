@@ -13,6 +13,40 @@ const REPLY_FONT_SCALE: f32 = 1.15;
 /// The code block's body inset, as in the mock's card body.
 const CODE_PAD: i8 = 10;
 
+/// A label whose text stays selectable even while it is scrolled out of the
+/// view.
+///
+/// Label::ui hands its text to egui's label selection only when the label's
+/// rect is visible, and the selection state drops the whole selection at the
+/// end of any pass that didn't see both of its ends. Dragging across a reply
+/// long enough to scroll therefore lost the selection the moment one end
+/// went past the clip rect. This does what Label::ui does, minus the
+/// visibility test, so the selection state sees every reply label every
+/// frame, off screen included; egui's painter clips the shapes anyway.
+pub(super) fn selectable_label(ui: &mut egui::Ui, label: egui::Label) -> egui::Response {
+    let (galley_pos, galley, response) = label.layout_in_ui(ui);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), galley.text())
+    });
+    // Non-interactive labels draw in the plain text colour, with the
+    // underline Label::ui gives a focused or highlighted one.
+    let color = ui.style().visuals.text_color();
+    let underline = if response.has_focus() || response.highlighted() {
+        egui::Stroke::new(1.0, color)
+    } else {
+        egui::Stroke::NONE
+    };
+    egui::text_selection::LabelSelectionState::label_text_selection(
+        ui,
+        &response,
+        galley_pos,
+        galley,
+        color,
+        underline,
+    );
+    response
+}
+
 /// The copy button a code block carries, drawn the one way everywhere: a
 /// hairline box with the word in it.
 fn copy_button(ui: &mut egui::Ui, code: &str) -> egui::Response {
@@ -111,7 +145,8 @@ pub(super) fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
                         .inner_margin(egui::Margin::symmetric(CODE_PAD, 8))
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
-                            ui.add(
+                            selectable_label(
+                                ui,
                                 egui::Label::new(
                                     egui::RichText::new(code.clone())
                                         .monospace()
@@ -180,7 +215,8 @@ fn draw_memory_block(ui: &mut egui::Ui, memory: &str) {
                 .inner_margin(egui::Margin::symmetric(CODE_PAD, 8))
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    ui.add(
+                    selectable_label(
+                        ui,
                         egui::Label::new(
                             egui::RichText::new(memory.to_string())
                                 .monospace()
@@ -198,7 +234,8 @@ fn draw_memory_block(ui: &mut egui::Ui, memory: &str) {
 /// removed. A single unmatched tick is drawn as ordinary prose.
 fn draw_inline_prose(ui: &mut egui::Ui, prose: &str, size: f32) {
     if !prose.contains('`') {
-        ui.add(
+        selectable_label(
+            ui,
             egui::Label::new(egui::RichText::new(prose).size(size))
                 .wrap_mode(egui::TextWrapMode::Wrap),
         );
@@ -267,7 +304,7 @@ fn draw_inline_prose(ui: &mut egui::Ui, prose: &str, size: f32) {
         );
     }
     job.wrap.max_width = ui.available_width();
-    ui.add(egui::Label::new(job));
+    selectable_label(ui, egui::Label::new(job));
 }
 
 /// Right-aligned chips for a sent message (main pane and history). Each chip

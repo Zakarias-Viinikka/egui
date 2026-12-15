@@ -10,6 +10,7 @@ impl Controller {
         let ids: Vec<String> = self
             .sessions
             .iter()
+            .chain(self.subagents.iter())
             .filter(|s| s.shell_run.is_some())
             .map(|s| s.chat.id.clone())
             .collect();

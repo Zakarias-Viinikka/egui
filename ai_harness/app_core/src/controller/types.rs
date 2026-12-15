@@ -22,3 +22,14 @@ pub struct TabEntry {
     pub is_active: bool,
     pub busy: bool,
 }
+
+/// One subagent of the chat in front, as the card under the reply shows it.
+#[derive(Debug, Clone)]
+pub struct SubagentView {
+    pub id: String,
+    pub busy: bool,
+    /// The subagent's last reply, memory and deliberate sections stripped.
+    pub reply: String,
+    /// What it said back to its parent, in order.
+    pub deliberate: Vec<String>,
+}

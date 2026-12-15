@@ -26,6 +26,11 @@ pub const MEMORY_MARKER: &str = "<memory>";
 /// into the text instead of an answer.
 pub const FAILED_OUTPUT_TOKEN: &str = "<｜｜DSML｜｜";
 
+/// Marker around a subagent's message back to the chat that started it,
+/// alone on its own line at both ends. Only a subagent writes one; the text
+/// inside reaches the parent as a user message.
+pub const DELIBERATE_REPLY_MARKER: &str = "<deliberate reply>";
+
 /// A parsed reply. Saved with a chat when it is waiting for approval, so a
 /// pending block survives a restart; every variant round-trips through a
 /// chat file.
@@ -39,6 +44,11 @@ pub enum Reply {
     /// A research prompt to hand to Tavily's search. The answer comes
     /// back as a plain user message.
     WebSearch(String),
+    /// Start subagent `id` with the task text inside the block. Starting an
+    /// id that already exists sends it the text instead.
+    SubagentStart(String, String),
+    /// Send subagent `id` a message.
+    SubagentTalk(String, String),
     FormatError(String),
     /// A reply that was otherwise fine but carried no usable memory
     /// section. Kept apart from FormatError so the dispatcher can ask for
@@ -74,6 +84,46 @@ pub fn is_read(block: &str) -> bool {
             return false;
         }
         any = true;
+    }
+    any
+}
+
+/// Zap chain verbs that write text or move things around: the kind zapgui
+/// keeps a retry record for and a retry can rebuild. cargo and run are not
+/// here: zapgui refuses to retry a run step, so a run chain has to be
+/// resent whole.
+const EDIT_VERBS: &[&str] = &[
+    "create", "replace", "overwrite", "append", "delete", "zapmv", "mkdir", "rmdir",
+    "chmod", "rename", "astgrep",
+];
+
+/// Whether a zap block is a chain of edit steps only, the kind the retry
+/// gate applies to. A run chain (a cd line with cargo or run under it), a
+/// retry or last request, and an empty or unrecognised block are not.
+/// Lines inside a create, replace, overwrite or append body are skipped,
+/// since they are content and can start with anything.
+pub fn is_edit_chain(block: &str) -> bool {
+    let mut any = false;
+    let mut in_body = false;
+    for line in block.lines() {
+        let t = line.trim();
+        if in_body {
+            if t == "@end" {
+                in_body = false;
+            }
+            continue;
+        }
+        if t.is_empty() {
+            continue;
+        }
+        let verb = t.split_whitespace().next().unwrap_or("");
+        if !EDIT_VERBS.contains(&verb) {
+            return false;
+        }
+        any = true;
+        if matches!(verb, "create" | "replace" | "overwrite" | "append") {
+            in_body = true;
+        }
     }
     any
 }
@@ -173,12 +223,29 @@ pub fn parse_with_header(text: &str) -> ParsedReply {
         };
     }
     let text = strip_memory(text);
+    if let Some(e) = deliberate_error(&text) {
+        return ParsedReply {
+            header: None,
+            reply: Reply::FormatError(e),
+            footer: None,
+        };
+    }
+    let text = strip_deliberate(&text);
     let text = text.as_str();
     let body: String = match strip_fence(text) {
         Some(stripped) if has_marker(&stripped) => stripped,
         _ => text.to_string(),
     };
     let lines: Vec<&str> = body.lines().collect();
+    let mut sub_tags: Vec<(usize, &str, &str)> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if let Some((kind, id)) = subagent_tag(line) {
+            sub_tags.push((i, kind, id));
+        }
+    }
+    if !sub_tags.is_empty() {
+        return parse_subagent_block(&lines, &sub_tags);
+    }
     let mut marks: Vec<(usize, Marker)> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         match line.trim() {
@@ -314,7 +381,174 @@ fn has_marker(text: &str) -> bool {
             || l == PROPOSE_MARKER
             || l == LIST_MARKER
             || l == WEBSEARCH_MARKER
+            || subagent_tag(l).is_some()
     })
+}
+
+/// Reads a subagent tag line into its kind and id: `<subagent start 5>`,
+/// `<subagent talk 5>` or `<subagent end 5>`. None for anything else.
+fn subagent_tag(line: &str) -> Option<(&str, &str)> {
+    let rest = line
+        .trim()
+        .strip_prefix("<subagent ")?
+        .strip_suffix('>')?;
+    let mut parts = rest.split_whitespace();
+    let kind = parts.next()?;
+    let id = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    if !matches!(kind, "start" | "talk" | "end") {
+        return None;
+    }
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return None;
+    }
+    Some((kind, id))
+}
+
+/// Parses a reply holding a subagent block: `<subagent start N>` or
+/// `<subagent talk N>` opens it, `<subagent end N>` with the same number
+/// closes it. Header and footer are collected the way they are for any
+/// other block.
+fn parse_subagent_block(lines: &[&str], tags: &[(usize, &str, &str)]) -> ParsedReply {
+    let header_of = |open_i: usize| {
+        let t = lines[..open_i].join("\n");
+        let t = t.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(t.to_string())
+        }
+    };
+    if tags.len() == 1 {
+        return ParsedReply {
+            header: header_of(tags[0].0),
+            reply: Reply::FormatError(format!(
+                "unclosed subagent block; close it with <subagent end {}>",
+                tags[0].2
+            )),
+            footer: None,
+        };
+    }
+    if tags.len() > 2 {
+        return ParsedReply {
+            header: header_of(tags[0].0),
+            reply: Reply::FormatError(
+                "more than one block; send exactly one block per reply".to_string(),
+            ),
+            footer: None,
+        };
+    }
+    let (open_i, open_kind, open_id) = tags[0];
+    let (close_i, close_kind, close_id) = tags[1];
+    if !matches!(open_kind, "start" | "talk") || close_kind != "end" {
+        return ParsedReply {
+            header: header_of(open_i),
+            reply: Reply::FormatError(format!(
+                "a subagent block opens with <subagent start N> or <subagent talk N> and closes with <subagent end N>, got <subagent {open_kind} {open_id}> and <subagent {close_kind} {close_id}>"
+            )),
+            footer: None,
+        };
+    }
+    if open_id != close_id {
+        return ParsedReply {
+            header: header_of(open_i),
+            reply: Reply::FormatError(format!(
+                "subagent block opened for {open_id} but closed with <subagent end {close_id}>"
+            )),
+            footer: None,
+        };
+    }
+    let footer_text = lines[close_i + 1..].join("\n");
+    let footer_text = footer_text.trim();
+    let footer = if footer_text.is_empty() {
+        None
+    } else {
+        Some(footer_text.to_string())
+    };
+    let block = lines[open_i + 1..close_i].join("\n");
+    let block = strip_fence(&block).unwrap_or(block);
+    let header = header_of(open_i);
+    if block.trim().is_empty() {
+        return ParsedReply {
+            header,
+            reply: Reply::FormatError(format!(
+                "a subagent {open_kind} block needs the task or message inside it"
+            )),
+            footer: None,
+        };
+    }
+    let id = open_id.to_string();
+    let reply = if open_kind == "start" {
+        Reply::SubagentStart(id, block)
+    } else {
+        Reply::SubagentTalk(id, block)
+    };
+    ParsedReply { header, reply, footer }
+}
+
+/// Why a reply's deliberate reply markers don't pair up, if they don't.
+fn deliberate_error(text: &str) -> Option<String> {
+    let n = text
+        .lines()
+        .filter(|l| l.trim() == DELIBERATE_REPLY_MARKER)
+        .count();
+    if n % 2 == 1 {
+        Some(format!(
+            "a deliberate reply block has no closing {DELIBERATE_REPLY_MARKER} line"
+        ))
+    } else {
+        None
+    }
+}
+
+/// Every deliberate reply section's text, in the order written. Empty when
+/// the reply has none.
+pub fn deliberate_replies(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut body: Vec<&str> = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if line.trim() == DELIBERATE_REPLY_MARKER {
+            if inside {
+                let t = body.join("\n");
+                let t = t.trim();
+                if !t.is_empty() {
+                    out.push(t.to_string());
+                }
+                body.clear();
+            }
+            inside = !inside;
+            continue;
+        }
+        if inside {
+            body.push(line);
+        }
+    }
+    out
+}
+
+/// Drops the deliberate reply sections, markers and all, so the rest of the
+/// reply can be parsed and drawn. The saved reply keeps them, the same as
+/// the memory section.
+pub fn strip_deliberate(text: &str) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if line.trim() == DELIBERATE_REPLY_MARKER {
+            inside = !inside;
+            continue;
+        }
+        if !inside {
+            kept.push(line);
+        }
+    }
+    kept.join("\n")
 }
 
 #[cfg(test)]
@@ -504,6 +738,60 @@ mod tests {
         assert!(!is_read("create /a\n@new\ncat x\n@end"));
         assert!(!is_read("delete /a"));
         assert!(!is_read(""));
+    }
+
+    #[test]
+    fn edit_chain_covers_write_verbs_only() {
+        assert!(is_edit_chain("create /a\n@new\nx\n@end"));
+        assert!(is_edit_chain("delete /a\nmkdir /b"));
+        assert!(is_edit_chain("astgrep rename /p a b"));
+        assert!(!is_edit_chain("cd /tmp\ncargo check"));
+        assert!(!is_edit_chain("cd /tmp\nrun /tmp/x.sh"));
+        assert!(!is_edit_chain("retry 2\nreplace /a\n@old\nx\n@new\ny\n@end"));
+        assert!(!is_edit_chain("last"));
+        assert!(!is_edit_chain(""));
+    }
+
+    #[test]
+    fn edit_chain_ignores_lines_inside_a_body() {
+        assert!(is_edit_chain("create /a\n@new\ncd /tmp\ndelete /x\n@end"));
+    }
+
+    #[test]
+    fn subagent_start_and_talk_parse() {
+        let s = parse("<subagent start 5>\ndo the thing\n<subagent end 5>\n<memory>\nfigured out\n<memory>");
+        assert_eq!(s, Reply::SubagentStart("5".into(), "do the thing".into()));
+        let t = parse("<subagent talk 5>\nmore please\n<subagent end 5>\n<memory>\nfigured out\n<memory>");
+        assert_eq!(t, Reply::SubagentTalk("5".into(), "more please".into()));
+    }
+
+    #[test]
+    fn subagent_mismatch_and_unclosed_are_format_errors() {
+        assert!(matches!(
+            parse("<subagent start 5>\nx\n<subagent end 6>\n<memory>\nfigured out\n<memory>"),
+            Reply::FormatError(_)
+        ));
+        assert!(matches!(
+            parse("<subagent start 5>\nx\n<memory>\nfigured out\n<memory>"),
+            Reply::FormatError(_)
+        ));
+        assert!(matches!(
+            parse("<subagent start 5>\n\n<subagent end 5>\n<memory>\nfigured out\n<memory>"),
+            Reply::FormatError(_)
+        ));
+    }
+
+    #[test]
+    fn deliberate_replies_are_pulled_out_and_stripped() {
+        let reply = "done\n<memory>\nfigured out\n<memory>\n<deliberate reply>\nfor the parent\n<deliberate reply>\nmore text";
+        assert_eq!(
+            deliberate_replies(reply),
+            vec!["for the parent".to_string()]
+        );
+        let rest = strip_deliberate(&strip_memory(reply));
+        assert_eq!(rest.trim(), "done\nmore text");
+        let odd = "done\n<memory>\nfigured out\n<memory>\n<deliberate reply>\nno end";
+        assert!(matches!(parse(odd), Reply::FormatError(_)));
     }
 
     #[test]

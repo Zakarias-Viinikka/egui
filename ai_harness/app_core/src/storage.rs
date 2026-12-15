@@ -74,8 +74,29 @@ pub fn list() -> Vec<ChatSummary> {
         .filter(|path| path.extension().and_then(|x| x.to_str()) == Some("json"))
         .filter_map(|path| fs::read_to_string(path).ok())
         .filter_map(|text| serde_json::from_str::<ChatSummary>(&text).ok())
+        .filter(|chat| chat.parent.is_none())
         .collect();
     chats.sort_by(|a, b| b.created_ms.cmp(&a.created_ms));
+    chats
+}
+
+/// Every saved subagent chat whose parent is `parent_id`, oldest first.
+pub fn children_of(parent_id: &str) -> Vec<Chat> {
+    let Some(dir) = chats_dir() else {
+        return Vec::new();
+    };
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut chats: Vec<Chat> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|x| x.to_str()) == Some("json"))
+        .filter_map(|path| fs::read_to_string(path).ok())
+        .filter_map(|text| serde_json::from_str::<Chat>(&text).ok())
+        .filter(|chat| chat.parent.as_deref() == Some(parent_id))
+        .collect();
+    chats.sort_by(|a, b| a.created_ms.cmp(&b.created_ms));
     chats
 }
 
@@ -83,6 +104,14 @@ pub fn rename(id: &str, name: &str) -> Result<(), String> {
     let mut chat = load(id)?;
     chat.name = name.to_string();
     save(&chat)
+}
+
+/// Deletes a chat and every subagent chat under it, deepest first.
+pub fn delete_tree(id: &str) -> Result<(), String> {
+    for child in children_of(id) {
+        delete_tree(&child.id)?;
+    }
+    delete(id)
 }
 
 pub fn delete(id: &str) -> Result<(), String> {

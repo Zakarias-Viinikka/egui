@@ -31,6 +31,11 @@ pub const RED: egui::Color32 = egui::Color32::from_rgb(0xb8, 0x73, 0x73);
 pub const AMBER: egui::Color32 = egui::Color32::from_rgb(0xbf, 0xa7, 0x7a);
 /// Shell output reads a little lighter than dim, so a wall of it stays legible.
 pub const SHELL_TEXT: egui::Color32 = egui::Color32::from_rgb(0xb9, 0xc2, 0xcc);
+/// A subagent's card: a blue-grey, a step cooler and bluer than the neutral
+/// card, so a subagent reads as its own kind of block without a frame.
+pub const SUBAGENT_BG: egui::Color32 = egui::Color32::from_rgb(0x1b, 0x22, 0x2a);
+/// The subagent card's caption and accent, a muted blue-grey.
+pub const SUBAGENT: egui::Color32 = egui::Color32::from_rgb(0x8d, 0xa4, 0xb8);
 
 /// Smaller text, as a fraction of the UI font size.
 const SMALL: f32 = 0.92;
@@ -176,6 +181,15 @@ pub fn card() -> egui::Frame {
     egui::Frame::NONE
         .fill(CARD)
         .stroke(egui::Stroke::new(1.0, LINE2))
+        .inner_margin(0)
+}
+
+/// A block in the subagent blue-grey, for the card under the reply that
+/// stands for a subagent.
+pub fn subagent_card() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(SUBAGENT_BG)
+        .stroke(egui::Stroke::new(1.0, SUBAGENT))
         .inner_margin(0)
 }
 

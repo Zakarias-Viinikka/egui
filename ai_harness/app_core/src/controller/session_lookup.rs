@@ -9,12 +9,25 @@ use super::session::Session;
 use super::types::{Status, TabEntry};
 
 impl Controller {
+    /// A tab or a subagent with this chat id.
     pub(crate) fn session(&self, id: &str) -> Option<&Session> {
-        self.sessions.iter().find(|s| s.id() == id)
+        self.sessions
+            .iter()
+            .chain(self.subagents.iter())
+            .find(|s| s.id() == id)
     }
 
     pub(crate) fn session_mut(&mut self, id: &str) -> Option<&mut Session> {
-        self.sessions.iter_mut().find(|s| s.id() == id)
+        self.sessions
+            .iter_mut()
+            .chain(self.subagents.iter_mut())
+            .find(|s| s.id() == id)
+    }
+
+    /// Whether this chat is a subagent of another one.
+    pub(crate) fn is_subagent_chat(&self, id: &str) -> bool {
+        self.session(id)
+            .is_some_and(|s| s.chat.parent.is_some())
     }
 
     /// Runs `f` against one session. `None` when no tab has that id, which
@@ -115,7 +128,10 @@ impl Controller {
 
     /// True while anything is running on any tab.
     pub fn any_busy(&self) -> bool {
-        self.sessions.iter().any(|s| s.is_busy())
+        self.sessions
+            .iter()
+            .chain(self.subagents.iter())
+            .any(|s| s.is_busy())
     }
 
     /// True while this particular chat has work in flight, whether or not

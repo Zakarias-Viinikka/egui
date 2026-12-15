@@ -21,6 +21,7 @@ mod main_for_handling_pending_approvals;
 mod main_for_managing_chats;
 mod main_for_running_a_web_search;
 mod main_for_running_a_zap_chain;
+mod main_for_running_subagents;
 mod main_for_sending_a_message_to_the_model;
 mod main_for_stopping_current_work;
 mod pending_block;
@@ -31,4 +32,4 @@ mod types;
 
 pub use self::controller_state::Controller;
 pub use self::session::Session;
-pub use self::types::{SidebarEntry, Status, TabEntry};
+pub use self::types::{SidebarEntry, Status, SubagentView, TabEntry};

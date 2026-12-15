@@ -34,6 +34,12 @@ pub struct Controller {
     pub(crate) ui_font_size: f32,
     /// One per open tab, in tab order.
     pub(crate) sessions: Vec<Session>,
+    /// Open subagents of any tab, in the order they were started. Never a
+    /// tab, never in the sidebar; a parent chat owns them.
+    pub(crate) subagents: Vec<Session>,
+    /// Deliberate replies waiting for a parent that was busy when they
+    /// arrived: `(parent chat id, subagent id, text)`.
+    pub(crate) subagent_inbox: Vec<(String, String, String)>,
     /// The id of the tab the user is talking to.
     pub(crate) active: Option<String>,
     pub(crate) chats: Vec<ChatSummary>,
@@ -71,6 +77,8 @@ impl Controller {
             system_prompt: settings::load_system_prompt(),
             ui_font_size: settings::load_font_size(),
             sessions: Vec::new(),
+            subagents: Vec::new(),
+            subagent_inbox: Vec::new(),
             active: None,
             chats: storage::list(),
             storage_error: None,

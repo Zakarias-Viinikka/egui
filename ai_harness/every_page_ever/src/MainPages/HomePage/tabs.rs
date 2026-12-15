@@ -14,7 +14,7 @@ use crate::ReusableComponents::theme;
 /// Drawn as a strip of cells divided by hairlines. The tab in front sits on
 /// the selected fill with a short line along its bottom edge, a working tab
 /// is italic, and a tab with nothing running is waiting on the user, so it
-/// carries a red line down its left edge that says so. The strip wraps rather than running
+/// carries a red line under its name that says so. The strip wraps rather than running
 /// off the right edge, since there is no way to reach a tab that isn't
 /// drawn.
 pub(super) fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
@@ -32,6 +32,9 @@ pub(super) fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
                 } else {
                     theme::BG
                 };
+                // The resting mark sits under the name alone, so it needs
+                // the name button's own rect rather than the cell's.
+                let mut name_rect = egui::Rect::NOTHING;
                 let cell = egui::Frame::NONE
                     .fill(fill)
                     .inner_margin(egui::Margin::symmetric(10, 6))
@@ -52,12 +55,11 @@ pub(super) fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
                             } else {
                                 tab.name.clone()
                             };
-                            if ui
+                            let name = ui
                                 .add(egui::Button::new(text).frame(false))
-                                .on_hover_text(hover)
-                                .clicked()
-                                && !tab.is_active
-                            {
+                                .on_hover_text(hover);
+                            name_rect = name.rect;
+                            if name.clicked() && !tab.is_active {
                                 switch_to = Some(tab.id.clone());
                             }
                             // The bar's own spacing is zero so the cells'
@@ -98,13 +100,14 @@ pub(super) fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
                 }
                 // A tab with nothing running is the model waiting on the
                 // user, the tab in front and an empty new chat included. It
-                // carries a line down its left edge rather than a box around
-                // it: a box on every resting tab is a row of red frames, and
-                // the edge reads as one mark beside the name.
+                // carries a line under its name alone: as wide as the name
+                // so it reads as an underline of the tab, not a border
+                // around it, and a few pixels above the selected tab's
+                // bottom line so the two don't sit on top of each other.
                 if !tab.busy {
-                    painter.vline(
-                        rect.left(),
-                        rect.y_range(),
+                    painter.hline(
+                        name_rect.x_range(),
+                        rect.bottom() - 4.0,
                         egui::Stroke::new(2.0, theme::RED),
                     );
                 }

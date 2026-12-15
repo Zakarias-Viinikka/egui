@@ -50,8 +50,20 @@ in the bottom panel with its x, which puts it back in the chatbox.
      starts with retry, or with the text skipping retry deliberately above or below the
      block, any other zap edit is refused: it is not shown and goes straight back to the
      model as a zap error report (same cap) with a message naming both ways out and the
-     retry shape. It holds through a read in between, and clears when the model retries,
-     skips, gets a non-error report, or the user sends a message.
+     retry shape. It is asked for only on an edit chain (create, replace, overwrite,
+     append, delete, zapmv, mkdir, rmdir, chmod, rename, astgrep): retry can't rebuild
+     a cd/cargo/run chain and last is not a chain at all, so those go through without
+     the skip phrase. The flag itself is raised only when zapgui kept a retry record
+     for the failed chain, a Failed report starting "zap: nothing was written."; after
+     a parse error, an empty chain or a socket failure there is nothing to retry, so
+     the model may resend the chain. It holds through a read in between, and clears
+     when the model retries, skips, gets a non-error report, or the user sends a
+     message.
+   - **The retry hint.** When an error report names failed steps (step 2 of 4 (...)),
+     zapgui appends a To fix paragraph spelling out the retry shape only for chains
+     longer than three steps. The harness appends that same paragraph to any error
+     report that names steps and lacks it, so a short chain's failure says how to
+     retry too.
 3. **Deny:** opens an inline reason box in the pending block. Ctrl+Space or Enter sends
    denied, not run. reason: <reason> (or bare denied, not run if the box is empty).
    Esc cancels the box back to Approve/Deny.
@@ -126,6 +138,27 @@ returns an answer; the answer comes back to the model as a plain user message, l
 The key is the Tavily one from the settings window. With no key set, approving shows
 "no Tavily API key set" instead of searching.
 
+## Subagents
+
+A subagent is a chat the model starts and talks to, one of its own with fresh
+history and no tab or sidebar row. <subagent start N> with the task inside starts
+it, under the chat that wrote the block; starting a number that already exists
+sends it the task instead. <subagent talk N> sends it another message, and talking
+to a number that doesn't exist sends the parent "no subagent N" back as an app
+message. A subagent runs the same turn flow as any chat: blocks it writes wait
+for the user's approval like any other, reads auto-run, and its replies are saved
+on its own chat file. The parent is the only way anyone reaches a subagent, and a
+subagent a parent starts can start subagents of its own.
+
+A subagent talks back only through deliberate replies (see reply_format.md).
+Each one reaches the parent as a user message labelled "subagent N". If the
+parent is still streaming, they wait in the controller's inbox and go out, one
+after another, as soon as its stream ends.
+
+Ctrl+S stops the tab in front and every subagent under it, however deep. Closing
+or deleting a chat that has a working subagent is refused, the same as a working
+chat; deleting a chat deletes its subagent chats on disk too.
+
 ## Waiting popup
 When a block becomes pending and the user can't already see it — the window does not have
 the keyboard focus, or the chat it belongs to is not the tab in front — the
@@ -147,9 +180,10 @@ Resets on any valid reply and any user message.
 ## Memory errors
 A reply whose only fault is its memory section (missing, unclosed, empty or doubled) does
 not go down the format-error path. The reason is auto-sent as a plain user message,
-labelled "memory correction": "<reason>. format error. try again, though no need to copy
-paste the memory part." It asks for the same reply again rather than for a text-only one,
-so the work isn't thrown away.
+labelled "memory correction": "Format error: <reason>. Try again with the same reply,
+adding a valid memory section; you do not need to reuse the memory text from the rejected
+reply." It asks for the same reply again rather than for a text-only one, so the work
+isn't thrown away.
 
 **One retry.** A second memory error in a row sends no correction; a red message shows
 and the chain waits. It counts on its own counter, so memory errors and format errors
@@ -196,3 +230,10 @@ Sends "continue" and resets every counter.
 | Zap errors in a row | 3 *(default)* | successful report, any user message |
 | Format errors in a row | 3 | any valid reply, any user message |
 | Memory errors in a row | 2 (one retry) | any valid reply, any user message |
+
+## Subagent chats on disk
+
+A subagent's chat has the parent's id in parent and its own number in
+subagent_id, and is saved like any chat. The chat list leaves chats with a
+parent out; opening a parent's tab loads its saved subagents into memory, and
+deleting the parent deletes its subagents on disk.

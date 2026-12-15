@@ -83,7 +83,11 @@ impl Controller {
                 .to_lowercase()
                 .contains("skipping retry deliberately");
                 let must_retry = self.session(&chat_id).is_some_and(|s| s.must_retry);
-                if must_retry && !is_retry && !says_skip {
+                // Only an edit chain is held to it: a run chain (cd with
+                // cargo or run) can't be rebuilt by retry, and a request
+                // like last is not a chain at all, so those go through
+                // without the skip phrase.
+                if must_retry && !is_retry && !says_skip && reply::is_edit_chain(&block) {
                     self.clear_pending(&chat_id);
                     let epoch = self
                         .session(&chat_id)
@@ -94,7 +98,7 @@ impl Controller {
                         epoch,
                         Ok((
                             crate::zap_client::ChainKind::Failed,
-                            "zap: nothing was written. this block did not run: the last zap reported an error, so the next zap block must either start with retry or carry the text skipping retry deliberately above or below the block. To retry, the first line starts with retry plus the failed step numbers (or bare retry for every unapplied step), then one corrected step body per number, written like a normal chain step; retry reruns the whole chain from step 1 with those bodies. To abandon the failed chain and resend everything, write skipping retry deliberately above or below the block.".to_string(),
+                            "zap: nothing was written. this block did not run: the last zap edit chain failed, so the next zap edit block must either start with retry or carry the text skipping retry deliberately above or below the block. To retry, the first line starts with retry plus the failed step numbers (or bare retry for every unapplied step), then one corrected step body per number, written like a normal chain step; retry reruns the whole chain from step 1 with those bodies. To abandon the failed chain and resend everything, write skipping retry deliberately above or below the block.".to_string(),
                         )),
                     );
                     return;
@@ -199,11 +203,12 @@ impl Controller {
                     session.memory_error_count = 0;
                     session.read_count = 0;
                 });
-                if !is_reasoning_only {
+                if !is_reasoning_only && !self.is_subagent_chat(&chat_id) {
                     // The model said its piece and nothing is running, so the
                     // chat now waits on the user. Same rule as a pending
                     // block, so a reply landing in a background tab or an
-                    // unfocused window isn't missed.
+                    // unfocused window isn't missed. A subagent has no tab
+                    // to call the user back to; its card shows its reply.
                     self.notify_if_not_visible(&chat_id, "the model is waiting for your reply");
                 }
                 if is_reasoning_only {
@@ -283,7 +288,7 @@ impl Controller {
                     // format correction would instead ask for a text-only
                     // reply and throw the work away.
                     let correction = format!(
-                        "{e}. format error. try again, though no need to copy paste the memory part."
+                        "Format error: {e}. Try again with the same reply, adding a valid memory section; you do not need to reuse the memory text from the rejected reply."
                     );
                     self.send_internal(
                         &chat_id,
@@ -299,6 +304,24 @@ impl Controller {
                         );
                     });
                 }
+            }
+            Reply::SubagentStart(id, text) => {
+                self.clear_pending(&chat_id);
+                self.with_session(&chat_id, |session| {
+                    session.format_error_count = 0;
+                    session.memory_error_count = 0;
+                    session.read_count = 0;
+                });
+                self.start_subagent(&chat_id, &id, text);
+            }
+            Reply::SubagentTalk(id, text) => {
+                self.clear_pending(&chat_id);
+                self.with_session(&chat_id, |session| {
+                    session.format_error_count = 0;
+                    session.memory_error_count = 0;
+                    session.read_count = 0;
+                });
+                self.talk_to_subagent(&chat_id, &id, text);
             }
             Reply::WebSearch(prompt) => {
                 self.with_session(&chat_id, |session| {

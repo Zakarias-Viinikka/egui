@@ -8,8 +8,10 @@ brings it forward; switching does not stop anything, so a background tab keeps s
 keeps its shell running and can put a block in front of the user, which pops up; see
 turn_flow.md. A tab that is working draws in italics and its x is disabled, since closing
 it would orphan its stream, its shell process or a chain waiting in zapgui. A tab with
-nothing running is waiting on the user and carries a 2 px red line down its left edge,
-the tab in front and an empty new chat included; a working tab has no mark. The x closes
+nothing running is waiting on the user and carries a 2 px red line under its name, as
+wide as the name, sitting a few pixels above the tab's bottom line (which the tab in
+front also draws), the tab in front and an empty new chat included; a working tab has no
+mark. The x closes
 the tab and leaves the chat saved; the sidebar still lists it.
 Each tab keeps its own chatbox text, chips, open history view, deny reason and preview
 windows, so switching tabs never carries half-typed text into another chat. The sidebar's
@@ -33,7 +35,9 @@ is empty and there is no chatbox until New chat + or Ctrl+N.
   The reply scroll area fills the space above the bottom panel. It follows the
   reply as it streams and keeps following until the user scrolls up; scrolling back
   down puts it back on as soon as the view is within a line of the end, rather than
-  needing the exact end, which a growing reply keeps moving away.
+  needing the exact end, which a growing reply keeps moving away. The wheel scrolls
+  this area twice as far per notch as other areas, and a drag selection survives a
+  scroll that takes its text out of view.
 - **Right column:** one row per turn, scrolled to the newest. An interrupted turn shows a x
   after its number. Clicking a row shows that turn read-only with a Go back button and the
   same context label; the chatbox is hidden meanwhile. The newest turn is the exception:
@@ -56,6 +60,15 @@ the two could settle at nothing. Sizing the floor to the box means the box alway
 fits and no gap is left under it. Top to bottom: red status
 line, storage error, shell output (or the running shell), pending block, zap-running
 spinner, held note, Stop button (while busy), chatbox.
+## Subagents
+A subagent's cards sit under the live reply, one blue-grey card per subagent the
+chat in front has started, in the order they were started. The head names it
+(subagent N, with the running dots while it works), the body shows its last reply
+(the memory section hidden; a card scrolls past 220 pt), and under the reply each
+deliberate reply it sent back is captioned in the same blue-grey. A subagent has
+no tab, no sidebar row and no Stop button of its own; Ctrl+S on the parent stops
+it.
+
 ## Auto turns
 - Reply that was an auto-run read: right-column row reads N (dot) read, dimmed, with a thin
   grey dashed border; the history view heading is "Assistant (auto-run read, no approval)".

@@ -55,7 +55,14 @@ pub struct Chat {
     /// chips.
     #[serde(default)]
     pub approval_chips: Vec<String>,
-
+    /// The chat that started this one, when it is a subagent. A subagent is
+    /// saved like any chat but hidden from the sidebar, and deleted with
+    /// its parent.
+    #[serde(default)]
+    pub parent: Option<String>,
+    /// The number the parent wrote in the <subagent start N> tag.
+    #[serde(default)]
+    pub subagent_id: Option<String>,
 }
 
 impl Chat {
@@ -74,6 +81,8 @@ impl Chat {
             pending_footer: None,
             approval_note: String::new(),
             approval_chips: Vec::new(),
+            parent: None,
+            subagent_id: None,
         }
     }
 }
@@ -83,4 +92,7 @@ pub struct ChatSummary {
     pub id: String,
     pub name: String,
     pub created_ms: u64,
+    /// Set on a subagent's chat, so the chat list leaves it out.
+    #[serde(default)]
+    pub parent: Option<String>,
 }

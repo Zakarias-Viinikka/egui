@@ -32,7 +32,10 @@ impl Controller {
             return;
         }
         self.save_session(chat_id);
-        self.notify_if_not_visible(chat_id, what);
+        // A subagent has no tab to pop up for; its parent's card shows it.
+        if !self.is_subagent_chat(chat_id) {
+            self.notify_if_not_visible(chat_id, what);
+        }
     }
 
     /// Drops the pending block and the notes around it. Saved, so a block

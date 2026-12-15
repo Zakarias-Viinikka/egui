@@ -60,6 +60,18 @@ impl Controller {
             kind,
             ChainKind::Error | ChainKind::Failed | ChainKind::ParseError
         );
+        // zapgui keeps a retry record only for a chain it parsed and then
+        // could not run, and those reports say "zap: nothing was written.".
+        // A parse error, an empty chain or a socket failure leaves nothing
+        // for retry to rebuild from, so the model isn't pushed to retry
+        // there.
+        let can_retry =
+            matches!(kind, ChainKind::Failed) && text.starts_with("zap: nothing was written.");
+        let text = if can_retry {
+            with_retry_hint_if_missing(text)
+        } else {
+            text
+        };
         if is_error {
             let count = self
                 .with_session(chat_id, |session| {
@@ -83,12 +95,9 @@ impl Controller {
         } else {
             self.with_session(chat_id, |session| {
                 session.zap_error_count = 0;
-                session.must_retry = false;
             });
         }
-        if is_error {
-            self.with_session(chat_id, |session| session.must_retry = true);
-        }
+        self.with_session(chat_id, |session| session.must_retry = can_retry);
         let label = if is_error {
             "zap error report"
         } else if matches!(kind, ChainKind::Denied) {
@@ -122,4 +131,48 @@ impl Controller {
         );
         self.send_internal(chat_id, text, Some(label.to_string()), Vec::new());
     }
+}
+
+/// zapgui attaches a "To fix:" paragraph to a failure report only when the
+/// chain had more than three steps and the sentence named which ones. A
+/// shorter chain's report gets the same paragraph here, so the model is
+/// told how to retry whichever chain it was. A Failed report carries no
+/// step clauses, only the failure sentence, so the scan sees the failed
+/// steps alone.
+fn with_retry_hint_if_missing(mut text: String) -> String {
+    if text.contains("To fix:") {
+        return text;
+    }
+    let mut failed: Vec<usize> = Vec::new();
+    let mut rest = text.as_str();
+    while let Some(p) = rest.find("step ") {
+        rest = &rest[p + "step ".len()..];
+        let n: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        if n.is_empty() {
+            continue;
+        }
+        let Some(after) = rest[n.len()..].strip_prefix(" of ") else {
+            continue;
+        };
+        let m: String = after.chars().take_while(char::is_ascii_digit).collect();
+        if m.is_empty() || !after[m.len()..].starts_with(" (") {
+            continue;
+        }
+        if let (Ok(n), Ok(m)) = (n.parse::<usize>(), m.parse::<usize>()) {
+            if n >= 1 && n <= m {
+                failed.push(n);
+            }
+        }
+    }
+    if failed.is_empty() {
+        return text;
+    }
+    failed.sort_unstable();
+    failed.dedup();
+    let nums: Vec<String> = failed.iter().map(usize::to_string).collect();
+    text.push_str(&format!(
+        " To fix: send `retry {}` followed by one corrected step body per number, in that order, written like a normal chain step. retry re-runs the ENTIRE chain from step 1, not just the failed steps: the numbered slots use your new bodies and every other step runs again with its original body, so do not resend the steps that were fine. If a step is already done elsewhere and must not run again, `retry -N` re-runs the entire chain and skips only step N (no body, and several allowed: `retry -2 -5`).",
+        nums.join(" ")
+    ));
+    text
 }

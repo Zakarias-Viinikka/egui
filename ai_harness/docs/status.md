@@ -50,6 +50,64 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2026-12-15: Subagents
+
+- Done: a model can start and message subagent chats. Reply::SubagentStart and
+  Reply::SubagentTalk parse <subagent start N> / <subagent talk N> ... <subagent end N>
+  blocks in reply.rs; a subagent writes <deliberate reply> ... <deliberate reply>
+  sections, which are stripped before parsing and delivered to the parent as user
+  messages labelled "subagent N" (or parked in subagent_inbox while the parent
+  streams). Chats carry parent/subagent_id, subagents are hidden from the sidebar,
+  loaded with the parent's tab and deleted with it. Ctrl+S stops a parent's
+  subagents too. New controller/main_for_running_subagents.rs; reply_area.rs draws
+  blue-grey SUBAGENT_BG/SUBAGENT cards under the reply (theme.rs). system_prompt.md,
+  reply_format.md, turn_flow.md, architecture.md, controller_files.md and ui.md
+  updated.
+- Left: not compiled or run.
+
+### 2026-12-15: Retry is asked for only on edit chains, with a hint for short ones
+
+- Done: the retry gate applies only to an edit chain (create, replace, overwrite,
+  append, delete, zapmv, mkdir, rmdir, chmod, rename, astgrep). A cd/cargo/run
+  chain and a last request go through without the skip phrase, since retry cannot
+  rebuild them. reply::is_edit_chain in reply.rs;
+  main_for_dispatching_a_parsed_reply.rs.
+- Done: Session.must_retry is raised only when zapgui kept a retry record, a Failed
+  report starting "zap: nothing was written.". After a parse error, an empty chain
+  or a socket failure the flag stays off and the model can resend the chain.
+  main_for_handling_a_zap_socket_result.rs.
+- Done: the harness appends zapgui's To fix paragraph (the retry shape, with the
+  failed step numbers) to any error report naming steps that lacks it, so chains of
+  three steps or fewer, which zapgui leaves hintless, are explained too.
+- Done: the system prompt in the config folder has a retry example. turn_flow.md
+  updated.
+- Left: not compiled or run.
+
+### 2026-12-15: Reply scroll is faster, and a selection survives a scroll
+
+- Done: the reply scroll area in reply_area.rs runs wheel_scroll_multiplier
+  vec2(1.0, 2.0).
+- Done: reply prose, code blocks, the memory card and quoted user messages draw
+  through selectable_label in reply_text.rs, which calls egui's
+  LabelSelectionState::label_text_selection every frame, off screen included.
+  Label::ui only does so when ui.is_rect_visible, and egui's selection state
+  deselects when a pass doesn't see both ends of the selection, so dragging past
+  the clip rect killed it. ui.md updated.
+- Left: not compiled or seen running.
+
+### 2026-12-15: The memory correction says what to fix
+- Done: the auto-sent memory correction now reads "Format error: <reason>. Try again with
+  the same reply, adding a valid memory section; you do not need to reuse the memory
+  text from the rejected reply." main_for_dispatching_a_parsed_reply.rs; turn_flow.md
+  and the earlier log entry updated. An earlier chain with this wording never applied.
+- Left: not compiled or run.
+
+### 2026-12-15: The resting tab's red mark sits under its name
+- Done: the waiting tab's mark is a 2 px red line inside the tab, as wide as the name
+  button's rect and 4 px above the tab's bottom edge so it clears the selected tab's
+  bottom line, instead of a line down the tab's left edge. tabs.rs; ui.md updated.
+- Left: not compiled or seen running.
+
 ### 2026-12-15: Ctrl+E asks for one thing at a time, rephrase is tagged
 
 - Done: Ctrl+E sends [one thing at a time], and Ctrl+W now sends [rephrase]
@@ -87,8 +145,9 @@ Known gaps:
   when the memory check fails, so it no longer routes through the format correction,
   which asked for a text-only reply and threw the work away.
 - Done: the dispatcher sends the reason as a plain user message labelled "memory
-  correction": "<reason>. format error. try again, though no need to copy paste the
-  memory part." It counts on its own counter, memory_error_count, and
+  correction": "Format error: <reason>. Try again with the same reply, adding a valid
+  memory section; you do not need to reuse the memory text from the rejected reply."
+  It counts on its own counter, memory_error_count, and
   MEMORY_ERROR_CAP is 2: one retry, then a red message and the chain waits.
 - Done: reply.rs tests expect MemoryError for the memory failures, and two block-format
   tests carry a memory section so they still test the block. turn_flow.md and

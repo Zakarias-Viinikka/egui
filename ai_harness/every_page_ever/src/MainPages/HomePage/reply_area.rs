@@ -3,7 +3,9 @@
 use app_core::controller::Controller;
 use eframe::egui;
 
-use super::reply_text::{draw_assistant_head, draw_reply_text, draw_sent_chips};
+use super::reply_text::{
+    draw_assistant_head, draw_reply_text, draw_sent_chips, selectable_label,
+};
 use super::state::HomePageState;
 use crate::ReusableComponents::theme;
 
@@ -129,6 +131,9 @@ pub(super) fn draw_reply(ui: &mut egui::Ui, state: &mut HomePageState, controlle
             .id_salt("main_reply_scroll")
             .auto_shrink([false, false])
             .stick_to_bottom(true)
+            // Twice the normal wheel step: one notch of the wheel barely
+            // moves a long reply.
+            .wheel_scroll_multiplier(egui::vec2(1.0, 2.0))
             .show(ui, |ui| {
                 egui::Frame::NONE
                     .inner_margin(egui::Margin {
@@ -203,6 +208,79 @@ fn draw_stage(
     draw_assistant_head(ui, state, "assistant", controller.reply());
     ui.add_space(6.0);
     draw_reply_text(ui, controller.reply());
+    draw_subagent_cards(ui, controller);
+}
+
+/// The subagent cards under the live reply, one per subagent this chat has
+/// started. They sit in the reply's own flow, drawn in the blue-grey that
+/// marks a subagent as its own kind of block; each shows the subagent's
+/// last reply and the deliberate replies it sent back.
+fn draw_subagent_cards(ui: &mut egui::Ui, controller: &Controller) {
+    let subs = controller.subagents_of_active();
+    if subs.is_empty() {
+        return;
+    }
+    ui.add_space(16.0);
+    for sub in &subs {
+        theme::subagent_card().show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            egui::Frame::NONE
+                .fill(theme::SUBAGENT_BG)
+                .inner_margin(egui::Margin::symmetric(8, 5))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    let title = if sub.busy {
+                        format!(
+                            "subagent {} · running {}",
+                            sub.id,
+                            theme::running_dots(ui.ctx())
+                        )
+                    } else {
+                        format!("subagent {}", sub.id)
+                    };
+                    theme::caption(ui, &title, theme::SUBAGENT);
+                });
+            ui.separator();
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    egui::ScrollArea::vertical()
+                        .id_salt(("subagent_card", &sub.id))
+                        .max_height(220.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            if sub.reply.is_empty() && sub.deliberate.is_empty() {
+                                let size = theme::small_size(ui);
+                                ui.label(
+                                    egui::RichText::new("no reply yet")
+                                        .size(size)
+                                        .color(theme::FAINT)
+                                        .italics(),
+                                );
+                            } else if !sub.reply.is_empty() {
+                                draw_reply_text(ui, &sub.reply);
+                            }
+                            for d in &sub.deliberate {
+                                ui.add_space(6.0);
+                                theme::caption(ui, "deliberate reply", theme::SUBAGENT);
+                                ui.add_space(2.0);
+                                let size = theme::small_size(ui);
+                                selectable_label(
+                                    ui,
+                                    egui::Label::new(
+                                        egui::RichText::new(d.as_str())
+                                            .size(size)
+                                            .color(theme::DIM),
+                                    )
+                                    .wrap_mode(egui::TextWrapMode::Wrap),
+                                );
+                            }
+                        });
+                });
+        });
+        ui.add_space(6.0);
+    }
 }
 
 /// A message as a quote: a line down its left edge and the text beside it.
@@ -219,7 +297,8 @@ pub(super) fn draw_quote(ui: &mut egui::Ui, text: &str, dashed: bool) {
             bottom: 4,
         })
         .show(ui, |ui| {
-            ui.add(
+            selectable_label(
+                ui,
                 egui::Label::new(
                     egui::RichText::new(text)
                         .size(size)

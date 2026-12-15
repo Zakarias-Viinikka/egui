@@ -2,7 +2,7 @@
 
 Every model reply is either text alone, or a header followed by exactly one block
 followed by an optional footer. The block is one of shell, zap,
-propose-pre-approval, list-pre-approvals, websearch.
+propose-pre-approval, list-pre-approvals, websearch, subagent start, subagent talk.
 
 Anything else is a format error: two blocks, an unclosed block, mismatched markers.
 
@@ -41,6 +41,24 @@ its own line again. A shell block is the same shape with the shell marker.
 
 Keep the markers as constants in one place so they are easy to change.
 
+## Subagent blocks and deliberate replies
+
+A subagent block is the only one with its own number on the closing line:
+<subagent start N> or <subagent talk N> alone on its line opens it, and
+<subagent end N> alone on its line with the same N closes it. The body is the
+task (start) or the message (talk). A mismatched number, a missing end, an empty
+body or more than one pair is a format error. The two lines are ordinary tagged
+lines like <websearch>, and a header and footer around the pair are kept as for
+any other block.
+
+A subagent can write a deliberate reply to the chat that started it: the literal
+tag <deliberate reply> alone on a line, the text, then the tag alone on a line
+again. It may write several, alongside text or a block, and an odd number of
+tags is a format error. The parser pulls the sections out and strips them before
+looking for blocks, so the rest of the reply parses as usual and the card shows
+only the rest; the saved reply keeps the sections. Each section's text reaches
+the parent as a user message labelled with the subagent's number.
+
 ## Block bodies
 
 A propose-pre-approval block carries one shell command: the body is the exact command
@@ -71,8 +89,8 @@ turn_flow.md.
 ## Classification
 
 The parser returns a struct with an optional header, one of Text, Zap, Shell,
-ProposePreApprove, ListPreApprovals, WebSearch, MemoryError, FormatError, and an optional
-footer. MemoryError is a reply rejected only for its memory section; it is checked before
+ProposePreApprove, ListPreApprovals, WebSearch, SubagentStart, SubagentTalk,
+MemoryError, FormatError, and an optional footer. MemoryError is a reply rejected only for its memory section; it is checked before
 the block markers are looked for.
 
 Zap blocks are further classified as read or not-a-read by reply.rs is_read: every

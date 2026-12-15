@@ -68,6 +68,10 @@ impl Controller {
                     })
                     .unwrap_or_default();
                 self.save_session(chat_id);
+                // A subagent's deliberate replies go to the chat that
+                // started it, whether or not the rest of the reply is text
+                // or a block.
+                self.deliver_deliberate_replies(chat_id);
                 // The model's tool-call token is not an answer and not this
                 // app's business, so a reply carrying it is dropped before the
                 // parser sees it. Only the reasoning it produced is kept.
