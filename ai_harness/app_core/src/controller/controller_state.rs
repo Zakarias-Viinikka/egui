@@ -55,6 +55,9 @@ pub struct Controller {
     pub(crate) socket_chain: Option<String>,
     /// Chains waiting for the socket, in arrival order.
     pub(crate) zap_queue: Vec<(String, String)>,
+    /// Counters of the model's slips, loaded from the config folder and
+    /// saved on every bump.
+    pub(crate) error_stats: crate::error_stats::ErrorStats,
     /// Whether the app's window has the focus. The UI updates it every
     /// frame; app_core can't ask egui. Starts true so nothing pops up
     /// before the first frame has been drawn.
@@ -88,6 +91,7 @@ impl Controller {
             search_rx,
             socket_chain: None,
             zap_queue: Vec::new(),
+            error_stats: crate::error_stats::ErrorStats::load(),
             app_focused: true,
         };
         let mut controller = controller;

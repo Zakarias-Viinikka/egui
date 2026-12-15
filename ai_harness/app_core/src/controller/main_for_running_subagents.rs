@@ -34,14 +34,17 @@ impl Controller {
     pub(crate) fn talk_to_subagent(&mut self, parent_id: &str, subagent_id: &str, text: String) {
         match self.find_subagent(parent_id, subagent_id) {
             Some(id) => self.send_to_subagent(&id, text),
-            None => self.send_internal(
-                parent_id,
-                format!(
-                    "no subagent {subagent_id}. start one with a subagent start block first."
-                ),
-                Some("subagent missing".to_string()),
-                Vec::new(),
-            ),
+            None => {
+                self.bump_error(crate::error_stats::MISSING_SUBAGENT);
+                self.send_internal(
+                    parent_id,
+                    format!(
+                        "no subagent {subagent_id}. start one with a subagent start block first."
+                    ),
+                    Some("subagent missing".to_string()),
+                    Vec::new(),
+                );
+            }
         }
     }
 

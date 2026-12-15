@@ -60,6 +60,14 @@ the two could settle at nothing. Sizing the floor to the box means the box alway
 fits and no gap is left under it. Top to bottom: red status
 line, storage error, shell output (or the running shell), pending block, zap-running
 spinner, held note, Stop button (while busy), chatbox.
+## Error stats window
+The settings window's error stats button opens a small window listing one row per kind
+of model slip (format error, memory error, zap error, unreadable block, retry gate
+refused, empty reply, failed output, read chain cap, shell error, web search failed,
+missing subagent), the count at the right of each row, highest first, with the total
+and the file the counters are saved in under a hairline. Nothing shows until a slip
+has been counted.
+
 ## Subagents
 A subagent's cards sit under the live reply, one blue-grey card per subagent the
 chat in front has started, in the order they were started. The head names it

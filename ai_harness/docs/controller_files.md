@@ -23,6 +23,7 @@ actions_on_ file rather than growing an existing one.
 | main_for_running_a_web_search.rs | The websearch block: start_web_search, handle_web_search_result, stop_web_search_of. |
 | main_for_stopping_current_work.rs | stop_streaming, stop_streaming_of, stop. |
 | actions_on_settings.rs | Reading and saving the two API keys, the system prompt and the font size. |
+| actions_on_error_stats.rs | bump_error, the error stats list and its file location. |
 | actions_on_shell_output.rs | dismiss_shell_output, send_shell_output. |
 | actions_on_pre_approved_commands.rs | The per-chat pre-approved command list and removing an entry. |
 | poll/mod.rs | poll, which drains the three channels once per frame and then checks every tab's shell. |

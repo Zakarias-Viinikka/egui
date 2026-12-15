@@ -55,6 +55,7 @@ impl Controller {
                             "{READ_CHAIN_CAP} reads in a row. Waiting for you; Continue lets it go on."
                         ));
                     });
+                    self.bump_error(crate::error_stats::READ_CHAIN_CAP);
                 }
             }
             Reply::Zap(block) => {
@@ -184,6 +185,7 @@ impl Controller {
                             self.with_session(&chat_id, |session| {
                                 session.shell_auto_send = false;
                             });
+                            self.bump_error(crate::error_stats::SHELL_ERROR);
                             self.send_internal(
                                 &chat_id,
                                 format!("shell error: {e}"),
@@ -212,6 +214,7 @@ impl Controller {
                     self.notify_if_not_visible(&chat_id, "the model is waiting for your reply");
                 }
                 if is_reasoning_only {
+                    self.bump_error(crate::error_stats::EMPTY_REPLY);
                     let count = self
                         .with_session(&chat_id, |session| {
                             session.empty_reply_count += 1;
@@ -250,6 +253,7 @@ impl Controller {
             }
             Reply::FormatError(e) => {
                 self.clear_pending(&chat_id);
+                self.bump_error(crate::error_stats::FORMAT_ERROR);
                 let count = self
                     .with_session(&chat_id, |session| {
                         session.format_error_count += 1;
@@ -276,6 +280,7 @@ impl Controller {
             }
             Reply::MemoryError(e) => {
                 self.clear_pending(&chat_id);
+                self.bump_error(crate::error_stats::MEMORY_ERROR);
                 let count = self
                     .with_session(&chat_id, |session| {
                         session.memory_error_count += 1;

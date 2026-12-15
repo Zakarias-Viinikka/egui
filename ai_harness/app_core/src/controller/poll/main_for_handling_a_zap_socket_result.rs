@@ -73,6 +73,17 @@ impl Controller {
             text
         };
         if is_error {
+            // The harness's own refusals go through here as Failed reports
+            // too, so they get their own counters rather than reading as
+            // zapgui errors.
+            let stat = if text.contains("this block did not run: the last zap reported an error") {
+                crate::error_stats::RETRY_GATE_REFUSED
+            } else if text.contains("the harness could not parse this block") {
+                crate::error_stats::UNREADABLE_BLOCK
+            } else {
+                crate::error_stats::ZAP_ERROR
+            };
+            self.bump_error(stat);
             let count = self
                 .with_session(chat_id, |session| {
                     session.zap_error_count += 1;

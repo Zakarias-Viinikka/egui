@@ -64,6 +64,7 @@ impl Controller {
                         });
                     }
                     Err(e) => {
+                        self.bump_error(crate::error_stats::SHELL_ERROR);
                         self.with_session(&chat_id, |session| {
                             session.shell_output = Some(format!("shell error: {e}"));
                         });

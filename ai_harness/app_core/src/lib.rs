@@ -18,3 +18,4 @@ pub mod zap_read_copied_from_zapcli;
 pub mod zap_whitelist_copied_from_zapgui;
 pub mod shell;
 pub mod tavily;
+pub mod error_stats;

@@ -50,6 +50,19 @@ Known gaps:
   chat that was in front. Closing a tab that is working is refused.
 ## Log
 
+### 2026-12-15: Error counters and a stats window in settings
+
+- Done: app_core/src/error_stats.rs holds one counter per kind of model slip
+  (format error, memory error, zap error, unreadable block, retry gate refused,
+  empty reply, failed output, read chain cap, shell error, web search failed,
+  missing subagent), saved as error_stats.json in the config folder. The
+  Controller bumps the right one at each dispatch, socket result, failed output,
+  shell spawn failure and search failure site; actions_on_error_stats.rs has the
+  bump and the sorted list.
+- Done: the settings window has an error stats button opening a window listing
+  each kind with its count, highest first, and the total. Modals/settings.rs.
+- Left: not compiled or seen running.
+
 ### 2026-12-15: Subagents
 
 - Done: a model can start and message subagent chats. Reply::SubagentStart and

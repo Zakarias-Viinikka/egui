@@ -12,6 +12,7 @@
 //! - actions_on_*: small verbs on the current tab.
 //! - poll/: what runs once per frame.
 
+mod actions_on_error_stats;
 mod actions_on_pre_approved_commands;
 mod actions_on_settings;
 mod actions_on_shell_output;

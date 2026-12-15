@@ -81,6 +81,7 @@ impl Controller {
             }
             Err(e) => {
                 let message = format!("web search failed: {e}");
+                self.bump_error(crate::error_stats::WEB_SEARCH_FAILED);
                 crate::log::note("handle_web_search_result", &message);
                 self.with_session(chat_id, |session| {
                     session.status = Status::Failed(message);

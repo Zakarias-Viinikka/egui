@@ -154,6 +154,7 @@ impl Controller {
     /// Counted like an empty reply, so a model that keeps emitting the token
     /// stops after the same cap instead of looping forever.
     pub(crate) fn handle_failed_output(&mut self, chat_id: &str) {
+        self.bump_error(crate::error_stats::FAILED_OUTPUT);
         let count = self
             .with_session(chat_id, |session| {
                 session.empty_reply_count += 1;

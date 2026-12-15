@@ -15,6 +15,8 @@ pub struct SettingsModal {
     font_loaded: bool,
     /// (is_error, text)
     message: Option<(bool, String)>,
+    /// The error stats window, opened from the stats button.
+    stats_open: bool,
 }
 
 impl SettingsModal {
@@ -28,6 +30,7 @@ impl SettingsModal {
     }
 
     pub fn draw(&mut self, ctx: &egui::Context, controller: &mut Controller) {
+        self.draw_stats(ctx, controller);
         if !self.open {
             return;
         }
@@ -242,6 +245,9 @@ impl SettingsModal {
                 ui.separator();
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
+                    if settings_button(ui, "error stats", theme::SUBAGENT).clicked() {
+                        self.stats_open = true;
+                    }
                     ui.with_layout(
                         egui::Layout::right_to_left(egui::Align::Center),
                         |ui| {
@@ -259,6 +265,68 @@ impl SettingsModal {
             self.key_input.clear();
             self.tavily_input.clear();
         }
+    }
+}
+
+impl SettingsModal {
+    /// The stats window: one row per kind of slip, highest count first.
+    fn draw_stats(&mut self, ctx: &egui::Context, controller: &Controller) {
+        if !self.stats_open {
+            return;
+        }
+        let mut open = true;
+        let title_size = ctx
+            .style_of(egui::Theme::Dark)
+            .text_styles
+            .get(&egui::TextStyle::Body)
+            .map(|font| font.size)
+            .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT)
+            * 0.72;
+        let title = egui::RichText::new("ERROR STATS")
+            .size(title_size)
+            .extra_letter_spacing(title_size * 0.16)
+            .color(theme::DIM);
+        egui::Window::new(title)
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                let rows = controller.error_stats();
+                if rows.is_empty() {
+                    settings_note(ui, "nothing counted yet.");
+                } else {
+                    let size = theme::small_size(ui);
+                    let width = 220.0;
+                    ui.set_min_width(width);
+                    for (kind, n) in &rows {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(kind).size(size).color(theme::FG),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        egui::RichText::new(n.to_string())
+                                            .size(size)
+                                            .color(theme::SUBAGENT),
+                                    );
+                                },
+                            );
+                        });
+                    }
+                    let total: u32 = rows.iter().map(|(_, n)| *n).sum();
+                    ui.separator();
+                    settings_note(ui, &format!("total: {total}"));
+                }
+                ui.add_space(4.0);
+                settings_note(
+                    ui,
+                    &format!("Saved in {}", controller.error_stats_location()),
+                );
+            });
+        self.stats_open = open;
     }
 }
 
