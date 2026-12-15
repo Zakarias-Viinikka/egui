@@ -119,7 +119,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Contr
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE.fill(theme::BG))
         .show(ui, |ui| {
-            draw_tab_bar(ui, controller);
+            draw_tab_bar(ui, state, controller);
             draw_main(ui, state, controller);
         });
 

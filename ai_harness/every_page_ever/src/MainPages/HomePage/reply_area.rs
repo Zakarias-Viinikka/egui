@@ -86,6 +86,20 @@ pub(super) fn draw_top_row(ui: &mut egui::Ui, state: &mut HomePageState, control
                 {
                     controller.regenerate_last_reply();
                 }
+                ui.label(
+                    egui::RichText::new("|")
+                        .size(theme::small_size(ui))
+                        .color(theme::FAINT),
+                );
+                let can_handover = !controller.is_busy() && !controller.turns().is_empty();
+                if hover_link(ui, "context handover", theme::DIM, can_handover)
+                    .on_hover_text(
+                        "Asks the model for a handover prompt to paste into a fresh chat. The reply is copied.",
+                    )
+                    .clicked()
+                {
+                    controller.request_context_handover();
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let n = controller.turns().len();
                     let size = theme::small_size(ui);

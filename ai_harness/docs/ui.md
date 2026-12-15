@@ -14,6 +14,10 @@ front also draws), the tab in front and an empty new chat included; a working ta
 mark. A subagent's tab takes no mark either once the subagent has sent its parent a
 deliberate reply: it is waiting on the parent, not the user. The x closes
 the tab and leaves the chat saved; the sidebar still lists it.
+A tab can be dragged left or right along the row to change its place: a press that
+moves past a few pixels becomes a drag, a vertical line marks the slot under the
+pointer, and letting go keeps that order until the app closes (tab order is not saved,
+like which tabs are open). A drag does not also select or close the tab.
 Each tab keeps its own chatbox text, chips, open history view, deny reason and preview
 windows, so switching tabs never carries half-typed text into another chat. The sidebar's
 New chat + opens a new tab, and selecting a chat from the sidebar brings up its tab, or
@@ -36,10 +40,13 @@ is empty and there is no chatbox until New chat + or Ctrl+N.
   among their own parent's subagents, never across parents, and a new chat lands on
   top. The order is saved with the chat (a `sort_order` on the chat file) and survives
   a restart.
-- **Main pane:** shows only the latest turn. Top right: Copy reply, Regenerate and a weak
-  label reading context: N turns. Regenerate asks the model to redo its last reply: the
-  turn stays and only its
-  reply is streamed again. It is disabled while the app is busy and when there are no turns.
+- **Main pane:** shows only the latest turn. Top right: Copy reply, Regenerate, Context
+  handover and a weak label reading context: N turns. Regenerate asks the model to redo its
+  last reply: the turn stays and only its reply is streamed again. It is disabled while the
+  app is busy and when there are no turns. Context handover asks the model for a handover
+  and, when the plain-text reply comes back, opens a new chat named after this one with
+  " - new" on the end and sends the handover there as its first message; it is disabled
+  the same way. See turn_flow.md.
   The reply scroll area fills the space above the bottom panel. It follows the
   reply as it streams and keeps following until the user scrolls up; scrolling back
   down puts it back on as soon as the view is within a line of the end, rather than

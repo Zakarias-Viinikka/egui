@@ -1,6 +1,44 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-15: Tabs drag to reorder
+
+- Done: open tabs in the top row can be dragged left or right to change their
+  order. tabs.rs tracks the press in HomePageState.tab_press, starts a drag
+  past 6 px (dragging_tab), draws a vertical line at the drop slot, and on
+  release calls Controller::reorder_tabs (main_for_managing_chats.rs). The
+  releasing click does not switch or close the tab. Order lives in memory
+  only. ui.md updated.
+- Left: not compiled or run.
+
+### 2026-12-15: Retry wording fixed in the prompt and the hint
+
+- Done: the prompt's Retry section and with_retry_hint_if_missing in
+  main_for_handling_a_zap_socket_result.rs both said retry re-runs the
+  entire chain from step 1. They now say steps that already applied never
+  rerun, bare step numbers select a subset with no body needed, a body
+  after the first newline supplies replacements one per number, and
+  `retry -N` drops a step. The prompt also mentions `@<id>`, which the
+  harness inserts. Found by subagent 15.
+- Left: not compiled or run.
+
+### 2026-12-15: Context handover button
+
+- Done: a Context handover link sits after Regenerate in the main pane's
+  top row. Clicking it sends one app-written user message labelled "context
+  handover request" (main_for_context_handover.rs, request_context_handover)
+  asking the model for a handover: work left, what is hard to learn, files
+  to read first. The reply is saved as a turn; when it is plain text (not
+  a memory or format error), Done calls start_handover_chat, which opens a
+  new chat named "<old> - new" in front and sends the handover there as its
+  first message, labelled "context handover", with the memory stripped.
+  Disabled while busy or with no turns. Also this session: tabs drag to
+  reorder (reorder_tabs, tabs.rs), the | between regenerate and look
+  handover, and the retry wording fixed in the prompt and the hint.
+  ui.md, turn_flow.md, controller_files.md updated.
+- Also: the prompt in the config folder now says g means go/start/continue.
+- Left: not compiled or run.
+
 ### 2026-12-15: Sidebar chat rows drag to reorder
 - Done: a row can be dragged up or down in the sidebar to change its place, with a 2px
   line marking the slot under the pointer. Only rows under the same parent reorder, so a

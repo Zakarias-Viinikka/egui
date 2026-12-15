@@ -304,6 +304,19 @@ impl Controller {
         }
     }
 
+    /// Puts the open tabs in the order given. A tab not named keeps its
+    /// place at the end, in the order it had.
+    pub fn reorder_tabs(&mut self, ids: &[String]) {
+        let mut ordered: Vec<Session> = Vec::with_capacity(self.sessions.len());
+        for id in ids {
+            if let Some(index) = self.sessions.iter().position(|s| s.id() == id) {
+                ordered.push(self.sessions.remove(index));
+            }
+        }
+        ordered.append(&mut self.sessions);
+        self.sessions = ordered;
+    }
+
     /// Drops every turn after `index`, so `index` becomes the chat's last
     /// turn. Used to re-anchor a conversation at a point before the model
     /// went wrong: the full history is sent on every request, so the

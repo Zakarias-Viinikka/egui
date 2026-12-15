@@ -204,7 +204,7 @@ fn with_retry_hint_if_missing(mut text: String, retry_id: Option<&str>) -> Strin
         None => nums.join(" "),
     };
     text.push_str(&format!(
-        " To fix: send `retry {target}` followed by one corrected step body per number, in that order, written like a normal chain step. retry re-runs the ENTIRE chain from step 1, not just the failed steps: the numbered slots use your new bodies and every other step runs again with its original body, so do not resend the steps that were fine. If a step is already done elsewhere and must not run again, `retry -N` re-runs the entire chain and skips only step N (no body, and several allowed: `retry -2 -5`)."
+        " To fix: send `retry {target}` followed by one corrected step body per number, in that order, written like a normal chain step. Step numbers are 1-based; the numbered steps use your new bodies and every other step that did not apply runs again with its original body, so do not resend the steps that were fine. Steps that already applied never rerun. If a step is already done elsewhere and must not run again, `retry -N` drops step N (no body, and several allowed: `retry -2 -5`)."
     ));
     text
 }

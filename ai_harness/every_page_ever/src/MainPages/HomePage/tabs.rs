@@ -4,6 +4,7 @@ use app_core::controller::Controller;
 use eframe::egui;
 
 use super::shorten::shorten;
+use super::state::HomePageState;
 use crate::ReusableComponents::theme;
 
 /// One button per open chat, the one in front marked, each with an x to
@@ -17,10 +18,19 @@ use crate::ReusableComponents::theme;
 /// carries a red line under its name that says so. The strip wraps rather than running
 /// off the right edge, since there is no way to reach a tab that isn't
 /// drawn.
-pub(super) fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
+pub(super) fn draw_tab_bar(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Controller) {
     let tabs = controller.tabs();
     let mut switch_to: Option<String> = None;
     let mut close: Option<String> = None;
+    let mut cell_rects: Vec<(String, egui::Rect)> = Vec::new();
+    let (pointer_pos, primary_pressed, primary_down, primary_released) = ui.input(|i| {
+        (
+            i.pointer.interact_pos(),
+            i.pointer.primary_pressed(),
+            i.pointer.primary_down(),
+            i.pointer.any_released(),
+        )
+    });
     let size = theme::small_size(ui);
     let bar = egui::Frame::NONE.fill(theme::BG).show(ui, |ui| {
         // Cells touch, so the hairline between two tabs is their shared edge.
@@ -85,6 +95,10 @@ pub(super) fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
                     })
                     .response;
                 let rect = cell.rect;
+                cell_rects.push((tab.id.clone(), rect));
+                if primary_pressed && pointer_pos.is_some_and(|pos| rect.contains(pos)) {
+                    state.tab_press = Some((tab.id.clone(), pointer_pos.unwrap_or(pos2_zero())));
+                }
                 let painter = ui.painter();
                 painter.vline(
                     rect.right(),
@@ -135,10 +149,70 @@ pub(super) fn draw_tab_bar(ui: &mut egui::Ui, controller: &mut Controller) {
         rect.bottom(),
         egui::Stroke::new(1.0, theme::LINE),
     );
+    // A press on a tab that moves starts a drag, a press that stays is the
+    // tab's own click (handled above through the name button). The drag runs
+    // here, after the tabs are drawn, so the drop line goes over them.
+    if !primary_down {
+        state.tab_press = None;
+    }
+    if state.dragging_tab.is_none() {
+        if let (Some((id, start)), Some(pos)) = (state.tab_press.clone(), pointer_pos) {
+            if primary_down && (pos - start).length() > 6.0 {
+                state.dragging_tab = Some(id);
+            }
+        }
+    }
+    if let Some(dragged_id) = state.dragging_tab.clone() {
+        // The click that ended the drag must not also switch or close.
+        switch_to = None;
+        close = None;
+        if let Some(pos) = pointer_pos {
+            let others: Vec<&app_core::controller::TabEntry> = tabs
+                .iter()
+                .filter(|t| t.id != dragged_id)
+                .collect();
+            let rect_of = |id: &str| -> Option<egui::Rect> {
+                cell_rects.iter().find_map(|(cid, r)| (cid == id).then_some(*r))
+            };
+            let slot = others
+                .iter()
+                .position(|t| rect_of(&t.id).is_some_and(|r| pos.x < r.center().x))
+                .unwrap_or(others.len());
+            let mut new_order: Vec<String> = others.iter().map(|t| t.id.clone()).collect();
+            new_order.insert(slot, dragged_id.clone());
+            let x = match others.get(slot) {
+                Some(next) => rect_of(&next.id).map(|r| r.left()),
+                None => others.last().and_then(|last| rect_of(&last.id)).map(|r| r.right()),
+            };
+            if let Some(x) = x {
+                ui.painter().vline(
+                    x,
+                    rect.y_range(),
+                    egui::Stroke::new(2.0, theme::FG),
+                );
+            }
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            if primary_released {
+                state.dragging_tab = None;
+                state.tab_press = None;
+                let old_order: Vec<String> = tabs.iter().map(|t| t.id.clone()).collect();
+                if new_order != old_order {
+                    controller.reorder_tabs(&new_order);
+                }
+            }
+        } else if primary_released {
+            state.dragging_tab = None;
+            state.tab_press = None;
+        }
+    }
     if let Some(id) = close {
         controller.close_tab(&id);
     }
     if let Some(id) = switch_to {
         controller.select_chat(&id);
     }
+}
+
+fn pos2_zero() -> egui::Pos2 {
+    egui::pos2(0.0, 0.0)
 }

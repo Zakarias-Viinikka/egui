@@ -57,6 +57,9 @@ pub struct Session {
     pub read_count: u32,
     pub zap_error_count: u32,
     pub empty_reply_count: u32,
+    /// The context handover ask went out and no plain-text reply has come
+    /// back yet. While set, the reply that answers it opens the new chat.
+    pub handover_pending: bool,
 }
 
 impl Session {
@@ -94,6 +97,7 @@ impl Session {
             read_count: 0,
             zap_error_count: 0,
             empty_reply_count: 0,
+            handover_pending: false,
         };
         session.show_latest_turn();
         session

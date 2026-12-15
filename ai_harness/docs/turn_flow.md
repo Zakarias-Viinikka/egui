@@ -236,6 +236,19 @@ again, so the history the model is sent is the same up to that point and the tur
 does not grow. It does nothing while the app is busy. A held note is left alone: nothing is
 being sent that it could ride along with.
 
+## Context handover
+The Context handover button in the main pane's top row sends one app-written user
+message labelled "context handover request": it asks the model for a handover to paste
+into a fresh chat — what work is left, what is hard to learn by itself, and which files
+the fresh chat should read first. The ask is plain text only. The reply is saved as a
+turn like any other and carries its memory section as usual. When a plain-text reply
+comes back (not a memory or format error), the app opens a new chat named after the
+current one with " - new" on the end, in a tab of its own in front, and sends the
+handover there as its first message, labelled "context handover", with the memory
+section stripped. The ask's own turn stays in the old chat. It does nothing while the
+app is busy and when there are no turns. A held note, if any, rides along with the ask
+like with any send.
+
 ## Continue
 Sends "continue" and resets every counter.
 ## Counters

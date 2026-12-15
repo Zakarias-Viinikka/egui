@@ -4,6 +4,8 @@
 //! Every field is `pub(super)` because the sibling modules under HomePage are
 //! the only things that read them, and they are one module tree.
 
+use eframe::egui;
+
 use crate::Modals::settings::SettingsModal;
 
 pub(super) struct RenameState {
@@ -20,6 +22,11 @@ pub struct HomePageState {
     /// The chat row being dragged in the sidebar. None when no drag is in
     /// flight; cleared on drop or when the row goes away mid-drag.
     pub(super) dragging_chat: Option<String>,
+    /// The tab being dragged in the tab bar, and where the press that
+    /// started it landed: a press that moves becomes a drag, a press that
+    /// stays is the tab's own click.
+    pub(super) dragging_tab: Option<String>,
+    pub(super) tab_press: Option<(String, egui::Pos2)>,
     pub(super) focus_chatbox: bool,
     pub(super) viewing_turn: Option<usize>,
     /// Turns whose app-written message is opened in the history view. A turn
