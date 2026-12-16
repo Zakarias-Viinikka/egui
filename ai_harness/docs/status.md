@@ -1,6 +1,52 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-16: The composer blends into the page, the side columns fade
+- Done: the bottom dock and the chatbox frame both fill with theme::BG, so the composer
+  sits on the same colour the reply is drawn on. A soft shadow (offset left 8, down 4,
+  blur 16, black at 96 alpha) shows along the box's left and bottom only. The Stop button
+  is indented a tenth of the dock so it lines up with the chatbox's left edge. view.rs
+  paints a vertical gradient behind each side panel: chats from PANEL at the top to BG at
+  the bottom, turns from BG at the top to PANEL at the bottom. The turn rows' hover
+  tooltip with the message text is gone. theme::ZAP is the light blue. install_fonts in
+  app/src/egui_main.rs pushes system Noto fallback fonts. Code cards in reply_text.rs are
+  four fifths of the pane wide. ui.md updated.
+- Left: built by the user and looks right.
+### 2026-12-16: The chatbox layout fixed
+- Done: chatbox.rs lays the card out in its own top-down child ui four fifths of the
+  dock wide and centred, so contents start top-left and the hint separator is
+  horizontal; the text region is given CHATBOX_MAX_HEIGHT so the scroll area sees the
+  room it needs (the field is 8 rows again, not 64 pt); the send button sits in a column
+  beside the text at its bottom. The field fill is the only edge at rest, a 1 px LINE2
+  edge shows while focused; the hand-drawn top/bottom hairlines are gone.
+- Left: built by the user and looks right.
+### 2026-12-16: Context handover carries the subagents over
+
+- Done: start_handover_chat now takes the old chat's id and calls
+  adopt_subagents in main_for_running_subagents.rs, which moves every
+  subagent of the old chat under the new one: the open ones (in sessions or
+  subagents, saved or not), the saved ones that are not open (their files
+  rewritten), and the sidebar summaries. A deliberate reply parked in
+  subagent_inbox and a parent-awaiting mark in subagent_awaiting for the old
+  chat are re-addressed to the new one; a message queued for a subagent
+  needs nothing since it names only the subagent. The new chat's sidebar
+  shows the subagents and the model can talk to them by their numbers as
+  before. turn_flow.md updated.
+- Left: built by the user, all green. The memory file is per root chat, so
+  the new chat starts with a fresh memory file and the subagents share that
+  one from then on.
+### 2026-12-16: The chatbox takes the look of mock page4 variant B
+- Done: html/page4 is a new mock page built on page3 (links page3/style.css, adds its own
+  style.css and page.js). It adds paste cards (a small two-line card, click to preview)
+  in the transcript, composer and held note, and three switchable composer variants
+  (A prompt line, B single field with inline cards, C split with a send column).
+  Mock-only; nothing in the html folder ships.
+- Done: chatbox.rs is restyled to variant B. Rounded frame (8 px, edge brightens on
+  focus), pastes drawn as two-line cards (pasted / N chars) on one wrapping row with
+  click-to-preview on the body and an x to remove, a send button inside the field at the
+  right (same as Enter), and the hint under a hairline below with new wording.
+- Left: not compiled or run. The hint wording and send-button label are my picks; the
+  app has no file names for pastes, so a card's first line reads "pasted".
 ### 2026-12-16: The memory section is replaced by a per-chat memory markdown file
 
 - Done: no reply has to carry <memory> any more. reply.rs lost

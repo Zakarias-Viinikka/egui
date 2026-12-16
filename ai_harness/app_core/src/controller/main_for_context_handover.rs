@@ -41,17 +41,19 @@ impl Controller {
     }
 
     /// Opens a new chat named after the one the handover came from and sends
-    /// the handover as its first message. Called from the Done handler when a
-    /// plain-text reply answers the handover ask.
-    pub(crate) fn start_handover_chat(&mut self, handover: String) {
+    /// the handover as its first message. The old chat's subagents move
+    /// under the new chat, so the fresh chat keeps them. Called from the
+    /// Done handler when a plain-text reply answers the handover ask.
+    pub(crate) fn start_handover_chat(&mut self, parent_id: &str, handover: String) {
         let parent_name = self
-            .active_session()
+            .session(parent_id)
             .map(|s| s.chat.name.clone())
             .unwrap_or_default();
         let mut chat = Chat::new();
         chat.name = format!("{parent_name} - new");
         let id = chat.id.clone();
         self.sessions.push(Session::new(chat, false));
+        self.adopt_subagents(parent_id, &id);
         self.active = Some(id.clone());
         self.storage_error = None;
         self.save_open_tabs();

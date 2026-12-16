@@ -102,7 +102,7 @@ impl Controller {
                         session.handover_pending = false;
                     });
                     if is_final_text {
-                        self.start_handover_chat(reply);
+                        self.start_handover_chat(chat_id, reply);
                     }
                 }
             }

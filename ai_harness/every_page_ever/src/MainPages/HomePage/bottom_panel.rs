@@ -25,10 +25,11 @@ pub(super) fn draw_bottom_panel(
     // fall below. The floor is the chatbox's own height, so the box always has
     // room to draw in and no gap is left under it.
     let chatbox_height = chatbox_min_height(ui);
-    // The dock sits a shade lighter than the page, with a hairline along its
-    // top edge, so it reads as one strip under the reply.
+    // The dock sits on the page's own background, the same colour the reply
+    // is drawn on, with a hairline along its top edge, so the composer reads
+    // as part of the page rather than a strip of its own.
     let dock = egui::Frame::NONE
-        .fill(theme::PANEL)
+        .fill(theme::BG)
         .inner_margin(egui::Margin {
             left: 12,
             right: 12,
@@ -41,9 +42,10 @@ pub(super) fn draw_bottom_panel(
         .show_separator_line(false)
         .frame(egui::Frame::NONE)
         .show(ui, |ui| {
-            let top = ui.max_rect().top();
+            let panel_max = ui.max_rect();
+            let top = panel_max.top();
             ui.painter().hline(
-                ui.max_rect().x_range(),
+                panel_max.x_range(),
                 top,
                 egui::Stroke::new(1.0, theme::LINE2),
             );
@@ -148,7 +150,13 @@ pub(super) fn draw_bottom_panel(
                         }
                         if busy {
                             let size = theme::small_size(ui);
+                            // The chatbox is four fifths of the dock and sits
+                            // centred, so its left edge is a tenth of the
+                            // dock in from ours. Stop starts there too, so it
+                            // lines up with the box instead of the dock.
+                            let side = (ui.available_width() * 0.1).max(0.0);
                             ui.horizontal(|ui| {
+                                ui.add_space(side);
                                 let stop = egui::Button::new(
                                     egui::RichText::new("stop")
                                         .size(size)
@@ -163,7 +171,8 @@ pub(super) fn draw_bottom_panel(
                         }
                     });
 
-                match chatbox(ui, state, busy) {
+                let has_turns = !controller.turns().is_empty();
+                match chatbox(ui, state, busy, has_turns) {
                     ChatboxAction::None => {}
                     ChatboxAction::Hold(text, chips) => {
                         if let Some(chat_id) =

@@ -121,7 +121,6 @@ pub(super) fn draw_turn_list(
                     }
                     row_label(&mut row_ui, text);
                 }
-                response.clone().on_hover_text(turn.user.clone());
 
                 if response.clicked() {
                     // The latest turn is already what the main pane shows, so

@@ -16,11 +16,11 @@ actions_on_ file rather than growing an existing one.
 | pending_block.rs | put_pending, clear_pending, send_held_zap_report. The pending block itself lives on the chat; this is only the putting and taking. |
 | held_note.rs | Everything about text and chips held to ride along with a result: hold, take, clear, and append_approval_note which is the one place a send picks them up. |
 | main_for_sending_a_message_to_the_model.rs | send, send_with_chips, send_internal, regenerate_last_reply, start_stream, and build_api_messages. Every send goes through send_internal. |
-| main_for_context_handover.rs | The context handover: request_context_handover sends the ask, start_handover_chat opens the new "<old> - new" chat and sends the handover as its first message. |
+| main_for_context_handover.rs | The context handover: request_context_handover sends the ask, start_handover_chat opens the new "<old> - new" chat, moves the old chat's subagents under it (adopt_subagents) and sends the handover as its first message. |
 | main_for_handling_pending_approvals.rs | approve_pending, approve_pending_with_auto_send, deny_pending_with_reason. |
 | main_for_managing_chats.rs | new_chat, select_chat, close_tab, rename, delete, reset_chat_to_turn, the sidebar list and save_session. |
 | main_for_running_a_zap_chain.rs | Routing a zap block to zapgui, starting a chain, the socket queue. |
-| main_for_running_subagents.rs | Subagents: start, talk, the deliberate reply inbox, loading and unloading a parent's subagents, stop, and the subagent cards' view. |
+| main_for_running_subagents.rs | Subagents: start, talk, the deliberate reply inbox, loading and unloading a parent's subagents, adopting them onto a new parent chat, stop, and the subagent cards' view. |
 | main_for_running_a_web_search.rs | The websearch block: start_web_search, handle_web_search_result, stop_web_search_of. |
 | main_for_stopping_current_work.rs | stop_streaming, stop_streaming_of, stop. |
 | actions_on_settings.rs | Reading and saving the two API keys, the system prompt and the font size. |

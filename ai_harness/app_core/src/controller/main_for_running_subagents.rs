@@ -321,6 +321,62 @@ impl Controller {
         }
     }
 
+    /// Moves every subagent of `old_parent` under `new_parent`, in memory
+    /// and on disk, so a new chat can take over a chat's subagents. Anything
+    /// still in flight for the old parent (a deliberate reply waiting in the
+    /// inbox, or the parent waiting on a subagent) is re-addressed to the
+    /// new one. A message already queued for a subagent names only the
+    /// subagent, so it needs nothing.
+    pub(crate) fn adopt_subagents(&mut self, old_parent: &str, new_parent: &str) {
+        let kids: Vec<String> = self
+            .sessions
+            .iter()
+            .chain(self.subagents.iter())
+            .filter(|s| s.chat.parent.as_deref() == Some(old_parent))
+            .map(|s| s.chat.id.clone())
+            .collect();
+        for kid in kids {
+            let saved = match self.session_mut(&kid) {
+                Some(s) => {
+                    s.chat.parent = Some(new_parent.to_string());
+                    s.saved
+                }
+                None => continue,
+            };
+            if saved {
+                self.save_session(&kid);
+            } else if let Some(summary) = self.chats.iter_mut().find(|c| c.id == kid) {
+                summary.parent = Some(new_parent.to_string());
+            }
+        }
+        // A subagent that is saved but not open is moved on disk only.
+        for mut chat in crate::storage::children_of(old_parent) {
+            if self.session(&chat.id).is_some() {
+                continue;
+            }
+            chat.parent = Some(new_parent.to_string());
+            match crate::storage::save(&chat) {
+                Ok(()) => {
+                    if let Some(summary) = self.chats.iter_mut().find(|c| c.id == chat.id) {
+                        summary.parent = Some(new_parent.to_string());
+                    }
+                    self.storage_error = None;
+                }
+                Err(error) => self.storage_error = Some(error),
+            }
+        }
+        for (parent, _, _) in self.subagent_inbox.iter_mut() {
+            if parent == old_parent {
+                *parent = new_parent.to_string();
+            }
+        }
+        for (parent, _, _) in self.subagent_awaiting.iter_mut() {
+            if parent == old_parent {
+                *parent = new_parent.to_string();
+            }
+        }
+    }
+
     /// True while a chat or any subagent under it is working. Deleting a
     /// chat with a working subagent is refused the same as deleting a
     /// working chat.

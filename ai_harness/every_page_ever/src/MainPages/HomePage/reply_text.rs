@@ -132,8 +132,11 @@ fn draw_code_card(
         .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT);
     let mut frame = theme::card();
     frame.fill = fill;
+    // Four fifths of the pane, so the block reads as a block inside the
+    // reply rather than as a second pane.
+    let card_width = ui.available_width() * 0.8;
     let block = frame.show(ui, |ui| {
-        ui.set_min_width(ui.available_width());
+        ui.set_min_width(card_width);
         // The head strip: the block's name in the small spaced capitals the
         // structural labels use, and the copy button at its right end.
         theme::card_head_with_fill(ui, title, title_color, fill, |ui| {

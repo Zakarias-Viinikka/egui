@@ -12,6 +12,8 @@ const PASTE_CHIP_CHARS: usize = 1000;
 const CHATBOX_FONT_SCALE: f32 = 1.1;
 /// Rows the chatbox starts at, before it grows or scrolls.
 const CHATBOX_ROWS: usize = 8;
+/// The tallest the chatbox text gets before it scrolls.
+const CHATBOX_MAX_HEIGHT: f32 = 450.0;
 
 /// What the chatbox did with a press of Enter.
 pub(super) enum ChatboxAction {
@@ -41,6 +43,7 @@ pub(super) fn chatbox(
     ui: &mut egui::Ui,
     state: &mut HomePageState,
     busy: bool,
+    has_turns: bool,
 ) -> ChatboxAction {
     let id = egui::Id::new("chatbox_input");
     if state.focus_chatbox {
@@ -136,47 +139,129 @@ pub(super) fn chatbox(
         });
     }
 
-    // The composer is its own frame: a darker fill than the dock, a hairline
-    // border, and nothing rounded. It brightens its edge while it holds the
-    // caret, which is the only thing on the page that changes on focus.
+    // The composer sits on the page's own background, the same colour the
+    // reply is drawn on, so it reads as part of the page rather than a
+    // darker well in the dock. Soft corners, and an edge that only shows
+    // once the box holds the caret. Pastes sit on one wrapping row above
+    // the text, each a small two-line card; the send button sits inside the
+    // field at the right, and the hint runs under a hairline at the bottom.
+    // The box is four fifths of the dock and sits in the middle of it: the
+    // fill alone marks where it is, so at rest no border shows.
     let focused = ui.ctx().memory(|m| m.has_focus(id));
-    let mut frame = egui::Frame::NONE
-        .fill(theme::FIELD)
+    // The edge is one float wide all the time, but at rest it takes the
+    // field's own colour, so no border shows; it brightens to LINE2 while
+    // the box holds the caret. The width never changes, so nothing shifts
+    // on focus.
+    // A soft drop shadow under the box is what marks its edge at rest, now
+    // that the fill and the dock are the same colour. The blur reaches half
+    // its width past the rect on every side, so the shadow is shifted left
+    // by that much: the right edge then has none of it, and the left gets
+    // the full penumbra.
+    const SHADOW_BLUR: u8 = 16;
+    let shadow = egui::epaint::Shadow {
+        offset: [-(SHADOW_BLUR as i8) / 2, 4],
+        blur: SHADOW_BLUR,
+        spread: 0,
+        color: egui::Color32::from_black_alpha(96),
+    };
+    let frame = egui::Frame::NONE
+        .fill(theme::BG)
         .stroke(egui::Stroke::new(
             1.0,
-            if focused { theme::DIM } else { theme::LINE2 },
+            if focused { theme::LINE2 } else { theme::BG },
         ))
-        .inner_margin(egui::Margin::same(6));
-    frame.show(ui, |ui| {
-        ui.set_min_width(ui.available_width());
+        .corner_radius(egui::CornerRadius::from(8))
+        .shadow(shadow)
+        .inner_margin(egui::Margin::symmetric(12, 10));
+    let mut send_clicked = false;
+    // The bottom panel is held to the chatbox's floor height, so the box
+    // itself fills that height instead of leaving a gap under the dock. The
+    // frame's own insets are taken off here, so the floor is about the
+    // content alone.
+    let frame_content_min =
+        (chatbox_min_height(ui) - frame.total_margin().sum().y).max(0.0);
+    // The box is four fifths of the dock, centred in it. The width is set on
+    // the content inside the frame, with the frame's own insets taken off.
+    // The card gets a child ui of its own, laid out top-down, so its contents
+    // stack from the top-left instead of running along the dock's row.
+    let outer_width = (ui.available_width() * 0.8).max(0.0);
+    let card_width = (outer_width - frame.total_margin().sum().x).max(0.0);
+    let avail = ui.available_rect_before_wrap();
+    let side = ((avail.width() - outer_width) * 0.5).max(0.0);
+    let card_rect = egui::Rect::from_min_size(
+        egui::pos2(avail.min.x + side, avail.min.y),
+        egui::vec2(outer_width, avail.height()),
+    );
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(card_rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+        |ui| {
+            frame.show(ui, |ui| {
+                ui.set_min_width(card_width);
+                ui.set_min_height(frame_content_min);
         if !state.pending_chips.is_empty() {
             let mut remove: Option<usize> = None;
             let mut preview: Option<usize> = None;
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                 for (i, chip) in state.pending_chips.iter().enumerate() {
                     let n = chip.chars().count();
-                    let size = theme::tiny_size(ui);
-                    let text = egui::RichText::new(format!("pasted {n} chars"))
-                        .size(size)
-                        .color(theme::DIM);
-                    let chip_response = ui
-                        .add(
-                            egui::Button::new(text)
-                                .stroke(egui::Stroke::new(1.0, theme::LINE2)),
-                        )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text("click to preview");
-                    if chip_response.clicked() {
-                        preview = Some(i);
-                    }
-                    let x = egui::RichText::new("×").size(size).color(theme::FAINT);
-                    if ui
-                        .add(egui::Button::new(x).frame(false))
-                        .on_hover_text("remove")
-                        .clicked()
-                    {
-                        remove = Some(i);
-                    }
+                    let name_size = theme::small_size(ui);
+                    let count_size = theme::tiny_size(ui);
+                    egui::Frame::NONE
+                        .fill(theme::CARD)
+                        .stroke(egui::Stroke::new(1.0, theme::LINE2))
+                        .corner_radius(egui::CornerRadius::from(7))
+                        .inner_margin(egui::Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                let body = ui
+                                    .vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new("pasted")
+                                                    .size(name_size)
+                                                    .color(theme::FG),
+                                            )
+                                            .selectable(false),
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(format!("{n} chars"))
+                                                    .size(count_size)
+                                                    .color(theme::FAINT),
+                                            )
+                                            .selectable(false),
+                                        );
+                                    })
+                                    .response;
+                                if ui
+                                    .interact(
+                                        body.rect,
+                                        ui.id().with(("chip_preview", i)),
+                                        egui::Sense::click(),
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text("click to preview")
+                                    .clicked()
+                                {
+                                    preview = Some(i);
+                                }
+                                let x = egui::RichText::new("×")
+                                    .size(name_size)
+                                    .color(theme::FAINT);
+                                if ui
+                                    .add(egui::Button::new(x).frame(false))
+                                    .on_hover_text("remove")
+                                    .clicked()
+                                {
+                                    remove = Some(i);
+                                }
+                            });
+                        });
                 }
             });
             if let Some(i) = remove {
@@ -185,34 +270,90 @@ pub(super) fn chatbox(
             if let Some(i) = preview {
                 state.chip_preview = Some(state.pending_chips[i].clone());
             }
-            ui.add_space(4.0);
+            ui.add_space(6.0);
         }
-        egui::ScrollArea::vertical()
-            .id_salt("chatbox_scroll")
-            .max_height(450.0)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                // The composer reads a little larger than the UI, so what is
-                // being written stands out from the reply above it. Taken from
-                // the current style, so it follows the font size setting.
-                let body = theme::body_size(ui);
-                ui.add(
-                    egui::TextEdit::multiline(&mut state.input)
-                        .id(id)
-                        .desired_rows(CHATBOX_ROWS)
-                        .desired_width(f32::INFINITY)
-                        .font(egui::FontId::new(
-                            body * CHATBOX_FONT_SCALE,
-                            egui::FontFamily::Monospace,
-                        ))
-                        .hint_text("Message DeepSeek")
-                        .frame(egui::Frame::NONE),
-                );
+        // The send button's width plus the gap before it, taken off the text
+        // field's width. The field comes first, top-aligned; the button sits
+        // in a column of its own beside it, at the bottom of that column.
+        const SEND_WIDTH: f32 = 68.0;
+        const SEND_GAP: f32 = 8.0;
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.x = SEND_GAP;
+            let text_width = (ui.available_width() - SEND_WIDTH - SEND_GAP).max(0.0);
+            let text_region = ui.allocate_ui_with_layout(
+                egui::vec2(text_width, CHATBOX_MAX_HEIGHT),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_min_width(text_width);
+                    egui::ScrollArea::vertical()
+                        .id_salt("chatbox_scroll")
+                        .max_height(CHATBOX_MAX_HEIGHT)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            // The composer reads a little larger than the UI,
+                            // so what is being written stands out from the
+                            // reply above it. Taken from the current style, so
+                            // it follows the font size setting.
+                            let body = theme::body_size(ui);
+                            ui.add(
+                                egui::TextEdit::multiline(&mut state.input)
+                                    .id(id)
+                                    .desired_rows(CHATBOX_ROWS)
+                                    .desired_width(f32::INFINITY)
+                                    .font(egui::FontId::new(
+                                        body * CHATBOX_FONT_SCALE,
+                                        egui::FontFamily::Monospace,
+                                    ))
+                                    .hint_text("Message DeepSeek")
+                                    .frame(egui::Frame::NONE),
+                            );
+                        });
+                },
+            );
+            // The requested height is only a ceiling: the scope advances the
+            // cursor by what the text actually used, so the column beside it
+            // is just as tall as the field on screen.
+            let text_height = text_region.response.rect.height();
+            ui.allocate_ui_with_layout(
+                egui::vec2(SEND_WIDTH, text_height),
+                egui::Layout::bottom_up(egui::Align::Max),
+                |ui| {
+                    let send_size = theme::tiny_size(ui);
+                    let send = egui::Button::new(
+                        egui::RichText::new("send ⏎").size(send_size).color(theme::DIM),
+                    )
+                    .stroke(egui::Stroke::new(1.0, theme::LINE2))
+                    .corner_radius(egui::CornerRadius::from(5))
+                    .min_size(egui::vec2(SEND_WIDTH, 0.0));
+                    if ui.add(send).clicked() {
+                        send_clicked = true;
+                    }
+                },
+            );
+        });
+        // The hint is only for an empty chat: once there are turns the
+        // composer's own look says enough.
+        if !has_turns {
+            ui.add_space(4.0);
+            ui.separator();
+            let hint_size = theme::tiny_size(ui);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(
+                        "enter send · shift+enter newline · paste 1000+ chars becomes a card",
+                    )
+                    .size(hint_size)
+                    .color(theme::FAINT),
+                )
+                .selectable(false),
+            );
+        }
             });
-    });
+        },
+    );
 
     let can_send = !state.input.trim().is_empty() || !state.pending_chips.is_empty();
-    if enter && can_send {
+    if (enter || send_clicked) && can_send {
         if busy {
             // Nothing is sent while the app is busy, so the text and any
             // chips are held rather than dropped: they go out with whatever
@@ -227,3 +368,4 @@ pub(super) fn chatbox(
     }
     ChatboxAction::None
 }
+

@@ -253,7 +253,12 @@ the fresh chat should read first. The ask is plain text only. The reply is saved
 turn like any other. When a plain-text reply
 comes back (not a format error), the app opens a new chat named after the
 current one with " - new" on the end, in a tab of its own in front, and sends the
-handover there as its first message, labelled "context handover". The ask's own turn
+handover there as its first message, labelled "context handover". The old chat's
+subagents move under the new chat, so the new chat keeps them: their parent is the new
+chat's id, their sidebar rows sit under it and the model reaches them by their numbers
+as before; a deliberate reply or a parent-awaiting mark still in flight for the old
+chat goes to the new one. A message a subagent has already been sent and is working on
+stays with that subagent. The ask's own turn
 stays in the old chat. It does nothing while the
 app is busy and when there are no turns. A held note, if any, rides along with the ask
 like with any send.

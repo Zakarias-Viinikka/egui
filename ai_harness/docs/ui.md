@@ -62,6 +62,9 @@ no saved chats the main pane is empty and there is no chatbox until New chat + o
   same context label; the chatbox is hidden meanwhile. The newest turn is the exception:
   clicking it leaves the history view, since the main pane already shows it.
 ### Main pane bottom panel
+The two side columns fade into the page background: the left chats column runs from the
+panel fill at the top to the page background at the bottom, the right turns column the
+other way, from the page background at the top to the panel fill at the bottom.
 The model's reply draws a fifteenth larger than the rest of the UI, prose and code
 alike, read from the current style so it follows the font size setting. A fenced code
 block keeps its own box and monospace font but wraps like prose, since a long line
@@ -85,9 +88,11 @@ An egui::Panel::bottom, so the reply area never draws under it. It carries a
 minimum height equal to the chatbox's default height, because a panel reuses its
 previous height and the scroll area inside it shrinks to whatever it is given, so
 the two could settle at nothing. Sizing the floor to the box means the box always
-fits and no gap is left under it. Top to bottom: red status
+fits and no gap is left under it. The panel's background is the page background, like
+the reply area. Top to bottom: red status
 line, storage error, shell output (or the running shell), pending block, zap-running
-spinner, held note, Stop button (while busy), chatbox.
+spinner, held note, Stop button (while busy), chatbox. The Stop button lines up with the
+chatbox's left edge, a tenth of the dock in from each side.
 ## Waiting on a subagent
 While the chat in front has sent a subagent a message and no deliberate reply has come
 back yet, the bottom panel shows a running card reading waiting for subagent N, with
@@ -123,9 +128,14 @@ is drawn for a subagent under the live reply.
   its Ctrl is dropped so the box's own line-break handling sees Shift+Enter.
   The text draws a tenth larger than the UI font size, so it follows the font
   size setting.
-  Capped at 450 pt, then scrolls.
+  Capped at 450 pt, then scrolls. The box is four fifths of the dock's width, centred,
+  filled with the page background, the same colour the reply is drawn on; a faint edge
+  appears while it holds the caret.
+  The send button sits at the bottom-right of the field. A soft drop shadow behind the
+  box, offset left and down, marks its edge at rest: it shows along the left and the
+  bottom, and not on the right.
 - A single paste of 1000 characters or more becomes a chip instead of going into the
-  text. Chips sit at the top of the chatbox inside its border; the box grows to fit them.
+  text. Chips sit at the top of the chatbox; the box grows to fit them.
   A paste is cut at its last visible character, so trailing blank lines are dropped
   before the length is checked, and a paste that goes into the text is followed by one
   line break. A paste with nothing visible in it is ignored.

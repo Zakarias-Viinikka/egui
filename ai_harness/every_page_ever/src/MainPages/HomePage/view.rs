@@ -42,6 +42,17 @@ use crate::ReusableComponents::theme;
 const SIDEBAR_WIDTH: f32 = 210.0;
 const RIGHT_COLUMN_WIDTH: f32 = 110.0;
 
+/// Paints the panel's own background as a vertical fade from one colour at
+/// its top edge to another at its bottom edge, over the whole panel rect.
+/// Called first inside the panel, so everything drawn after sits on top.
+fn paint_fade(ui: &egui::Ui, top: egui::Color32, bottom: egui::Color32) {
+    ui.painter().add(egui::Shape::gradient_rect(
+        ui.max_rect(),
+        egui::Direction::TopDown,
+        [top, bottom],
+    ));
+}
+
 /// A side panel: the panel fill, a hairline down the edge that meets the
 /// middle, and room inside.
 fn side_panel() -> egui::Frame {
@@ -65,6 +76,10 @@ pub fn draw(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Contr
         .show_separator_line(false)
         .frame(side_panel())
         .show(ui, |ui| {
+            // The chats column fades from the panel fill at the top into the
+            // page background at the bottom, so its foot meets the main pane
+            // without a colour step.
+            paint_fade(ui, theme::PANEL, theme::BG);
             // The header is a strip of its own: a small uppercase label with a
             // hairline under it, and the two buttons it carries at its right.
             egui::Frame::NONE
@@ -106,6 +121,9 @@ pub fn draw(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Contr
         .show_separator_line(false)
         .frame(side_panel())
         .show(ui, |ui| {
+            // The turns column fades the other way: page background at the
+            // top, down into the panel fill at the foot.
+            paint_fade(ui, theme::BG, theme::PANEL);
             egui::Frame::NONE
                 .inner_margin(egui::Margin::symmetric(10, 8))
                 .show(ui, |ui| {

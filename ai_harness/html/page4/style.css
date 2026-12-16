@@ -1,0 +1,156 @@
+/* page4 — page3/style.css is linked first as the base.
+   This file only adds the paste cards and the three composer variants. */
+
+:root { --zap: #7fb6d9; }
+
+/* ---- mock pasted file cards (transcript, history, composer, held note) ---- */
+.pastes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.paste {
+  display: inline-flex; align-items: center; gap: 8px;
+  border: 1px solid var(--line2); background: #0e1113;
+  padding: 5px 9px; cursor: pointer; color: var(--dim);
+  font-size: .78em; letter-spacing: 0; max-width: 100%;
+}
+.paste:hover { border-color: var(--dim); background: #101214; }
+.paste .ic { color: var(--faint); font-size: .9em; }
+.paste:hover .ic { color: var(--dim); }
+.paste .meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.paste .fn { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 300px; }
+.paste .sz { color: var(--faint); font-size: .9em; letter-spacing: .04em; }
+.paste .x { color: var(--faint); margin-left: 2px; padding: 0 3px; }
+.paste .x:hover { color: var(--red); }
+.hist .pastes { margin-bottom: 12px; }
+.note .pastes { margin: 5px 0 0; }
+
+/* ---- composer shell ---- */
+.composer { position: relative; }
+.composer .inputrow { display: flex; align-items: flex-start; }
+.composer .inputrow textarea { flex: 1; min-width: 0; }
+.composer .attachments { display: flex; flex-direction: column; gap: 4px; padding: 7px 8px 2px; }
+.composer .attachments .paste { align-self: flex-start; }
+.composer .attachments .paste .fn { max-width: 340px; }
+.composer .foot {
+  display: flex; align-items: center; gap: 8px;
+  border-top: 1px solid var(--line); padding: 4px 8px 4px 10px;
+}
+.composer .foot .hint { border-top: 0; padding: 0; flex: 1; }
+.composer .foot .sep { color: var(--line2); margin: 0 2px; }
+.composer .foot .hk { color: var(--dim); }
+.composer .send {
+  font-size: .74em; letter-spacing: .1em; text-transform: uppercase;
+  padding: 3px 9px; border-color: var(--line2); color: var(--dim);
+}
+.composer .send:hover { color: var(--fg); border-color: var(--dim); background: #15181b; }
+
+/* ---- variant A: prompt line ---- */
+.v-prompt .pm {
+  padding: 9px 0 8px 10px; color: var(--faint);
+  line-height: 1.55; font-size: 1.05em; user-select: none;
+}
+.v-prompt:focus-within .pm { color: var(--fg); }
+.v-prompt .inputrow textarea { padding-left: 6px; }
+.v-prompt:focus-within { background: #050607; }
+
+/* ---- variant B: single field, inline attachment chips ---- */
+.v-field .attachments { flex-direction: row; flex-wrap: wrap; gap: 5px; padding: 7px 8px 0; }
+.v-field .attachments .paste { padding: 2px 7px; }
+.v-field .attachments .paste .meta { flex-direction: row; align-items: baseline; gap: 5px; }
+.v-field .attachments .paste .sz::before { content: "· "; }
+.v-field .attachments .paste .fn { max-width: 190px; color: var(--dim); }
+.v-field:focus-within { background: #050607; }
+.v-field textarea { padding-bottom: 6px; }
+
+/* ---- variant C: split, send as a full-height column ---- */
+.v-split .splitrow { display: flex; align-items: stretch; }
+.v-split .splitrow textarea { flex: 1; min-width: 0; }
+.v-split .splitrow .send {
+  border: 0; border-left: 1px solid var(--line2);
+  padding: 0 12px; min-width: 68px;
+  display: flex; align-items: center; justify-content: center;
+  letter-spacing: .12em;
+}
+.v-split .splitrow .send:hover { background: #15181b; }
+
+/* ---- variant switcher in the toolbar ---- */
+.toolbar .vars { display: flex; align-items: center; gap: 2px; margin-right: 8px; }
+.toolbar .vars .vl { color: var(--faint); font-size: .86em; letter-spacing: .14em; text-transform: uppercase; margin-right: 3px; }
+.toolbar .vars button.on { color: var(--fg); border-color: var(--line2); }
+
+/* ---- softer, larger ---- */
+* { border-radius: 5px !important; }
+html, body { font-size: 17px; }
+
+.frame { border-left: 0; }
+.side-title { padding: 12px 14px; font-size: .82em; letter-spacing: .12em; }
+.chat-row { padding: 10px 14px; font-size: .95em; }
+.side-foot { padding: 10px 14px; font-size: .78em; }
+
+.tab { padding: 9px 14px; font-size: .92em; letter-spacing: .02em; border-right: 1px solid var(--line); }
+.tab-add { padding: 9px 14px; }
+.toolbar { padding: 8px 16px; font-size: .86em; letter-spacing: .04em; }
+
+.stage { padding: 28px 32px; }
+.meta { font-size: .82em; letter-spacing: .1em; margin-bottom: 10px; }
+.wrote { font-size: .92em; padding: 5px 0 5px 14px; margin-bottom: 24px; }
+.said { margin-bottom: 22px; line-height: 1.75; }
+.think { padding: 8px 12px; font-size: .86em; }
+
+.dock { padding: 12px 16px 14px; gap: 9px; }
+.card-head { padding: 8px 12px; font-size: .82em; letter-spacing: .12em; }
+.card-body { padding: 10px 12px; font-size: .88em; }
+.card-foot { padding: 8px 12px; gap: 8px; }
+.card { overflow: hidden; }
+.shell-out { padding: 10px 12px; font-size: .86em; }
+
+button { border-radius: 5px; padding: 6px 12px; font-size: .88em; letter-spacing: .04em; }
+input[type=text] { border-radius: 5px; font-size: .9em; padding: 6px 10px; }
+
+/* composer: softer box, roomier text */
+.composer { border-radius: 8px; overflow: hidden; }
+.composer textarea {
+  font-size: calc(var(--ui-font, 14px) * 1.2);
+  padding: 11px 12px; line-height: 1.6;
+}
+.composer .foot { padding: 6px 10px 6px 12px; }
+.composer .hint { font-size: .8em; letter-spacing: .04em; }
+.composer .send { border-radius: 5px; font-size: .8em; padding: 4px 11px; letter-spacing: .08em; }
+.v-prompt .pm { padding: 11px 0 10px 12px; }
+.v-prompt .inputrow textarea { padding-left: 8px; }
+.v-field .attachments { padding: 9px 10px 0; }
+.v-field textarea { padding-bottom: 8px; }
+.v-split .splitrow .send { border-radius: 0; min-width: 84px; font-size: .82em; }
+
+/* paste cards: roomier */
+.paste { border-radius: 7px; padding: 7px 11px; gap: 9px; font-size: .86em; }
+.paste .ic { font-size: 1em; }
+.paste .fn { max-width: 320px; }
+.paste .sz { font-size: .92em; letter-spacing: .02em; }
+.composer .attachments { padding: 9px 10px 2px; gap: 6px; }
+
+.rail-head { padding: 10px 12px; font-size: .78em; letter-spacing: .12em; }
+.rail-row { padding: 8px 12px; font-size: .9em; }
+
+.hist { padding: 28px 32px; }
+.hist h3 { font-size: .84em; letter-spacing: .12em; }
+.hist .u { font-size: .92em; }
+
+.modal { border-radius: 8px; }
+.modal header { padding: 11px 14px; font-size: .82em; letter-spacing: .12em; }
+.modal .bd { padding: 14px; font-size: .92em; }
+.modal footer { padding: 10px 14px; gap: 8px; }
+
+/* attachments sit side by side, wrapping, in every composer variant */
+.composer .attachments { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+.composer .attachments .paste { align-self: auto; flex: 0 1 auto; }
+.composer .attachments .paste .meta { flex-direction: row; align-items: baseline; gap: 6px; }
+.composer .attachments .paste .sz::before { content: "· "; }
+.composer .attachments .paste .fn { max-width: 220px; color: var(--dim); }
+
+/* paste card keeps its two-line body, just taller */
+.composer .attachments { align-items: stretch; }
+.composer .attachments .paste { padding: 9px 12px; min-height: 46px; }
+.composer .attachments .paste .meta { flex-direction: column; align-items: flex-start; gap: 3px; }
+.composer .attachments .paste .sz::before { content: none; }
+.composer .attachments .paste .fn { max-width: 220px; color: var(--fg); }
+.composer .attachments .paste .sz { font-size: .8em; letter-spacing: .04em; }
+.composer .attachments .paste .ic { font-size: 1.1em; }
