@@ -39,6 +39,10 @@ pub fn create_text_ui(
 ) -> CreateTextAction {
     let mut action = CreateTextAction::None;
 
+    egui::ScrollArea::vertical()
+        .id_salt("create_text_page")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
     ui.heading("New Text");
     ui.separator();
 
@@ -67,6 +71,7 @@ pub fn create_text_ui(
             action = CreateTextAction::Back;
         }
     });
+        });
 
     if state.show_confirm {
         let title = state.title.clone();
@@ -87,17 +92,21 @@ pub fn create_text_ui(
                     PopupButton { label: "Cancel".to_string(), action: PopupAction::Cancel },
                 ],
                 body: Box::new(move |ui| {
-                    ui.label(format!("title: {}", title));
-                    ui.label(format!("body: {}", body));
-                    if !type_of_text.is_empty() {
-                        ui.label(format!("type: {}", type_of_text));
-                    }
-                    if !category.is_empty() {
-                        ui.label(format!("category: {}", category));
-                    }
-                    if !meta.is_empty() {
-                        ui.label(format!("meta category: {}", meta));
-                    }
+                    egui::ScrollArea::vertical()
+                        .max_height(400.0)
+                        .show(ui, |ui| {
+                            ui.label(format!("title: {}", title));
+                            ui.label(format!("body: {}", body));
+                            if !type_of_text.is_empty() {
+                                ui.label(format!("type: {}", type_of_text));
+                            }
+                            if !category.is_empty() {
+                                ui.label(format!("category: {}", category));
+                            }
+                            if !meta.is_empty() {
+                                ui.label(format!("meta category: {}", meta));
+                            }
+                        });
                 }),
             },
         );

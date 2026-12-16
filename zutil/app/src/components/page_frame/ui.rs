@@ -3,7 +3,10 @@ use design::colors::SURFACE;
 use design::numbers::{CORNER_MEDIUM, PAD_LARGE, PAGE_INSET_FRACTION};
 
 pub fn page_frame_ui(ui: &mut egui::Ui) -> egui::Rect {
-    let screen = ui.available_rect_before_wrap();
+    let screen = ui
+        .ctx()
+        .input(|i| i.raw.screen_rect)
+        .unwrap_or(ui.available_rect_before_wrap());
     let w = screen.width() * (1.0 - PAGE_INSET_FRACTION * 2.0);
     let h = screen.height() * (1.0 - PAGE_INSET_FRACTION * 2.0);
     let x = screen.left() + (screen.width() - w) / 2.0;
@@ -16,7 +19,10 @@ pub fn page_frame_ui(ui: &mut egui::Ui) -> egui::Rect {
 }
 
 pub fn page_frame_opaque_ui(ui: &mut egui::Ui) -> egui::Rect {
-    let screen = ui.available_rect_before_wrap();
+    let screen = ui
+        .ctx()
+        .input(|i| i.raw.screen_rect)
+        .unwrap_or(ui.available_rect_before_wrap());
     let w = screen.width() * (1.0 - PAGE_INSET_FRACTION * 2.0);
     let h = screen.height() * (1.0 - PAGE_INSET_FRACTION * 2.0);
     let x = screen.left() + (screen.width() - w) / 2.0;

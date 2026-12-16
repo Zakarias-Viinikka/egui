@@ -42,3 +42,7 @@ pub const CIRCLE_STROKE_DECAY: f32 = 0.45;
 
 // pulse
 pub const PULSE: Color32 = Color32::WHITE;
+
+// side menu
+pub const SIDE_MENU_BG: Color32 = Color32::from_rgba_premultiplied(9, 9, 9, 9);
+pub const SIDE_MENU_BORDER: Color32 = Color32::from_rgba_premultiplied(18, 18, 18, 18);

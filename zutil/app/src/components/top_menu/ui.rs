@@ -1,6 +1,7 @@
 use eframe::egui;
+use design::colors::{SIDE_MENU_BG, SIDE_MENU_BORDER};
 use design::numbers::{
-    TOP_MENU_BUTTON_HEIGHT, TOP_MENU_BUTTON_WIDTH, TOP_MENU_GAP, TOP_MENU_MARGIN,
+    SIDE_MENU_PAD, SIDE_MENU_TOP_PAD, SIDE_MENU_WIDTH, TOP_MENU_BUTTON_HEIGHT, TOP_MENU_GAP,
 };
 
 pub enum TopMenuAction {
@@ -9,42 +10,50 @@ pub enum TopMenuAction {
     GoToProjects,
     GoToJson,
     NewPlus,
-    HalveCounters,
 }
 
 pub fn top_menu_ui(ui: &mut egui::Ui, hide_on_copy: &mut bool) -> TopMenuAction {
     let mut action = TopMenuAction::None;
 
-    let screen_width = ui.available_width();
-    let total = TOP_MENU_BUTTON_WIDTH * 5.0 + TOP_MENU_GAP * 5.0;
-    let left_pad = ((screen_width - total) / 2.0).max(0.0);
+    let screen = ui.available_rect_before_wrap();
+    let panel = egui::Rect::from_min_max(
+        egui::pos2(screen.right() - SIDE_MENU_WIDTH, screen.top()),
+        screen.max,
+    );
+    ui.painter().rect_filled(panel, 0.0, SIDE_MENU_BG);
+    ui.painter().line_segment(
+        [panel.left_top(), panel.left_bottom()],
+        egui::Stroke::new(1.0, SIDE_MENU_BORDER),
+    );
 
-    ui.add_space(TOP_MENU_MARGIN);
-    ui.horizontal(|ui| {
-        ui.add_space(left_pad);
+    let x = panel.left() + SIDE_MENU_PAD;
+    let w = SIDE_MENU_WIDTH - SIDE_MENU_PAD * 2.0;
+    let mut y = panel.top() + SIDE_MENU_TOP_PAD;
 
-        if ui.add_sized([TOP_MENU_BUTTON_WIDTH, TOP_MENU_BUTTON_HEIGHT], egui::Button::new("View all")).clicked() {
-            action = TopMenuAction::GoToViewAll;
-        }
-        ui.add_space(TOP_MENU_GAP);
-        if ui.add_sized([TOP_MENU_BUTTON_WIDTH, TOP_MENU_BUTTON_HEIGHT], egui::Button::new("Projects")).clicked() {
-            action = TopMenuAction::GoToProjects;
-        }
-        ui.add_space(TOP_MENU_GAP);
-        if ui.add_sized([TOP_MENU_BUTTON_WIDTH, TOP_MENU_BUTTON_HEIGHT], egui::Button::new("Json")).clicked() {
-            action = TopMenuAction::GoToJson;
-        }
-        ui.add_space(TOP_MENU_GAP);
-        if ui.add_sized([TOP_MENU_BUTTON_WIDTH, TOP_MENU_BUTTON_HEIGHT], egui::Button::new("New +")).clicked() {
-            action = TopMenuAction::NewPlus;
-        }
-        ui.add_space(TOP_MENU_GAP);
-        if ui.add_sized([TOP_MENU_BUTTON_WIDTH, TOP_MENU_BUTTON_HEIGHT], egui::Button::new("Half ctrs")).clicked() {
-            action = TopMenuAction::HalveCounters;
-        }
-        ui.add_space(TOP_MENU_GAP);
-        ui.checkbox(hide_on_copy, "Hide on copy");
-    });
+    let button_at = |ui: &mut egui::Ui, y: f32, label: &str| -> bool {
+        let r = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, TOP_MENU_BUTTON_HEIGHT));
+        ui.put(r, egui::Button::new(label)).clicked()
+    };
+
+    if button_at(ui, y, "View all") {
+        action = TopMenuAction::GoToViewAll;
+    }
+    y += TOP_MENU_BUTTON_HEIGHT + TOP_MENU_GAP;
+    if button_at(ui, y, "Projects") {
+        action = TopMenuAction::GoToProjects;
+    }
+    y += TOP_MENU_BUTTON_HEIGHT + TOP_MENU_GAP;
+    if button_at(ui, y, "Json") {
+        action = TopMenuAction::GoToJson;
+    }
+    y += TOP_MENU_BUTTON_HEIGHT + TOP_MENU_GAP;
+    if button_at(ui, y, "New +") {
+        action = TopMenuAction::NewPlus;
+    }
+    y += TOP_MENU_BUTTON_HEIGHT + TOP_MENU_GAP;
+
+    let r = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, TOP_MENU_BUTTON_HEIGHT));
+    ui.put(r, egui::Checkbox::new(hide_on_copy, "Hide on copy"));
 
     action
 }

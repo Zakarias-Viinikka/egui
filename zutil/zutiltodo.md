@@ -14,6 +14,13 @@
   item that had one clears the keybind.
 - Prompt handed out by the JSON screen is now dynamic and lists the DB's
   actual categories.
+- Circle menu sized like the mockup: radius fixed at 0.40 × usable height,
+  parent rings drawn outward, wheel paging takes a full notch.
+- Top menu moved to the side; Half ctrs button removed. Page frames use the
+  full window instead of the leftover space under the top menu.
+- Create text/template pages scroll, and so do their confirm popups.
+- History/back model ported from smart_close_event: modals close first, then
+  pages pop, then one circle level.
 
 ## what the user wants changed
 
@@ -26,7 +33,7 @@
 - **Popularity ordering.** Most-used buttons should sort a certain way instead of by creation order. (Ask user for details if unclear.)
 - **New table: tmp notes.** A place to jot notes down. Page has a plus button in the middle. Only asks for title and content, nothing else.
 - **Modal restyle.** The user doesn't like the current modal design. Prefers something closer to how the "edit keybind to button" editor feels — like it's more part of the background.
-- **Bigger circle, top menu to the side.** The circle menu should be bigger; top menu moves to the side to make room.
+
 - **Update the json thing.** Details TBD — ask user.
 - **Creating a new thing as a human.** Should feel bigger and look nicer, and selecting a category should be easier.
 - **Categories get descriptions.** So future-me can see what a category is for, and so the AI gets context.

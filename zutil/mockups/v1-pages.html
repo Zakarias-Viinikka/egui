@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>zutil mock 1 — paged ring</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="screen">
+  <div class="side-menu">
+    <button>View all</button>
+    <button>Projects</button>
+    <button>Json</button>
+    <button>New +</button>
+    <button>Half ctrs</button>
+    <label><input type="checkbox"> Hide on copy</label>
+  </div>
+  <div class="close">✕</div>
+  <div class="back" id="back">&lt;</div>
+  <div class="crumbs" id="crumbs"></div>
+  <div id="stage"></div>
+  <div class="dots" id="dots"></div>
+  <div class="mock-bar">
+    <span>items:</span>
+    <button data-n="5">5</button>
+    <button data-n="9">9</button>
+    <button data-n="12">12</button>
+    <button data-n="22" class="on">22</button>
+    <button data-n="30">30</button>
+  </div>
+</div>
+<script src="shared.js"></script>
+<script>
+(function () {
+  const m = window.mock;
+
+  let page = 0;
+  let count = 22;
+  let stack = ['root'];
+  let pageCount = 1;
+
+  const stage = document.getElementById('stage');
+  const dots = document.getElementById('dots');
+  const crumbs = document.getElementById('crumbs');
+  const back = document.getElementById('back');
+
+  function stepPage(delta) {
+    if (pageCount <= 1) return;
+    page = (page + delta + pageCount) % pageCount;
+    draw();
+  }
+
+  function pop() {
+    if (stack.length > 1) { stack.pop(); page = 0; draw(); }
+  }
+
+  // width of a node including its shortcut and counter, measured after layout
+  function nodeWidth(node, cx, cy) {
+    node.style.visibility = 'hidden';
+    node.style.left = cx + 'px';
+    node.style.top = cy + 'px';
+    stage.appendChild(node);
+    m.anchorBits(node);
+    const sc = node.querySelector('.shortcut').getBoundingClientRect();
+    const ct = node.querySelector('.counter').getBoundingClientRect();
+    return ct.right - sc.left;
+  }
+
+  // how many evenly spaced nodes of this widest size fit on the ring
+  function maxEven(count, widest, r) {
+    const GAP = 14;
+    let n = count;
+    while (n > 1 && 2 * r * Math.sin(Math.PI / n) < widest + GAP) n--;
+    return n;
+  }
+
+  function draw() {
+    const a = m.available();
+    const r = a.min * 0.40;
+
+    // most used items first, so page 1 holds the ones you reach for most
+    const all = m.itemsFrom(count).slice().sort(function (x, y) {
+      return y.counter - x.counter;
+    });
+
+    stage.innerHTML = '';
+
+    // measure each node's width including its shortcut and counter
+    const entries = all.map(function (item) {
+      const node = m.createNode(item);
+      const w = nodeWidth(node, a.cx, a.cy);
+      return { item: item, node: node, w: w };
+    });
+
+    // pack into pages: take items while they still fit evenly spaced
+    const pages = [[]];
+    let widest = 0;
+    entries.forEach(function (e) {
+      const pageNow = pages[pages.length - 1];
+      const trialWidest = Math.max(widest, e.w);
+      if (pageNow.length > 0 && pageNow.length + 1 > maxEven(pageNow.length + 1, trialWidest, r) + 4) {
+        pages.push([]);
+        widest = 0;
+      }
+      pages[pages.length - 1].push(e);
+      widest = Math.max(widest, e.w);
+    });
+    pageCount = pages.length;
+    if (page >= pageCount) page = 0;
+
+    const current = pages[page];
+
+    // hide the nodes that are not on this page
+    entries.forEach(function (e) {
+      if (current.indexOf(e) === -1) stage.removeChild(e.node);
+    });
+
+    if (stack.length > 1) m.ringEl(stage, a.cx, a.cy, r * 1.2, 'parent');
+    m.ringEl(stage, a.cx, a.cy, r);
+
+    // place evenly around the ring
+    const n = current.length;
+    current.forEach(function (e, i) {
+      const ang = -Math.PI / 2 + (i * Math.PI * 2) / n;
+      e.node.style.left = (a.cx + Math.cos(ang) * r) + 'px';
+      e.node.style.top = (a.cy + Math.sin(ang) * r) + 'px';
+      e.node.style.visibility = 'visible';
+    });
+
+    m.bindClick(stage, function (label) { stack.push(label); page = 0; draw(); });
+
+    dots.innerHTML = '';
+    if (pageCount > 1) {
+      dots.style.left = a.cx + 'px';
+      dots.style.top = (a.cy + r * 0.55) + 'px';
+      for (let i = 0; i < pageCount; i++) {
+        const d = document.createElement('div');
+        d.className = 'dot' + (i === page ? ' on' : '');
+        d.addEventListener('click', function () { page = i; draw(); });
+        dots.appendChild(d);
+      }
+    }
+
+    crumbs.innerHTML = stack.map(function (s) { return '<b>' + s + '</b>'; }).join(' / ') +
+      (pageCount > 1 ? '  <span>' + (page + 1) + ' / ' + pageCount + '</span>' : '');
+    back.style.display = stack.length > 1 ? 'flex' : 'none';
+  }
+
+  back.addEventListener('click', pop);
+  window.addEventListener('contextmenu', function (e) { e.preventDefault(); pop(); });
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { pop(); return; }
+    if (e.key === 'ArrowRight') { stepPage(1); return; }
+    if (e.key === 'ArrowLeft') { stepPage(-1); return; }
+  });
+  window.addEventListener('resize', draw);
+
+  window.addEventListener('wheel', function (e) { stepPage(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+
+  m.bindToolbar(function (n) { count = n; page = 0; draw(); });
+
+  draw();
+})();
+</script>
+</body>
+</html>

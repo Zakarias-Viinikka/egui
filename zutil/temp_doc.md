@@ -34,7 +34,7 @@ The root screen is a circle. Each item on the circle is a "nav". Nav items are b
 
 Clicking a box that has children pushes a new circle onto the stack. Right-click on the box opens an editor. Right-click on empty circle space pops one level.
 
-A top menu bar sits at the top with View all / Projects / Json / New + / Half ctrs. Those open full-screen pages inside a frame.
+A side menu on the right holds View all / Projects / Json / New + and a "Hide on copy" checkbox. The first three open full-screen pages inside a frame.
 
 The window has a close X in the top right that minimizes it (does not exit).
 
@@ -211,6 +211,8 @@ saving nothing.
 
 `app/src/app.rs` — the `App` struct, all state, the main `ui()` loop.
 
+`app/src/history.rs` — `Page` enum and `History` (a vec of pages, top one shown). Back closes the innermost modal first (`App::close_innermost_modal`), then pops a page, then pops one circle level (`globals::pop_menu`). Escape, right-click on empty circle space, ctrl, and the back button all go through `App::handle_back`. History wraps around `globals::MENU_STACK`; it doesn't replace it.
+
 `app/src/globals.rs` — menu stack, last click position, modal-open flag, right-click disabled flag. Shared across the app without threading through every call.
 
 `app/src/components/` — components that are specific to zutil (circle_menu, top_menu, page_frame, back_button, category_picker_popup, text_input, shortcut_picker, background, close_button, bounce_text, pulse). Some are copies of things from `reusable_components`.
@@ -247,6 +249,10 @@ saving nothing.
 - If unsure, say so and ask. Don't guess.
 
 ---
+
+## Circle menu
+
+Radius is constant at every depth: `CIRCLE_RADIUS_FRACTION` (0.40) × min(usable width, height), where usable is the full window minus the right `SIDE_MENU_WIDTH` strip. Items sit on that ring. Parent rings are drawn outward at `CIRCLE_ANCESTOR_STEP` (1.2) per depth, fading with `CIRCLE_STROKE_*`. Wheel and arrow keys page; the wheel accumulates raw notches so one notch = one page (`CIRCLE_SCROLL_POINTS_PER_NOTCH`, `CIRCLE_SCROLL_GESTURE_GAP_SECS`).
 
 ## What's unresolved / half-done
 

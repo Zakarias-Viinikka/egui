@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>zutil mock 3 — ring, then grid</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="screen">
+  <div class="side-menu">
+    <button>View all</button>
+    <button>Projects</button>
+    <button>Json</button>
+    <button>New +</button>
+    <button>Half ctrs</button>
+    <label><input type="checkbox"> Hide on copy</label>
+  </div>
+  <div class="close">✕</div>
+  <div class="back" id="back">&lt;</div>
+  <div class="crumbs" id="crumbs"></div>
+  <div id="stage"></div>
+  <div class="mock-bar">
+    <span>items:</span>
+    <button data-n="5">5</button>
+    <button data-n="9">9</button>
+    <button data-n="12">12</button>
+    <button data-n="22" class="on">22</button>
+    <button data-n="30">30</button>
+  </div>
+</div>
+<script src="shared.js"></script>
+<script>
+(function () {
+  const m = window.mock;
+  const RING_LIMIT = 8;
+
+  let count = 22;
+  let stack = ['root'];
+
+  const stage = document.getElementById('stage');
+  const crumbs = document.getElementById('crumbs');
+  const back = document.getElementById('back');
+
+  function pop() {
+    if (stack.length > 1) { stack.pop(); draw(); }
+  }
+
+  function draw() {
+    const a = m.available();
+    const items = m.itemsFrom(count);
+    stage.innerHTML = '';
+
+    if (items.length <= RING_LIMIT) {
+      const r = a.min * 0.40;
+      if (stack.length > 1) m.ringEl(stage, a.cx, a.cy, r * 1.2, 'parent');
+      m.ringEl(stage, a.cx, a.cy, r);
+      m.placeRing(stage, items, a.cx, a.cy, r);
+    } else {
+      const cols = items.length <= 12 ? 3 : 4;
+      const wrap = document.createElement('div');
+      wrap.className = 'gwrap';
+      wrap.style.left = a.cx + 'px';
+      wrap.style.top = a.cy + 'px';
+      wrap.style.gridTemplateColumns = 'repeat(' + cols + ', max-content)';
+      items.forEach(function (item) {
+        const cell = document.createElement('div');
+        cell.className = 'gcell';
+        cell.innerHTML = '<div class="shortcut"></div><div class="box"></div><div class="counter"></div>';
+        cell.querySelector('.box').textContent = item.label;
+        cell.querySelector('.shortcut').textContent = item.shortcut || '';
+        cell.querySelector('.counter').textContent = String(item.counter);
+        wrap.appendChild(cell);
+      });
+      stage.appendChild(wrap);
+
+      const g = wrap.getBoundingClientRect();
+      const rr = Math.hypot(g.width / 2, g.height / 2) + 50;
+      const ring = m.ringEl(stage, a.cx, a.cy, rr, 'parent');
+      stage.insertBefore(ring, wrap);
+    }
+
+    m.bindClick(stage, function (label) { stack.push(label); draw(); });
+
+    crumbs.innerHTML = stack.map(function (s) { return '<b>' + s + '</b>'; }).join(' / ');
+    back.style.display = stack.length > 1 ? 'flex' : 'none';
+  }
+
+  back.addEventListener('click', pop);
+  window.addEventListener('contextmenu', function (e) { e.preventDefault(); pop(); });
+  window.addEventListener('keydown', function (e) { if (e.key === 'Escape') pop(); });
+  window.addEventListener('resize', draw);
+
+  m.bindToolbar(function (n) { count = n; draw(); });
+
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>zutil mock 2 — nested rings</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="screen">
+  <div class="side-menu">
+    <button>View all</button>
+    <button>Projects</button>
+    <button>Json</button>
+    <button>New +</button>
+    <button>Half ctrs</button>
+    <label><input type="checkbox"> Hide on copy</label>
+  </div>
+  <div class="close">✕</div>
+  <div class="back" id="back">&lt;</div>
+  <div class="crumbs" id="crumbs"></div>
+  <div id="stage"></div>
+  <div class="mock-bar">
+    <span>items:</span>
+    <button data-n="5">5</button>
+    <button data-n="9">9</button>
+    <button data-n="12">12</button>
+    <button data-n="22" class="on">22</button>
+    <button data-n="30">30</button>
+  </div>
+</div>
+<script src="shared.js"></script>
+<script>
+(function () {
+  const m = window.mock;
+
+  // ring radii as fractions of the base radius; index 0 is the outer ring
+  const RING_FRACTIONS = [1.0, 0.72, 0.50, 0.34];
+
+  let count = 22;
+  let stack = ['root'];
+
+  const stage = document.getElementById('stage');
+  const crumbs = document.getElementById('crumbs');
+  const back = document.getElementById('back');
+
+  function pop() {
+    if (stack.length > 1) { stack.pop(); draw(); }
+  }
+
+  function buildNode(item, s) {
+    const node = m.createNode(item);
+    const box = node.querySelector('.box');
+    const sc = node.querySelector('.shortcut');
+    const ct = node.querySelector('.counter');
+
+    // text size stays the same on every ring
+    box.style.maxWidth = '200px';
+
+    node.style.zIndex = '2';
+    return node;
+  }
+
+  function measureWidth(node, cx, cy) {
+    node.style.visibility = 'hidden';
+    node.style.left = cx + 'px';
+    node.style.top = cy + 'px';
+    stage.appendChild(node);
+    m.anchorBits(node);
+    const sc = node.querySelector('.shortcut').getBoundingClientRect();
+    const ct = node.querySelector('.counter').getBoundingClientRect();
+    return ct.right - sc.left;
+  }
+
+  function draw() {
+    const a = m.available();
+    const items = m.itemsFrom(count);
+    stage.innerHTML = '';
+
+    const base = a.min * 0.42;
+    const rings = RING_FRACTIONS.map(function (f) {
+      return { r: base * f, s: f };
+    });
+
+    const sorted = items.slice().sort(function (x, y) { return y.counter - x.counter; });
+    let next = 0;
+    const plans = [];
+
+    // most used items go to the innermost ring, fill outward
+    for (let k = rings.length - 1; k >= 0 && next < sorted.length; k--) {
+      const ring = rings[k];
+      const remaining = sorted.slice(next);
+      const nodes = remaining.map(function (item) { return buildNode(item, ring.s); });
+      const widths = nodes.map(function (node) { return measureWidth(node, a.cx, a.cy); });
+
+      let take = 0;
+      for (let n = 1; n <= widths.length; n++) {
+        const chord = n === 1 ? Infinity : 2 * ring.r * Math.sin(Math.PI / n);
+        let widest = 0;
+        for (let i = 0; i < n; i++) widest = Math.max(widest, widths[i]);
+        if (chord < widest + 12) break;
+        take = n;
+      }
+
+      for (let i = take; i < nodes.length; i++) stage.removeChild(nodes[i]);
+      if (take === 0) continue;
+
+      const chosen = nodes.slice(0, take);
+      // offset alternate rings so items do not line up radially
+      const offset = (k % 2 === 0) ? 0 : Math.PI / take;
+      chosen.forEach(function (node, i) {
+        const ang = -Math.PI / 2 + offset + (i * Math.PI * 2) / take;
+        node.style.left = (a.cx + Math.cos(ang) * ring.r) + 'px';
+        node.style.top = (a.cy + Math.sin(ang) * ring.r) + 'px';
+        node.style.visibility = 'visible';
+      });
+
+      plans.push(ring.r);
+      next += take;
+    }
+
+    if (stack.length > 1) {
+      const parentRing = m.ringEl(stage, a.cx, a.cy, base * 1.14, 'parent');
+      parentRing.style.zIndex = '0';
+    }
+    plans.forEach(function (r) {
+      m.ringEl(stage, a.cx, a.cy, r).style.zIndex = '0';
+    });
+
+    m.bindClick(stage, function (label) { stack.push(label); draw(); });
+
+    crumbs.innerHTML = stack.map(function (s) { return '<b>' + s + '</b>'; }).join(' / ');
+    back.style.display = stack.length > 1 ? 'flex' : 'none';
+  }
+
+  back.addEventListener('click', pop);
+  window.addEventListener('contextmenu', function (e) { e.preventDefault(); pop(); });
+  window.addEventListener('keydown', function (e) { if (e.key === 'Escape') pop(); });
+  window.addEventListener('resize', draw);
+
+  m.bindToolbar(function (n) { count = n; draw(); });
+
+  draw();
+})();
+</script>
+</body>
+</html>

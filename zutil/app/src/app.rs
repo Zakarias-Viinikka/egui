@@ -19,6 +19,7 @@ use crate::components::bounce_text::ui::{BounceTextState, bounce_text_ui};
 use crate::components::circle_menu::ui::CircleMenuState;
 use crate::components::shortcut_picker::ui::{ShortcutPickerAction, ShortcutPickerState, shortcut_picker_ui};
 use crate::globals::{ItemKind, MenuItem};
+use crate::history::{History, Page};
 use std::collections::{HashMap, HashSet};
 use popup::ui::{PopupAction, PopupButton, PopupParams};
 use protocol::payload::DeleteRowIn;
@@ -58,22 +59,9 @@ pub fn run(db: LiveForever) -> eframe::Result<()> {
     )
 }
 
-enum Page {
-    CircleMenu,
-    EditText,
-    CreateText,
-    EditSingleText,
-    Json,
-    JsonExample,
-    CreateTemplate,
-    EditSingleTemplate,
-    FillTemplate,
-    Projects,
-}
-
 pub struct App {
     db: LiveForever,
-    page: Page,
+    history: History,
     edit_text_state: EditTextState,
     create_text_state: CreateTextState,
     edit_single_text_state: EditSingleTextState,
@@ -130,7 +118,7 @@ impl App {
         };
         let mut app = Self {
             db,
-            page: Page::CircleMenu,
+            history: History::new(),
             edit_text_state: EditTextState::default(),
             create_text_state: CreateTextState::default(),
             edit_single_text_state: EditSingleTextState::default(),
@@ -194,7 +182,7 @@ impl App {
         state.example = example;
         state.reset_values_for_markers();
         self.fill_template_state = state;
-        self.page = Page::FillTemplate;
+        self.history.push(Page::FillTemplate);
     }
 
     fn open_edit_single_template(&mut self, id: i64) {
@@ -266,7 +254,7 @@ impl App {
         self.available_normal_categories = n;
         self.available_meta_categories = m;
     }
-        self.page = Page::EditSingleTemplate;
+        self.history.push(Page::EditSingleTemplate);
     }
 
     fn open_edit_single_text(&mut self, id: i64) {
@@ -340,7 +328,7 @@ impl App {
         self.available_normal_categories = n;
         self.available_meta_categories = m;
     }
-        self.page = Page::EditSingleText;
+        self.history.push(Page::EditSingleText);
     }
 }
 
@@ -804,9 +792,9 @@ impl App {
                         self.available_normal_categories = n;
                         self.available_meta_categories = m;
                     }
-                    self.page = Page::CreateText;
+                    self.history.push(Page::CreateText);
                 }
-                1 => self.page = Page::CreateTemplate,
+                1 => self.history.push(Page::CreateTemplate),
                 2 => {
                     self.projects_state.reload(&self.db);
                     self.projects_state.editing_id = None;
@@ -1187,7 +1175,7 @@ impl App {
         }
     }
 
-    fn try_close_innermost_overlay(&mut self) -> bool {
+    fn close_innermost_modal(&mut self) -> bool {
         // projects editor has an inner modal — close that first
         if matches!(self.editor_overlay, Some(EditorOverlay::Projects))
             && self.projects_state.show_modal
@@ -1201,6 +1189,36 @@ impl App {
         }
         if self.editor_overlay.is_some() {
             self.editor_overlay = None;
+            return true;
+        }
+        if self.shortcut_picker.is_some() {
+            self.shortcut_picker = None;
+            return true;
+        }
+        if self.pending_text_delete.is_some() {
+            self.pending_text_delete = None;
+            return true;
+        }
+        if self.pending_collision_report.is_some() {
+            self.pending_collision_report = None;
+            return true;
+        }
+        false
+    }
+
+    // smart_close_event model: back closes the innermost modal, then pops the
+    // page, then pops one circle level. nothing left = nothing happens.
+    fn handle_back(&mut self, ui: &mut eframe::egui::Ui) -> bool {
+        if self.close_innermost_modal() {
+            ui.ctx().request_repaint();
+            return true;
+        }
+        if self.history.pop() {
+            ui.ctx().request_repaint();
+            return true;
+        }
+        if crate::globals::pop_menu() {
+            ui.ctx().request_repaint();
             return true;
         }
         false
@@ -1387,6 +1405,7 @@ impl App {
         // copy is a "done" action: go back to the root circle and get out of
         // the user's way. hide can be turned off via the top menu checkbox.
         crate::globals::pop_to_root();
+        self.history.pop_to_root();
         self.circle_menu_state.reset();
         if self.hide_on_copy {
             ui.ctx()
@@ -1733,11 +1752,16 @@ impl eframe::App for App {
 
                 crate::globals::set_disable_rightclick(false);
 
-                if ui.input(|i| i.pointer.secondary_clicked())
-                    && !matches!(self.page, Page::CircleMenu)
-                    && !self.try_close_innermost_overlay()
+                if ui.input(|i| i.key_pressed(eframe::egui::Key::Escape))
+                    && self.handle_back(ui)
                 {
-                    self.page = Page::CircleMenu;
+                    ui.ctx().request_repaint();
+                }
+
+                if ui.input(|i| i.pointer.secondary_clicked())
+                    && !matches!(self.history.shown(), Page::CircleMenu)
+                {
+                    self.handle_back(ui);
                 }
 
                 let screen = ui.available_rect_before_wrap();
@@ -1746,6 +1770,28 @@ impl eframe::App for App {
                     0.0,
                     design::colors::BACKDROP_OPAQUE,
                 );
+
+                if !crate::globals::modal_open() {
+                    use crate::components::top_menu::ui::TopMenuAction;
+                    match crate::components::top_menu::ui::top_menu_ui(ui, &mut self.hide_on_copy) {
+                        TopMenuAction::GoToViewAll => {
+                            self.edit_text_state.reload(&self.db);
+                            self.history.push(Page::EditText);
+                        }
+                        TopMenuAction::GoToProjects => {
+                            self.projects_state.reload(&self.db);
+                            self.history.push(Page::Projects);
+                        }
+                        TopMenuAction::GoToJson => {
+                            self.history.push(Page::Json);
+                        }
+                        TopMenuAction::NewPlus => {
+                            self.editor_overlay = Some(EditorOverlay::NewPlus);
+                        }
+
+                        TopMenuAction::None => {}
+                    }
+                }
 
                 let close_center =
                     eframe::egui::pos2(
@@ -1757,32 +1803,7 @@ impl eframe::App for App {
                         .send_viewport_cmd(eframe::egui::ViewportCommand::Minimized(true));
                 }
 
-                if !crate::globals::modal_open() {
-                    use crate::components::top_menu::ui::TopMenuAction;
-                    match crate::components::top_menu::ui::top_menu_ui(ui, &mut self.hide_on_copy) {
-                        TopMenuAction::GoToViewAll => {
-                            self.edit_text_state.reload(&self.db);
-                            self.page = Page::EditText;
-                        }
-                        TopMenuAction::GoToProjects => {
-                            self.projects_state.reload(&self.db);
-                            self.page = Page::Projects;
-                        }
-                        TopMenuAction::GoToJson => {
-                            self.page = Page::Json;
-                        }
-                        TopMenuAction::NewPlus => {
-                            self.editor_overlay = Some(EditorOverlay::NewPlus);
-                        }
-                        TopMenuAction::HalveCounters => {
-                            let _ = popularity::halve_all(&self.db);
-                            self.rebuild_menu_stack();
-                        }
-                        TopMenuAction::None => {}
-                    }
-                }
-
-                if matches!(self.page, Page::CircleMenu) {
+                if matches!(self.history.shown(), Page::CircleMenu) {
                     if !crate::globals::modal_open()
                         && self.shortcut_picker.is_none()
                         && self.open_template.is_none()
@@ -1881,14 +1902,13 @@ impl eframe::App for App {
                     }
 
                     // pressing ctrl acts as "go back one nav level"
-                    if crate::globals::depth() > 1
-                        && !crate::globals::modal_open()
+                    if !crate::globals::modal_open()
                         && ui.input(|i| {
                             i.key_pressed(eframe::egui::Key::ControlLeft)
                                 || i.key_pressed(eframe::egui::Key::ControlRight)
                         })
+                        && self.handle_back(ui)
                     {
-                        crate::globals::pop_menu();
                         self.circle_menu_state.reset();
                         ui.ctx().request_repaint();
                         return;
@@ -1902,14 +1922,11 @@ impl eframe::App for App {
                     );
 
                     let secondary = ui.input(|i| i.pointer.secondary_clicked());
-                    if secondary && self.try_close_innermost_overlay() {
-                        // consumed
-                    } else if secondary
+                    if secondary
                         && response.right_clicked.is_none()
-                        && crate::globals::depth() > 1
                         && !crate::globals::disable_rightclick()
                     {
-                        crate::globals::pop_menu();
+                        self.handle_back(ui);
                     }
 
                     if self.open_template.is_none()
@@ -2034,13 +2051,17 @@ impl eframe::App for App {
                         self.bounces.retain(|b| !bounce_text_ui(ui, b));
                     }
 
-                    if self.open_template.is_none() && crate::globals::depth() > 1 {
+                    if self.open_template.is_none()
+                        && self.editor_overlay.is_none()
+                        && self.shortcut_picker.is_none()
+                        && crate::globals::depth() > 1
+                    {
                         let back_center = eframe::egui::pos2(
                             screen.left() + design::numbers::SCREEN_CORNER,
                             screen.top() + design::numbers::SCREEN_CORNER,
                         );
                         if crate::components::back_button::ui::back_button_ui(ui, back_center) {
-                            crate::globals::pop_menu();
+                            self.handle_back(ui);
                         }
                     }
 
@@ -2063,7 +2084,7 @@ impl eframe::App for App {
                         screen.top() + design::numbers::SCREEN_CORNER,
                     );
                 if crate::components::back_button::ui::back_button_ui(ui, back_center) {
-                    self.page = Page::CircleMenu;
+                    self.handle_back(ui);
                 }
 
                 let inner = crate::components::page_frame::ui::page_frame_ui(ui);
@@ -2081,11 +2102,13 @@ impl eframe::App for App {
 
 impl App {
     fn draw_current_page(&mut self, ui: &mut eframe::egui::Ui) {
-        match self.page {
+        match self.history.shown() {
                 Page::CircleMenu => {}
                 Page::EditText => {
                     match edit_text::ui::edit_text_ui(ui, &self.db, &mut self.edit_text_state) {
-                        EditTextAction::Back => self.page = Page::CircleMenu,
+                        EditTextAction::Back => {
+                            self.history.pop();
+                        }
                         EditTextAction::NewTemplate => {
                             {
         let (n, m) = unwrap_or_bail!(load_category_lists(&self.db), "edit_text", "load_category_lists");
@@ -2093,7 +2116,7 @@ impl App {
         self.available_meta_categories = m;
     }
                             self.create_template_state = CreateTemplateState::default();
-                            self.page = Page::CreateTemplate;
+                            self.history.push(Page::CreateTemplate);
                         }
                         EditTextAction::NewText => {
                             {
@@ -2102,7 +2125,7 @@ impl App {
         self.available_meta_categories = m;
     }
                             self.create_text_state = CreateTextState::default();
-                            self.page = Page::CreateText;
+                            self.history.push(Page::CreateText);
                         }
                         EditTextAction::EditText(id) => self.open_edit_single_text(id),
                         EditTextAction::EditTemplate(id) => self.open_edit_single_template(id),
@@ -2143,7 +2166,7 @@ impl App {
                     ) {
                         CreateTextAction::Back => {
                             self.edit_text_state.reload(&self.db);
-                            self.page = Page::EditText;
+                            self.history.pop();
                         }
                         CreateTextAction::Create => {
                             let cat = self.create_text_state.category_picker.current.clone();
@@ -2195,7 +2218,7 @@ impl App {
                     ) {
                         EditSingleTextAction::Back => {
                             self.edit_text_state.reload(&self.db);
-                            self.page = Page::EditText;
+                            self.history.pop();
                         }
                         EditSingleTextAction::Save => {
                             let id = self.edit_single_text_state.id;
@@ -2287,14 +2310,14 @@ impl App {
                             );
 
                             self.edit_text_state.reload(&self.db);
-                            self.page = Page::EditText;
+                            self.history.pop();
                         }
                         EditSingleTextAction::Delete => {
                             let id = self.edit_single_text_state.id;
                             let title = self.edit_single_text_state.title.clone();
                             self.pending_text_delete = Some((id, title));
                             self.edit_text_state.reload(&self.db);
-                            self.page = Page::EditText;
+                            self.history.pop();
                         }
                         EditSingleTextAction::CopyEverything => {
                             let id = self.edit_single_text_state.id;
@@ -2314,7 +2337,9 @@ impl App {
                 }
                 Page::Json => {
                     match json::ui::json_ui(ui, &self.db, &mut self.json_state) {
-                        json::ui::JsonAction::Back => self.page = Page::CircleMenu,
+                        json::ui::JsonAction::Back => {
+                            self.history.pop();
+                        }
                         json::ui::JsonAction::Do => {}
                         json::ui::JsonAction::ImportConfirmed(payloads, mode) => {
                             match zutil_db::helpers::import::import_payloads(&self.db, payloads, mode) {
@@ -2351,7 +2376,7 @@ impl App {
                                 };
                                 self.json_example_state.parsed.clear();
                                 self.json_example_state.error = None;
-                                self.page = Page::JsonExample;
+                                self.history.push(Page::JsonExample);
                             }
                         }
                         json::ui::JsonAction::None => {}
@@ -2369,7 +2394,7 @@ impl App {
                     ) {
                         CreateTemplateAction::Back => {
                             self.edit_text_state.reload(&self.db);
-                            self.page = Page::EditText;
+                            self.history.pop();
                         }
                         CreateTemplateAction::Create => {
                             let cat = self.create_template_state.category_picker.current.clone();
@@ -2401,7 +2426,7 @@ impl App {
                             );
                             self.create_template_state = CreateTemplateState::default();
                             self.edit_text_state.reload(&self.db);
-                            self.page = Page::EditText;
+                            self.history.pop();
                         }
                         CreateTemplateAction::None => {}
                     }
@@ -2415,7 +2440,7 @@ impl App {
                     ) {
                         EditSingleTemplateAction::Back => {
                             self.edit_text_state.reload(&self.db);
-                            self.page = Page::EditText;
+                            self.history.pop();
                         }
                         EditSingleTemplateAction::Save => {
                             let id = self.edit_single_template_state.id;
@@ -2494,7 +2519,7 @@ impl App {
                             );
 
                             self.edit_text_state.reload(&self.db);
-                            self.page = Page::EditText;
+                            self.history.pop();
                         }
                         EditSingleTemplateAction::None => {}
                     }
@@ -2506,12 +2531,12 @@ impl App {
                     ) {
                         FillTemplateAction::Back => {
                             self.edit_text_state.reload(&self.db);
-                            self.page = Page::EditText;
+                            self.history.pop();
                         }
                         FillTemplateAction::Confirm(text) => {
                             ui.ctx().copy_text(text);
                             self.edit_text_state.reload(&self.db);
-                            self.page = Page::EditText;
+                            self.history.pop();
                         }
                         FillTemplateAction::None => {}
                     }
@@ -2519,7 +2544,9 @@ impl App {
                 Page::Projects => {
                     let action = projects::ui::projects_ui(ui, &self.db, &mut self.projects_state);
                     match handle_projects_action(&self.db, &mut self.projects_state, action) {
-                        Ok(true) => self.page = Page::CircleMenu,
+                        Ok(true) => {
+                            self.history.pop();
+                        }
                         Ok(false) => {}
                         Err(e) => {
                             error_stuff::report_error(e);
@@ -2529,10 +2556,12 @@ impl App {
                 }
                 Page::JsonExample => {
                     match json::example::ui::json_example_ui(ui, &mut self.json_example_state) {
-                        JsonExampleAction::Back => self.page = Page::Json,
+                        JsonExampleAction::Back => {
+                            self.history.pop();
+                        }
                         JsonExampleAction::GoToCreateText => {
                             self.create_text_state = CreateTextState::default();
-                            self.page = Page::CreateText;
+                            self.history.push(Page::CreateText);
                         }
                         JsonExampleAction::None => {}
                     }
@@ -2551,9 +2580,11 @@ fn spawn_popup(body: &str, x: i16, y: i16) {
 }
 
 fn find_popup_binary() -> std::path::PathBuf {
-    let installed = std::path::PathBuf::from("/usr/bin/zutil_popup");
-    if installed.exists() {
-        return installed;
+    if let Ok(home) = std::env::var("HOME") {
+        let installed = std::path::PathBuf::from(home).join(".local/bin/zutil_popup");
+        if installed.exists() {
+            return installed;
+        }
     }
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     if let Some(root) = std::path::Path::new(manifest_dir).parent() {

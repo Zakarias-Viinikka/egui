@@ -41,6 +41,10 @@ pub fn create_template_ui(
 ) -> CreateTemplateAction {
     let mut action = CreateTemplateAction::None;
 
+    egui::ScrollArea::vertical()
+        .id_salt("create_template_page")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
     ui.heading("New Template");
     ui.separator();
 
@@ -72,6 +76,7 @@ pub fn create_template_ui(
             action = CreateTemplateAction::Back;
         }
     });
+        });
 
     if state.show_confirm {
         let title = state.title.clone();
@@ -93,20 +98,24 @@ pub fn create_template_ui(
                     PopupButton { label: "Cancel".to_string(), action: PopupAction::Cancel },
                 ],
                 body: Box::new(move |ui| {
-                    ui.label(format!("title: {}", title));
-                    ui.label(format!("content: {}", content));
-                    if !instructions.is_empty() {
-                        ui.label(format!("instructions: {}", instructions));
-                    }
-                    if !example.is_empty() {
-                        ui.label(format!("example: {}", example));
-                    }
-                    if !category.is_empty() {
-                        ui.label(format!("category: {}", category));
-                    }
-                    if !meta.is_empty() {
-                        ui.label(format!("meta category: {}", meta));
-                    }
+                    egui::ScrollArea::vertical()
+                        .max_height(400.0)
+                        .show(ui, |ui| {
+                            ui.label(format!("title: {}", title));
+                            ui.label(format!("content: {}", content));
+                            if !instructions.is_empty() {
+                                ui.label(format!("instructions: {}", instructions));
+                            }
+                            if !example.is_empty() {
+                                ui.label(format!("example: {}", example));
+                            }
+                            if !category.is_empty() {
+                                ui.label(format!("category: {}", category));
+                            }
+                            if !meta.is_empty() {
+                                ui.label(format!("meta category: {}", meta));
+                            }
+                        });
                 }),
             },
         );

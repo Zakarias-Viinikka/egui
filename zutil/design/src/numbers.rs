@@ -30,12 +30,9 @@ pub const TEXTBOX_MAX_WIDTH: f32 = 200.0;
 pub const PAGE_INSET_FRACTION: f32 = 0.08;
 
 // circle
-pub const CIRCLE_BOX_WIDTH_FRACTION: f32 = 0.95;
-pub const CIRCLE_BOX_HEIGHT_FRACTION: f32 = 0.95;
-pub const CIRCLE_DIAMETER_FRACTION: f32 = 0.90;
+pub const CIRCLE_RADIUS_FRACTION: f32 = 0.40;
+pub const CIRCLE_ANCESTOR_STEP: f32 = 1.2;
 pub const CIRCLE_STROKE_WIDTH: f32 = 2.0;
-pub const CIRCLE_NEST_SCALE: f32 = 0.91;
-pub const CIRCLE_NEST_MIN_RADIUS: f32 = 40.0;
 pub const PULSE_CANCEL_WINDOW_SECS: f64 = 0.08;
 
 // pulse
@@ -52,3 +49,16 @@ pub const FADE_DURATION: f64 = 0.35;
 // shortcut picker
 pub const SHORTCUT_PICKER_INSTRUCTION_SIZE: f32 = 22.0;
 pub const SHORTCUT_PICKER_COMBO_SIZE: f32 = 28.0;
+
+// side menu
+pub const SIDE_MENU_WIDTH: f32 = 136.0;
+pub const SIDE_MENU_PAD: f32 = 12.0;
+pub const SIDE_MENU_TOP_PAD: f32 = 56.0;
+
+// circle menu paging
+pub const CIRCLE_ITEM_GAP: f32 = 14.0;
+pub const CIRCLE_PAGE_EXTRA: usize = 4;
+pub const CIRCLE_DOT_SIZE: f32 = 12.0;
+pub const CIRCLE_DOT_GAP: f32 = 10.0;
+pub const CIRCLE_SCROLL_POINTS_PER_NOTCH: f32 = 60.0;
+pub const CIRCLE_SCROLL_GESTURE_GAP_SECS: f64 = 0.25;

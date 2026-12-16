@@ -1,4 +1,3 @@
-##in create manually big blocks go off screen instead of scrolling the stuff that goes outside.
 
 ##i need my system redesigned so i can create new thingies directly in wherever i've navigated to easily.
 
