@@ -19,7 +19,7 @@ without touching the app crate.
 | turn_list.rs | The right column: one row per turn, the dashed border on auto turns, and the click that opens the history view. |
 | shortcuts.rs | Every keyboard shortcut, split into the ones that work with no chat open (handle_global_keys: New chat, tab select, Stop) and the ones that need one (handle_chat_keys: Esc, Ctrl+F, Ctrl+W, Ctrl+Space, approve and deny). Order matters inside each and is commented. |
 | reply_area.rs | draw_top_row (Commands, Copy reply, Regenerate, context label) and draw_reply (the live turn: chips, user message, thinking display, reply). |
-| bottom_panel.rs | The panel under the reply: red status, held zap report, shell running or finished, the zap and search spinners, the held note, Stop, then the chatbox. Also draws the pending block when there is one. |
+| bottom_panel.rs | The panel under the reply: red status, held zap report, shell running or finished, the zap and search spinners, the held note, Stop, then the chatbox. Also draws the pending block when there is one, and re-runs the frame when the panel's height changed so no stale size is shown. |
 | chatbox.rs | The composer: the chip row, the paste interception that turns a big paste into a chip, the Enter detection, and chatbox_min_height which sizes the bottom panel. |
 | pending.rs | The pending block (Zap, Shell, Pre-approve, Web search) with Approve and Deny and the reason box, plus the held zap report box. |
 | history.rs | One old turn, read-only: Go back, Reset convo to here, Copy reply, the folded app-written message, the reply. |

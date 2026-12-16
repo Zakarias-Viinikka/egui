@@ -62,6 +62,8 @@ no saved chats the main pane is empty and there is no chatbox until New chat + o
   same context label; the chatbox is hidden meanwhile. The newest turn is the exception:
   clicking it leaves the history view, since the main pane already shows it.
 ### Main pane bottom panel
+The panel re-runs the frame when the height it was given no longer matches the height it
+drew at, so a change in its content never shows a stale size for a frame.
 The two side columns fade into the page background: the left chats column runs from the
 panel fill at the top to the page background at the bottom, the right turns column the
 other way, from the page background at the top to the panel fill at the bottom.

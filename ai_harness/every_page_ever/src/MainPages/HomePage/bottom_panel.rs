@@ -36,13 +36,35 @@ pub(super) fn draw_bottom_panel(
             top: 10,
             bottom: 12,
         });
-    egui::Panel::bottom("main_bottom")
+    // egui lays a non-resizable panel out into the rect it stored last frame,
+    // and the ScrollArea inside sizes itself from last frame's content, so a
+    // change in what the dock shows lands one frame late: the composer is
+    // pushed past the panel's bottom edge (or a gap opens under it) for one
+    // frame. The height the panel is given is compared with the one it drew
+    // at below, and the frame is re-run when they disagree, so the stale size
+    // is never shown. The cascade can need two re-runs, so the pass cap is
+    // raised to 3 here, since egui_main.rs is out of reach.
+    match std::num::NonZeroUsize::new(3) {
+        Some(n) => ui.ctx().options_mut(|o| {
+            if o.max_passes < n {
+                o.max_passes = n;
+            }
+        }),
+        None => app_core::log::note(
+            "draw_bottom_panel",
+            "3 is not a valid NonZeroUsize; max_passes left as it was",
+        ),
+    }
+    let mut given_h = 0.0f32;
+    let mut chatbox_was_none = true;
+    let panel_response = egui::Panel::bottom("main_bottom")
         .resizable(false)
         .min_size(chatbox_height)
         .show_separator_line(false)
         .frame(egui::Frame::NONE)
         .show(ui, |ui| {
             let panel_max = ui.max_rect();
+            given_h = panel_max.height();
             let top = panel_max.top();
             ui.painter().hline(
                 panel_max.x_range(),
@@ -175,6 +197,7 @@ pub(super) fn draw_bottom_panel(
                 match chatbox(ui, state, busy, has_turns) {
                     ChatboxAction::None => {}
                     ChatboxAction::Hold(text, chips) => {
+                        chatbox_was_none = false;
                         if let Some(chat_id) =
                             controller.active_chat_id().map(str::to_string)
                         {
@@ -183,6 +206,7 @@ pub(super) fn draw_bottom_panel(
                         }
                     }
                     ChatboxAction::Send(text) => {
+                        chatbox_was_none = false;
                         let chips = std::mem::take(&mut state.pending_chips);
                         if chips.is_empty() {
                             controller.send(text);
@@ -193,4 +217,24 @@ pub(super) fn draw_bottom_panel(
                 }
             });
         });
+
+    // The panel drew at a different height than the one it was handed. A
+    // discard re-runs the pass with the stored height, so the user never sees
+    // the stale frame. Not done on a frame where the chatbox acted: those
+    // side effects already happened, and the next frame catches the change.
+    let stored_h = panel_response.response.rect.height();
+    if chatbox_was_none && (given_h - stored_h).abs() > 0.5 {
+        let ctx = ui.ctx();
+        let pass = ctx.current_pass_index();
+        let max_passes = ctx.options(|o| o.max_passes.get());
+        if pass + 1 < max_passes {
+            ctx.request_discard("bottom panel resized");
+            app_core::log::note(
+                "bottom_panel_resized",
+                &format!(
+                    "given={given_h:.1} stored={stored_h:.1} pass={pass}, re-running the frame"
+                ),
+            );
+        }
+    }
 }

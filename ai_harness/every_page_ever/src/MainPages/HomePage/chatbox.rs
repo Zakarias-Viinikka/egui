@@ -147,11 +147,8 @@ pub(super) fn chatbox(
     // field at the right, and the hint runs under a hairline at the bottom.
     // The box is four fifths of the dock and sits in the middle of it: the
     // fill alone marks where it is, so at rest no border shows.
-    let focused = ui.ctx().memory(|m| m.has_focus(id));
-    // The edge is one float wide all the time, but at rest it takes the
-    // field's own colour, so no border shows; it brightens to LINE2 while
-    // the box holds the caret. The width never changes, so nothing shifts
-    // on focus.
+    // The edge is one float wide all the time, in the field's own colour, so
+    // no border shows whether or not the box holds the caret.
     // A soft drop shadow under the box is what marks its edge at rest, now
     // that the fill and the dock are the same colour. The blur reaches half
     // its width past the rect on every side, so the shadow is shifted left
@@ -162,14 +159,11 @@ pub(super) fn chatbox(
         offset: [-(SHADOW_BLUR as i8) / 2, 4],
         blur: SHADOW_BLUR,
         spread: 0,
-        color: egui::Color32::from_black_alpha(96),
+        color: egui::Color32::from_black_alpha(64),
     };
     let frame = egui::Frame::NONE
         .fill(theme::BG)
-        .stroke(egui::Stroke::new(
-            1.0,
-            if focused { theme::LINE2 } else { theme::BG },
-        ))
+        .stroke(egui::Stroke::new(1.0, theme::BG))
         .corner_radius(egui::CornerRadius::from(8))
         .shadow(shadow)
         .inner_margin(egui::Margin::symmetric(12, 10));

@@ -1,6 +1,28 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-16: The bottom panel no longer blinks one frame on a send
+- Cause: egui sizes from the previous frame, and it happens twice here. The
+  ScrollArea "bottom_panel_scroll" (auto_shrink [false, true]) sizes its viewport
+  from last frame's content, so when busy flips and the Stop button appears its
+  viewport is still empty for one frame. Panel::bottom("main_bottom") is
+  non-resizable and lays out into the rect it stored last frame, content
+  top-anchored, so in the frame the scroll area grows the panel is still the old
+  height: the composer is pushed down and clipped by the screen edge. Reverse
+  when busy ends: a gap under the composer. Confirmed with the bottom_panel_frame
+  log: given 223.0 / stored 243.0, overflow +20.0, then stable at 243.0/243.0.
+- Fix: after Panel::bottom().show() returns, the height it was given is compared
+  with resp.response.rect.height(); if they differ by more than 0.5 px and the
+  chatbox returned ChatboxAction::None (so no side effect is repeated), it calls
+  request_discard("bottom panel resized") and logs bottom_panel_resized. It only
+  does so when pass + 1 < max_passes, and draw_bottom_panel raises max_passes to
+  3 (default 2) so the two-step cascade can re-run. controller.poll is called at
+  the top of the frame in app/src/egui_setup/drawing_requirements.rs and only
+  drains channels, so a re-run is harmless.
+- Files: every_page_ever/src/MainPages/HomePage/bottom_panel.rs, docs/status.md,
+  docs/ui.md, docs/ui_files.md.
+- Left: verification pending user build. Press Enter on short and long messages,
+  a held Enter during busy, and a quick turn; the composer must not blink or jump.
 ### 2026-12-16: The composer blends into the page, the side columns fade
 - Done: the bottom dock and the chatbox frame both fill with theme::BG, so the composer
   sits on the same colour the reply is drawn on. A soft shadow (offset left 8, down 4,
