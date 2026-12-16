@@ -3,13 +3,19 @@ use eframe::egui;
 use crate::egui_setup::{
     config,
     drawing_requirements::{self},
+    history_manager::HistoryManager,
     post_init_config,
 };
 
 pub fn run() -> eframe::Result<()> {
     let options = config::normal_menu();
 
-    let egui_drawing_for_eternity_main = drawing_requirements::NecessaryStructForEgui::new();
+    let (history_manager, tx) = HistoryManager::new();
+    // the HistoryManager is owned by the drawer struct, which hands tx down to the pages
+    let egui_drawing_for_eternity_main =
+        drawing_requirements::NecessaryStructForEgui::new(history_manager);
+    // keep the root tx alive; the first page already holds a clone
+    let _root_tx = tx;
 
     let post_init_options = get_all_post_init_options();
 
