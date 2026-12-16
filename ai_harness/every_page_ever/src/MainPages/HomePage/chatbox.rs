@@ -14,6 +14,39 @@ const CHATBOX_FONT_SCALE: f32 = 1.1;
 const CHATBOX_ROWS: usize = 8;
 /// The tallest the chatbox text gets before it scrolls.
 const CHATBOX_MAX_HEIGHT: f32 = 450.0;
+/// Corner radius of the chatbox, in pixels.
+const CHATBOX_RADIUS: u8 = 8;
+/// How dark the right end of the box is next to the left: each colour
+/// channel of theme::BG is scaled by this for the fade's right colour.
+const CHATBOX_FADE_END: f32 = 0.8;
+
+/// theme::BG with each channel scaled by `scale`, kept fully opaque. Scaling
+/// alpha instead would only make the box see-through, and it would composite
+/// back to the page colour, leaving no fade at all.
+fn opaque_shade(scale: f32) -> egui::Color32 {
+    let c = theme::BG;
+    let ch = |v: u8| (v as f32 * scale).round().clamp(0.0, 255.0) as u8;
+    egui::Color32::from_rgb(ch(c.r()), ch(c.g()), ch(c.b()))
+}
+
+/// The fade's two-colour texture, made once and kept in the context.
+fn chatbox_gradient_texture(ctx: &egui::Context) -> egui::TextureHandle {
+    let id = egui::Id::new("chatbox_gradient_texture");
+    if let Some(handle) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return handle;
+    }
+    let image = egui::ColorImage::new(
+        [2, 1],
+        vec![theme::BG, opaque_shade(CHATBOX_FADE_END)],
+    );
+    let handle = ctx.load_texture(
+        "chatbox_gradient",
+        image,
+        egui::TextureOptions::LINEAR,
+    );
+    ctx.data_mut(|d| d.insert_temp(id, handle.clone()));
+    handle
+}
 
 /// What the chatbox did with a press of Enter.
 pub(super) enum ChatboxAction {
@@ -141,16 +174,14 @@ pub(super) fn chatbox(
 
     // The composer sits on the page's own background, the same colour the
     // reply is drawn on, so it reads as part of the page rather than a
-    // darker well in the dock. Soft corners, and an edge that only shows
-    // once the box holds the caret. Pastes sit on one wrapping row above
-    // the text, each a small two-line card; the send button sits inside the
+    // darker well in the dock. Pastes sit on one wrapping row above the
+    // text, each a small two-line card; the send button sits inside the
     // field at the right, and the hint runs under a hairline at the bottom.
-    // The box is four fifths of the dock and sits in the middle of it: the
-    // fill alone marks where it is, so at rest no border shows.
-    // The edge is one float wide all the time, in the field's own colour, so
-    // no border shows whether or not the box holds the caret.
-    // A soft drop shadow under the box is what marks its edge at rest, now
-    // that the fill and the dock are the same colour. The blur reaches half
+    // The box is four fifths of the dock and sits in the middle of it.
+    // A soft drop shadow under the box marks its edge, since the box has no
+    // border in any state. The box itself fades left to right from the page
+    // colour to a slightly darker one, clipped to its rounded corners; the
+    // shadow's interior sits behind that opaque fade. The blur reaches half
     // its width past the rect on every side, so the shadow is shifted left
     // by that much: the right edge then has none of it, and the left gets
     // the full penumbra.
@@ -164,10 +195,11 @@ pub(super) fn chatbox(
     let frame = egui::Frame::NONE
         .fill(theme::BG)
         .stroke(egui::Stroke::new(1.0, theme::BG))
-        .corner_radius(egui::CornerRadius::from(8))
+        .corner_radius(egui::CornerRadius::from(CHATBOX_RADIUS))
         .shadow(shadow)
         .inner_margin(egui::Margin::symmetric(12, 10));
     let mut send_clicked = false;
+    let mut gradient_slot = None;
     // The bottom panel is held to the chatbox's floor height, so the box
     // itself fills that height instead of leaving a gap under the dock. The
     // frame's own insets are taken off here, so the floor is about the
@@ -191,9 +223,14 @@ pub(super) fn chatbox(
             .max_rect(card_rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
         |ui| {
-            frame.show(ui, |ui| {
+            let frame_response = frame.show(ui, |ui| {
                 ui.set_min_width(card_width);
                 ui.set_min_height(frame_content_min);
+                // Reserve a paint slot for the box's fade. The frame put its
+                // own background in the layer before running this closure, so
+                // a shape written to this slot lands above the shadow and
+                // under every child.
+                gradient_slot = Some(ui.painter().add(egui::Shape::Noop));
         if !state.pending_chips.is_empty() {
             let mut remove: Option<usize> = None;
             let mut preview: Option<usize> = None;
@@ -343,6 +380,30 @@ pub(super) fn chatbox(
             );
         }
             });
+            // The fade goes into the reserved slot now that the box's final
+            // rect is known. The uv is inset because the sampler reads texel
+            // centres: 0..1 over a two-texel texture would leave the outer
+            // quarters flat and squeeze the fade into the middle half.
+            let box_rect = frame_response.response.rect;
+            match gradient_slot {
+                Some(slot) => {
+                    let uv = egui::Rect::from_min_max(
+                        egui::pos2(0.25, 0.0),
+                        egui::pos2(0.75, 1.0),
+                    );
+                    let shape = egui::epaint::RectShape::filled(
+                        box_rect,
+                        egui::CornerRadius::from(CHATBOX_RADIUS),
+                        egui::Color32::WHITE,
+                    )
+                    .with_texture(chatbox_gradient_texture(ui.ctx()).id(), uv);
+                    ui.painter().set(slot, egui::Shape::Rect(shape));
+                }
+                None => app_core::log::note(
+                    "chatbox",
+                    "gradient slot was not reserved; the box fade is skipped",
+                ),
+            }
         },
     );
 

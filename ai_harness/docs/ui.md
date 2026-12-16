@@ -131,8 +131,8 @@ is drawn for a subagent under the live reply.
   The text draws a tenth larger than the UI font size, so it follows the font
   size setting.
   Capped at 450 pt, then scrolls. The box is four fifths of the dock's width, centred,
-  filled with the page background, the same colour the reply is drawn on; a faint edge
-  appears while it holds the caret.
+  filled with a left-to-right fade from the page background to a slightly darker shade,
+  clipped to its rounded corners, with no border in any state.
   The send button sits at the bottom-right of the field. A soft drop shadow behind the
   box, offset left and down, marks its edge at rest: it shows along the left and the
   bottom, and not on the right.

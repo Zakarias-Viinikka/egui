@@ -1,6 +1,19 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-16: The chatbox fades left to right inside its rounded corners
+- Done: the chatbox carries a subtle horizontal fade, theme::BG on the left to an
+  opaque shade with each channel scaled by CHATBOX_FADE_END (0.8) on the right.
+  It is a rounded RectShape filled from a 2x1 texture brush, painted into a slot
+  reserved before the frame's children and written once frame.show returns the
+  box's final rect, so it follows the 8px corners. The earlier square
+  Shape::gradient_rect poked past them and its gamma_multiply end was translucent,
+  leaving no visible fade. The focus border stays gone; the shadow was softened
+  (alpha 64) and the frame keeps fill/stroke in theme::BG.
+- Verified in epaint 0.36.2: the brush path in tessellator.rs fills the rounded
+  path with uv mapped linearly across the rect; the sampler reads texel centres,
+  so the uv is inset to 0.25..0.75.
+- Left: not built or looked at yet; the user verifies visually.
 ### 2026-12-16: The bottom panel no longer blinks one frame on a send
 - Cause: egui sizes from the previous frame, and it happens twice here. The
   ScrollArea "bottom_panel_scroll" (auto_shrink [false, true]) sizes its viewport
