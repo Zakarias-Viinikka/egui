@@ -6,18 +6,6 @@ propose-pre-approval, list-pre-approvals, websearch, subagent start, subagent ta
 
 Anything else is a format error: two blocks, an unclosed block, mismatched markers.
 
-## The memory section
-
-Every reply carries one, text or block: the literal tag <memory> alone on its own line,
-the summary of what the model figured out this turn, then the tag again on its own
-line. A reply with no memory section, an unclosed one, an empty one or two of them is a
-memory error: the parser returns MemoryError, and the app asks for the same reply once
-with the section added. See turn_flow.md. The section may sit anywhere: above the text,
-between header and block, or after
-the block as footer position. The parser strips it before looking for markers, but the
-full reply, section included, stays in the saved turn and therefore in the history sent
-to the model next turn.
-
 ## Markers
 
 Four of the five block markers are special Unicode characters defined once in reply.rs.
@@ -90,8 +78,7 @@ turn_flow.md.
 
 The parser returns a struct with an optional header, one of Text, Zap, Shell,
 ProposePreApprove, ListPreApprovals, WebSearch, SubagentStart, SubagentTalk,
-MemoryError, FormatError, and an optional footer. MemoryError is a reply rejected only for its memory section; it is checked before
-the block markers are looked for.
+FormatError, and an optional footer.
 
 Zap blocks are further classified as read or not-a-read by reply.rs is_read: every
 non-blank line must start with cat, ls, head, tail, wc, last, rg or t. Anything else,

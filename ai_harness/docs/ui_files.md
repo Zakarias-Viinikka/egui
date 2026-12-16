@@ -24,7 +24,7 @@ without touching the app crate.
 | pending.rs | The pending block (Zap, Shell, Pre-approve, Web search) with Approve and Deny and the reason box, plus the held zap report box. |
 | history.rs | One old turn, read-only: Go back, Reset convo to here, Copy reply, the folded app-written message, the reply. |
 | windows.rs | The four windows drawn from the Context: pasted content, thinking snapshot, fake triggers, pre-approved commands. |
-| reply_text.rs | draw_reply_text and draw_inline_prose: fenced code blocks in their own box, inline backtick spans, the pinned copy button, draw_sent_chips, and draw_assistant_head (the assistant label with the memory link). |
+| reply_text.rs | draw_reply_text and draw_inline_prose: fenced code blocks and special blocks in their own box, inline backtick spans, the pinned copy button, draw_sent_chips, and draw_assistant_head (the assistant label). |
 | shell_panels.rs | The shell block's two boxes: running with live output, finished with Send to model and Dismiss. |
 | held_note.rs | draw_held_note and the two helpers that move text between the chatbox and the deny reason box. |
 | shorten.rs | Cutting a chat name to the sidebar and tab width. |

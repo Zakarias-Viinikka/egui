@@ -113,6 +113,15 @@ pub fn with_retry_hint(sentence: String) -> String {
     }
 }
 
+/// `report` with the `zap-retry:<id>` trailer on its own last line, so a
+/// client can name this retry record when it sends the retry back. The
+/// trailer goes after the retry hint. A fix-offer line appended after it
+/// ends up last, and `zap_wire::retry_id::split_report` still finds the
+/// trailer on the line before that.
+pub fn with_retry_trailer(report: String, id: &zap_wire::retry_id::RetryId) -> String {
+    format!("{report}\n{}", zap_wire::retry_id::trailer(id))
+}
+
 fn build_inner(
     chain: &Chain,
     statuses: &[StepStatus],
@@ -434,6 +443,15 @@ mod tests {
         let out = with_retry_hint(long.clone());
         assert!(out.starts_with(&long));
         assert!(out.contains("`retry 4`"), "got: {out}");
+    }
+
+    #[test]
+    fn with_retry_trailer_appends_the_id_on_its_own_line() {
+        let id = zap_wire::retry_id::RetryId::next();
+        let out = with_retry_trailer("zap: nothing was written.".to_string(), &id);
+        let (body, got) = zap_wire::retry_id::split_report(&out);
+        assert_eq!(got, Some(id));
+        assert_eq!(body, "zap: nothing was written.");
     }
 
     #[test]

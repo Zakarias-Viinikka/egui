@@ -72,6 +72,15 @@ monospace font on a tinted background, with the ticks removed; a single unmatche
 draws as ordinary text. The reply's own fenced blocks are still drawn as blocks, so the
 only ticks that ever reach the screen literally are unmatched ones.
 
+A special block in the reply — the zap, shell, propose or list marker pair, a websearch
+tag pair, a subagent start or talk block, or a deliberate reply block — draws the same
+way as a code block, whether its markers sit bare in the reply or the model wrapped
+them in a fence. Its head strip carries the kind's name instead of a language, and the
+card is tinted a tenth of the kind's accent over the usual card fill, with the head
+word in that accent: zap green, shell and propose amber, list in its blue-grey, web
+search in its own grey, subagent blocks blue-grey. It carries the same copy button as
+any code block.
+
 An egui::Panel::bottom, so the reply area never draws under it. It carries a
 minimum height equal to the chatbox's default height, because a panel reuses its
 previous height and the scroll area inside it shrinks to whatever it is given, so
@@ -86,7 +95,7 @@ the moving dots, in the subagent blue-grey, beside the zap and search running ca
 
 ## Error stats window
 The settings window's error stats button opens a small window listing one row per kind
-of model slip (format error, memory error, zap error, unreadable block, retry gate
+of model slip (format error, zap error, unreadable block, retry gate
 refused, empty reply, failed output, read chain cap, shell error, web search failed,
 missing subagent), the count at the right of each row, highest first, with the total
 and the file the counters are saved in under a hairline. Nothing shows until a slip
@@ -190,19 +199,6 @@ reasoning trace as it stood at the moment of the click; the model keeps thinking
 background, the snapshot does not update. The section clears on the next send or chat
 change. The clickable pieces use the standard egui selectable-label style, so their
 background and text highlight on hover, and the cursor switches to a pointing hand.
-## Memory link
-
-Every reply carries a memory section, which the reply drawing hides. Beside the assistant
-label above a reply — in the main pane and in the history view — a memory link appears
-when the reply has one, with a faint bar before it. Clicking it opens a window holding
-what the model wrote in that section, read-only. No link when the reply has none, as
-while a reply is still streaming.
-
-A reply with no text outside its memory section has nothing else to show, so the section
-is not hidden: it draws as a card, slightly blue fill, headed memory in the memory
-blue-grey, the section's text under it. The link and the card's head word share that
-dark blue-grey, a touch blue and not bright.
-
 ## Keyboard
 | Key | Action |
 |---|---|

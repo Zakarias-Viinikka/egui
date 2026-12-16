@@ -1458,9 +1458,13 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                         }
                     })
                     .collect();
-                app_core::terminal_router::retry::save_from_chain(&c, &statuses);
+                let retry_id = app_core::terminal_router::retry::save_from_chain(&c, &statuses);
                 let rep = report::build(&c, &statuses, None);
                 let rep = report::with_note(rep, &c.reviewer_note());
+                let rep = match retry_id {
+                    Some(id) => report::with_retry_trailer(rep, &id),
+                    None => rep,
+                };
                 popup::show("Denied all");
                 let _ = app_core::clipboard::copy_to_clipboard(&rep);
                 app_core::terminal_router::clear_pending(&c);
@@ -1685,9 +1689,13 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
                     }
                 })
                 .collect();
-            app_core::terminal_router::retry::save_from_chain(c, &statuses);
+            let retry_id = app_core::terminal_router::retry::save_from_chain(c, &statuses);
             let rep = report::build(c, &statuses, None);
             let rep = report::with_note(rep, &c.reviewer_note());
+            let rep = match retry_id {
+                Some(id) => report::with_retry_trailer(rep, &id),
+                None => rep,
+            };
             let applied = wanted.iter().filter(|w| **w).count();
             popup::show(&format!("Applied {} step(s)", applied));
             let _ = app_core::clipboard::copy_to_clipboard(&rep);
@@ -1709,7 +1717,8 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
                     }
                 })
                 .collect();
-            app_core::terminal_router::retry::save_from_chain(c, &retry_statuses);
+            let retry_id =
+                app_core::terminal_router::retry::save_from_chain(c, &retry_statuses);
             let statuses: Vec<StepStatus> = wanted
                 .iter()
                 .map(|w| {
@@ -1722,6 +1731,10 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
                 .collect();
             let rep = report::build(c, &statuses, Some(reason.as_str()));
             let rep = report::with_note(rep, &c.reviewer_note());
+            let rep = match retry_id {
+                Some(id) => report::with_retry_trailer(rep, &id),
+                None => rep,
+            };
             this.error_line = Some(report::build_without_hint(
                 c,
                 &statuses,

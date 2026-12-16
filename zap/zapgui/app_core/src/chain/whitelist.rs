@@ -28,6 +28,31 @@ pub fn load() -> Vec<PathBuf> {
     out
 }
 
+/// The folder ai_harness keeps its per-chat memory files in. Whitelisted
+/// in code: the harness has the model write its notes there, and a review
+/// window for that would be noise. Not in the settings list, so it can't
+/// be removed there.
+pub fn memory_dir() -> Option<PathBuf> {
+    let data = match std::env::var("XDG_DATA_HOME") {
+        Ok(v) if !v.is_empty() => PathBuf::from(v),
+        _ => {
+            let home = std::env::var("HOME").ok()?;
+            PathBuf::from(home).join(".local").join("share")
+        }
+    };
+    Some(data.join("ai_harness").join("memory"))
+}
+
+/// `load()` plus the folders whitelisted in code. Used wherever the
+/// question is whether a step needs the review window.
+pub fn load_with_hardcoded() -> Vec<PathBuf> {
+    let mut out = load();
+    if let Some(dir) = memory_dir() {
+        out.push(dir);
+    }
+    out
+}
+
 pub fn save(folders: &[PathBuf]) -> Result<(), String> {
     let path = config_path();
     if let Some(parent) = path.parent() {

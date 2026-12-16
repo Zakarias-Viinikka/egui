@@ -162,9 +162,9 @@ fn draw_old_turn(ui: &mut egui::Ui, state: &mut HomePageState, turn: &Turn, inde
     // One label at the top, naming what the reply is, as the mock draws it,
     // instead of a label above the message and another above the reply.
     if turn.auto {
-        draw_assistant_head(ui, state, "assistant (auto-run read, no approval)", &turn.reply);
+        draw_assistant_head(ui, "assistant (auto-run read, no approval)");
     } else {
-        draw_assistant_head(ui, state, "assistant", &turn.reply);
+        draw_assistant_head(ui, "assistant");
     }
     ui.add_space(8.0);
     // A message the app wrote was not typed by the user and is often long, so

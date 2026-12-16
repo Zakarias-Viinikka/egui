@@ -3,7 +3,6 @@
 
 use eframe::egui;
 
-use super::reply_area::hover_link;
 use crate::ReusableComponents::theme;
 
 /// How much larger the model's reply draws than the rest of the UI. Read from
@@ -71,162 +70,119 @@ fn copy_button(ui: &mut egui::Ui, code: &str) -> egui::Response {
     response
 }
 
-/// The assistant label above a reply, with a memory link beside it when the
-/// reply carries a memory section. Clicking the link opens what the model
-/// wrote in it.
-pub(super) fn draw_assistant_head(
-    ui: &mut egui::Ui,
-    state: &mut super::state::HomePageState,
-    label: &str,
-    reply: &str,
-) {
-    ui.horizontal(|ui| {
-        theme::section(ui, label);
-        if let Some(memory) = app_core::reply::memory_section(reply) {
-            ui.label(
-                egui::RichText::new("|")
-                    .size(theme::tiny_size(ui))
-                    .color(theme::FAINT),
-            );
-            if hover_link(ui, "[memory]", theme::MEMORY, true)
-                .on_hover_text("What the model wrote in this reply's memory section")
-                .clicked()
-            {
-                state.memory_popup = Some(memory);
-            }
-        }
-    });
+/// The assistant label above a reply.
+pub(super) fn draw_assistant_head(ui: &mut egui::Ui, label: &str) {
+    theme::section(ui, label);
 }
 
 /// Draws reply text, giving fenced code blocks their own card: a head strip
 /// naming the language, the code in monospace under it, and wrapped rather
 /// than scrolled sideways.
 pub(super) fn draw_reply_text(ui: &mut egui::Ui, text: &str) {
-    // The memory section stays in the saved reply, since the model reads it
-    // next turn, but it is not shown.
-    let memory = app_core::reply::memory_section(text);
-    let text = app_core::reply::strip_memory(text);
-    let text = text.as_str();
-    // A reply that is nothing but its memory section has nothing else to
-    // show, so the section is drawn as a slightly blue card instead of
-    // being hidden.
-    if text.trim().is_empty() {
-        if let Some(memory) = memory {
-            draw_memory_block(ui, &memory);
-            return;
-        }
-    }
     let body = theme::body_size(ui);
-    let mono = ui
-        .style()
-        .text_styles
-        .get(&egui::TextStyle::Monospace)
-        .map(|font| font.size)
-        .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT);
     for segment in app_core::code_blocks::split(text) {
         match segment {
             app_core::code_blocks::Segment::Text(prose) => {
                 draw_inline_prose(ui, &prose, body * REPLY_FONT_SCALE);
             }
             app_core::code_blocks::Segment::Code { lang, body: code } => {
-                let block = theme::card().show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    // The head strip: the language's name in the small spaced
-                    // capitals the structural labels use, and the copy button
-                    // at its right end.
-                    theme::card_head_with(ui, &lang, theme::DIM, |ui| {
-                        copy_button(ui, &code);
-                    });
-                    // Wrapped rather than scrolled sideways: a long line in a
-                    // reply ran off the right edge and could only be read by
-                    // dragging the block. Alignment of code is worth less than
-                    // being able to read it.
-                    egui::Frame::NONE
-                        .inner_margin(egui::Margin::symmetric(CODE_PAD, 8))
-                        .show(ui, |ui| {
-                            ui.set_min_width(ui.available_width());
-                            selectable_label(
-                                ui,
-                                egui::Label::new(
-                                    egui::RichText::new(code.clone())
-                                        .monospace()
-                                        .size(mono * REPLY_FONT_SCALE)
-                                        .color(theme::FG),
-                                )
-                                .wrap_mode(egui::TextWrapMode::Wrap),
-                            );
-                        });
-                });
-                // The box can be taller than the window, and its copy button
-                // sits at the top of it. Once that top scrolls out of view
-                // the button goes with it, so a second one is drawn pinned to
-                // whatever part of the box is still on screen.
-                let box_rect = block.response.rect;
-                let clip = ui.clip_rect();
-                let visible = box_rect.intersect(clip);
-                if box_rect.top() < clip.top() - 1.0 && visible.height() > 28.0 {
-                    // Wide enough for "copied", the longer of the two words
-                    // the button shows.
-                    let size = egui::vec2(60.0, 20.0);
-                    let pos =
-                        egui::pos2(visible.right() - size.x - 6.0, visible.top() + 6.0);
-                    let rect = egui::Rect::from_min_size(pos, size);
-                    // A child ui instead of ui.put: put moves the reply's cursor
-                    // to the pinned button, so everything drawn after the code
-                    // block lands on top of it and the content height changes
-                    // every frame, which the reply area answers by re-sticking
-                    // to a new bottom. A child ui draws and senses without
-                    // taking space in the parent.
-                    let mut pinned = ui.new_child(
-                        egui::UiBuilder::new().max_rect(rect).layout(
-                            egui::Layout::centered_and_justified(egui::Direction::TopDown),
-                        ),
-                    );
-                    copy_button(&mut pinned, &code);
-                }
+                draw_code_card(ui, &lang, theme::DIM, theme::CARD, &code);
+            }
+            app_core::code_blocks::Segment::Special { kind, body: code } => {
+                let accent = special_color(kind);
+                draw_code_card(ui, kind.title(), accent, theme::tint(accent), &code);
             }
         }
     }
 }
 
-/// The memory section as a card of its own, for a reply with no other text:
-/// a slightly blue fill, the word memory in the memory blue-grey, and the
-/// section's text under it.
-fn draw_memory_block(ui: &mut egui::Ui, memory: &str) {
+/// The accent colour of a special block's title: the same family the
+/// pending card for that block uses, so zap reads green and shell amber in
+/// both places.
+fn special_color(kind: app_core::code_blocks::SpecialKind) -> egui::Color32 {
+    use app_core::code_blocks::SpecialKind;
+    match kind {
+        SpecialKind::Zap => theme::ZAP,
+        SpecialKind::Shell => theme::SHELL,
+        SpecialKind::Propose => theme::SHELL,
+        SpecialKind::List => theme::MEMORY,
+        SpecialKind::WebSearch => theme::WEB,
+        SpecialKind::SubagentStart | SpecialKind::SubagentTalk => theme::SUBAGENT,
+        SpecialKind::DeliberateReply => theme::SUBAGENT,
+    }
+}
+
+/// One code block's card: the head strip naming it in `title_color` with the
+/// copy button at its right, the code in monospace under it on `fill`, and
+/// the copy button again pinned to the visible part when the top scrolls
+/// out of view. A plain fenced block and a special block share this, only
+/// their title colour and fill differ.
+fn draw_code_card(
+    ui: &mut egui::Ui,
+    title: &str,
+    title_color: egui::Color32,
+    fill: egui::Color32,
+    code: &str,
+) {
     let mono = ui
         .style()
         .text_styles
         .get(&egui::TextStyle::Monospace)
         .map(|font| font.size)
         .unwrap_or(app_core::settings::FONT_SIZE_DEFAULT);
-    egui::Frame::NONE
-        .fill(theme::MEMORY_BG)
-        .stroke(egui::Stroke::new(1.0, theme::LINE2))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(8, 5))
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    theme::caption(ui, "memory", theme::MEMORY);
-                });
-            ui.separator();
-            egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(CODE_PAD, 8))
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    selectable_label(
-                        ui,
-                        egui::Label::new(
-                            egui::RichText::new(memory.to_string())
-                                .monospace()
-                                .size(mono * REPLY_FONT_SCALE)
-                                .color(theme::FG),
-                        )
-                        .wrap_mode(egui::TextWrapMode::Wrap),
-                    );
-                });
+    let mut frame = theme::card();
+    frame.fill = fill;
+    let block = frame.show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        // The head strip: the block's name in the small spaced capitals the
+        // structural labels use, and the copy button at its right end.
+        theme::card_head_with_fill(ui, title, title_color, fill, |ui| {
+            copy_button(ui, code);
         });
+        // Wrapped rather than scrolled sideways: a long line in a reply ran
+        // off the right edge and could only be read by dragging the block.
+        // Alignment of code is worth less than being able to read it.
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(CODE_PAD, 8))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                selectable_label(
+                    ui,
+                    egui::Label::new(
+                        egui::RichText::new(code.to_string())
+                            .monospace()
+                            .size(mono * REPLY_FONT_SCALE)
+                            .color(theme::FG),
+                    )
+                    .wrap_mode(egui::TextWrapMode::Wrap),
+                );
+            });
+    });
+    // The box can be taller than the window, and its copy button sits at
+    // the top of it. Once that top scrolls out of view the button goes with
+    // it, so a second one is drawn pinned to whatever part of the box is
+    // still on screen.
+    let box_rect = block.response.rect;
+    let clip = ui.clip_rect();
+    let visible = box_rect.intersect(clip);
+    if box_rect.top() < clip.top() - 1.0 && visible.height() > 28.0 {
+        // Wide enough for "copied", the longer of the two words the button
+        // shows.
+        let size = egui::vec2(60.0, 20.0);
+        let pos = egui::pos2(visible.right() - size.x - 6.0, visible.top() + 6.0);
+        let rect = egui::Rect::from_min_size(pos, size);
+        // A child ui instead of ui.put: put moves the reply's cursor to the
+        // pinned button, so everything drawn after the code block lands on
+        // top of it and the content height changes every frame, which the
+        // reply area answers by re-sticking to a new bottom. A child ui
+        // draws and senses without taking space in the parent.
+        let mut pinned = ui.new_child(
+            egui::UiBuilder::new().max_rect(rect).layout(
+                egui::Layout::centered_and_justified(egui::Direction::TopDown),
+            ),
+        );
+        copy_button(&mut pinned, code);
+    }
 }
 
 /// Draws reply prose with each pair of backticks and what is between them

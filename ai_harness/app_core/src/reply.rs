@@ -16,11 +16,6 @@ pub const LIST_MARKER: &str = "§§";
 /// an ordinary tagged line, so it reads as what it does.
 pub const WEBSEARCH_MARKER: &str = "<websearch>";
 
-/// Marker for the memory section every reply must carry: a summary of what
-/// the model figured out this turn, since its reasoning output is thrown
-/// away. Same tagged-line shape as the websearch marker.
-pub const MEMORY_MARKER: &str = "<memory>";
-
 /// The start of the model's tool-call token. It is not part of this app's
 /// reply format, so a reply carrying it is the model's own plumbing leaking
 /// into the text instead of an answer.
@@ -50,11 +45,6 @@ pub enum Reply {
     /// Send subagent `id` a message.
     SubagentTalk(String, String),
     FormatError(String),
-    /// A reply that was otherwise fine but carried no usable memory
-    /// section. Kept apart from FormatError so the dispatcher can ask for
-    /// the same reply again with the section added, instead of sending the
-    /// format correction, which throws the reply away.
-    MemoryError(String),
 }
 
 /// A parsed reply plus the text above and below the block markers. Both are
@@ -128,109 +118,23 @@ pub fn is_edit_chain(block: &str) -> bool {
     any
 }
 
-/// Why a reply has no usable memory section, if it has none. Every reply
-/// carries one: MEMORY_MARKER on its own line, the summary, the marker
-/// again.
-fn memory_error(text: &str) -> Option<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let marks: Vec<usize> = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l.trim() == MEMORY_MARKER)
-        .map(|(i, _)| i)
-        .collect();
-    match marks.len() {
-        0 => Some(format!(
-            "every reply needs a memory section: {MEMORY_MARKER} on its own line, what you figured out, then {MEMORY_MARKER} again"
-        )),
-        1 => Some(format!(
-            "the memory section has no closing {MEMORY_MARKER} line"
-        )),
-        n if n > 2 => Some("more than one memory section; send exactly one".to_string()),
-        _ => {
-            let body = lines[marks[0] + 1..marks[1]].join("\n");
-            if body.trim().is_empty() {
-                Some(
-                    "the memory section is empty; write what you figured out inside it"
-                        .to_string(),
-                )
-            } else {
-                None
-            }
-        }
-    }
-}
-
-/// The text inside the memory section, when the reply has exactly one
-/// well-formed section. Used by the UI to show what the model remembered.
-pub fn memory_section(text: &str) -> Option<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let marks: Vec<usize> = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l.trim() == MEMORY_MARKER)
-        .map(|(i, _)| i)
-        .collect();
-    if marks.len() != 2 {
-        return None;
-    }
-    let body = lines[marks[0] + 1..marks[1]].join("\n");
-    if body.trim().is_empty() {
-        None
-    } else {
-        Some(body)
-    }
-}
-
 /// Parse a reply into one of the four shapes, discarding any header.
 pub fn parse(text: &str) -> Reply {
     parse_with_header(text).reply
-}
-
-/// Drop the memory section, marker lines and all. The section is kept in
-/// the saved reply itself, so it still reaches the model next turn; the
-/// parser only needs to look past it, and the UI hides it with this.
-/// One marker with no closing one (a reply still streaming, or a malformed
-/// one) drops everything from that line on.
-pub fn strip_memory(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let marks: Vec<usize> = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l.trim() == MEMORY_MARKER)
-        .map(|(i, _)| i)
-        .collect();
-    if marks.is_empty() || marks.len() > 2 {
-        return text.to_string();
-    }
-    let mut kept: Vec<&str> = Vec::new();
-    kept.extend_from_slice(&lines[..marks[0]]);
-    if marks.len() == 2 {
-        kept.extend_from_slice(&lines[marks[1] + 1..]);
-    }
-    kept.join("\n")
 }
 
 /// Parse a reply, capturing the text above the opening marker as `header`.
 /// Text before the marker is a header, not a format error. Text after the
 /// closing marker is still an error.
 pub fn parse_with_header(text: &str) -> ParsedReply {
-    if let Some(e) = memory_error(text) {
-        return ParsedReply {
-            header: None,
-            reply: Reply::MemoryError(e),
-            footer: None,
-        };
-    }
-    let text = strip_memory(text);
-    if let Some(e) = deliberate_error(&text) {
+    if let Some(e) = deliberate_error(text) {
         return ParsedReply {
             header: None,
             reply: Reply::FormatError(e),
             footer: None,
         };
     }
-    let text = strip_deliberate(&text);
+    let text = strip_deliberate(text);
     let text = text.as_str();
     let body: String = match strip_fence(text) {
         Some(stripped) if has_marker(&stripped) => stripped,
@@ -387,7 +291,7 @@ fn has_marker(text: &str) -> bool {
 
 /// Reads a subagent tag line into its kind and id: `<subagent start 5>`,
 /// `<subagent talk 5>` or `<subagent end 5>`. None for anything else.
-fn subagent_tag(line: &str) -> Option<(&str, &str)> {
+pub(crate) fn subagent_tag(line: &str) -> Option<(&str, &str)> {
     let rest = line
         .trim()
         .strip_prefix("<subagent ")?
@@ -534,8 +438,7 @@ pub fn deliberate_replies(text: &str) -> Vec<String> {
 }
 
 /// Drops the deliberate reply sections, markers and all, so the rest of the
-/// reply can be parsed and drawn. The saved reply keeps them, the same as
-/// the memory section.
+/// reply can be parsed and drawn. The saved reply keeps them.
 pub fn strip_deliberate(text: &str) -> String {
     let mut kept: Vec<&str> = Vec::new();
     let mut inside = false;
@@ -555,58 +458,21 @@ pub fn strip_deliberate(text: &str) -> String {
 mod tests {
     use super::*;
 
-    const MEM: &str = "<memory>\nfigured out\n<memory>";
-
     #[test]
     fn text_only_is_text() {
-        assert_eq!(parse("hello\n<memory>\nfigured out\n<memory>"), Reply::Text("hello".into()));
-        assert_eq!(
-            parse("hello\nworld\n<memory>\nfigured out\n<memory>"),
-            Reply::Text("hello\nworld".into())
-        );
-    }
-
-    #[test]
-    fn missing_memory_is_memory_error() {
-        assert!(matches!(parse("hello"), Reply::MemoryError(_)));
-    }
-
-    #[test]
-    fn unclosed_memory_is_memory_error() {
-        assert!(matches!(
-            parse("hello\n<memory>\nfigured out"),
-            Reply::MemoryError(_)
-        ));
-    }
-
-    #[test]
-    fn empty_memory_is_memory_error() {
-        assert!(matches!(
-            parse("hello\n<memory>\n\n<memory>"),
-            Reply::MemoryError(_)
-        ));
-    }
-
-    #[test]
-    fn a_block_without_memory_is_memory_error() {
-        assert!(matches!(
-            parse("©©\ncat /tmp/a\n©©"),
-            Reply::MemoryError(_)
-        ));
+        assert_eq!(parse("hello"), Reply::Text("hello".into()));
+        assert_eq!(parse("hello\nworld"), Reply::Text("hello\nworld".into()));
     }
 
     #[test]
     fn lone_zap_block() {
-        assert_eq!(
-            parse("©©\ncat /tmp/a\n©©\n<memory>\nfigured out\n<memory>"),
-            Reply::Zap("cat /tmp/a".into())
-        );
+        assert_eq!(parse("©©\ncat /tmp/a\n©©"), Reply::Zap("cat /tmp/a".into()));
     }
 
     #[test]
     fn lone_shell_block() {
         assert_eq!(
-            parse("¥¥\ncd ~/x && cargo build\n¥¥\n<memory>\nfigured out\n<memory>"),
+            parse("¥¥\ncd ~/x && cargo build\n¥¥"),
             Reply::Shell("cd ~/x && cargo build".into())
         );
     }
@@ -614,7 +480,7 @@ mod tests {
     #[test]
     fn unclosed_block_is_error() {
         assert!(matches!(
-            parse("©©\ncat /tmp/a\n<memory>\nfigured out\n<memory>"),
+            parse("©©\ncat /tmp/a"),
             Reply::FormatError(_)
         ));
     }
@@ -622,7 +488,7 @@ mod tests {
     #[test]
     fn lone_propose_block() {
         assert_eq!(
-            parse("€€\necho hi\n€€\n<memory>\nfigured out\n<memory>"),
+            parse("€€\necho hi\n€€"),
             Reply::ProposePreApprove("echo hi".into())
         );
     }
@@ -630,7 +496,7 @@ mod tests {
     #[test]
     fn lone_list_block() {
         assert!(matches!(
-            parse("§§\n§§\n<memory>\nfigured out\n<memory>"),
+            parse("§§\n§§"),
             Reply::ListPreApprovals
         ));
     }
@@ -638,7 +504,7 @@ mod tests {
     #[test]
     fn mismatched_propose_list_is_error() {
         assert!(matches!(
-            parse("€€\necho hi\n§§\n<memory>\nfigured out\n<memory>"),
+            parse("€€\necho hi\n§§"),
             Reply::FormatError(_)
         ));
     }
@@ -646,7 +512,7 @@ mod tests {
     #[test]
     fn lone_websearch_block() {
         assert_eq!(
-            parse("<websearch>\nwhat changed in Rust 1.90\n<websearch>\n<memory>\nfigured out\n<memory>"),
+            parse("<websearch>\nwhat changed in Rust 1.90\n<websearch>"),
             Reply::WebSearch("what changed in Rust 1.90".into())
         );
     }
@@ -654,7 +520,7 @@ mod tests {
     #[test]
     fn empty_websearch_is_format_error() {
         assert!(matches!(
-            parse("<websearch>\n\n<websearch>\n<memory>\nfigured out\n<memory>"),
+            parse("<websearch>\n\n<websearch>"),
             Reply::FormatError(_)
         ));
     }
@@ -662,7 +528,7 @@ mod tests {
     #[test]
     fn websearch_header_and_footer() {
         let parsed = parse_with_header(
-            "looking this up\n<websearch>\nq\n<websearch>\ndone\n<memory>\nfigured out\n<memory>",
+            "looking this up\n<websearch>\nq\n<websearch>\ndone",
         );
         assert_eq!(parsed.header.as_deref(), Some("looking this up"));
         assert_eq!(parsed.reply, Reply::WebSearch("q".into()));
@@ -672,41 +538,29 @@ mod tests {
     #[test]
     fn two_blocks_is_error() {
         assert!(matches!(
-            parse("©©\na\n©©\n¥¥\nb\n¥¥\n<memory>\nfigured out\n<memory>"),
+            parse("©©\na\n©©\n¥¥\nb\n¥¥"),
             Reply::FormatError(_)
         ));
     }
 
     #[test]
     fn header_plus_block_keeps_header() {
-        let parsed = parse_with_header("explain\n©©\na\n©©\n<memory>\nfigured out\n<memory>");
+        let parsed = parse_with_header("explain\n©©\na\n©©");
         assert_eq!(parsed.header.as_deref(), Some("explain"));
         assert_eq!(parsed.reply, Reply::Zap("a".into()));
     }
 
     #[test]
     fn text_after_block_becomes_footer() {
-        let parsed = parse_with_header("©©\na\n©©\nexplain\n<memory>\nfigured out\n<memory>");
+        let parsed = parse_with_header("©©\na\n©©\nexplain");
         assert_eq!(parsed.footer.as_deref(), Some("explain"));
-        assert_eq!(parsed.reply, Reply::Zap("a".into()));
-    }
-
-    #[test]
-    fn memory_above_and_between_and_below() {
-        assert_eq!(
-            parse("<memory>\nfigured out\n<memory>\nhello"),
-            Reply::Text("hello".into())
-        );
-        let parsed = parse_with_header("explain\n<memory>\nfigured out\n<memory>\n©©\na\n©©\ndone");
-        assert_eq!(parsed.header.as_deref(), Some("explain"));
-        assert_eq!(parsed.footer.as_deref(), Some("done"));
         assert_eq!(parsed.reply, Reply::Zap("a".into()));
     }
 
     #[test]
     fn mismatched_markers_is_error() {
         assert!(matches!(
-            parse("©©\na\n¥¥\n<memory>\nfigured out\n<memory>"),
+            parse("©©\na\n¥¥"),
             Reply::FormatError(_)
         ));
     }
@@ -714,7 +568,7 @@ mod tests {
     #[test]
     fn backtick_wrapped_zap_block() {
         assert_eq!(
-            parse("```\n©©\ncat /tmp/a\n©©\n```\n<memory>\nfigured out\n<memory>"),
+            parse("```\n©©\ncat /tmp/a\n©©\n```"),
             Reply::Zap("cat /tmp/a".into())
         );
     }
@@ -722,7 +576,7 @@ mod tests {
     #[test]
     fn backtick_wrapped_content() {
         assert_eq!(
-            parse("©©\n```\ncat /tmp/a\n```\n©©\n<memory>\nfigured out\n<memory>"),
+            parse("©©\n```\ncat /tmp/a\n```\n©©"),
             Reply::Zap("cat /tmp/a".into())
         );
     }
@@ -759,47 +613,44 @@ mod tests {
 
     #[test]
     fn subagent_start_and_talk_parse() {
-        let s = parse("<subagent start 5>\ndo the thing\n<subagent end 5>\n<memory>\nfigured out\n<memory>");
+        let s = parse("<subagent start 5>\ndo the thing\n<subagent end 5>");
         assert_eq!(s, Reply::SubagentStart("5".into(), "do the thing".into()));
-        let t = parse("<subagent talk 5>\nmore please\n<subagent end 5>\n<memory>\nfigured out\n<memory>");
+        let t = parse("<subagent talk 5>\nmore please\n<subagent end 5>");
         assert_eq!(t, Reply::SubagentTalk("5".into(), "more please".into()));
     }
 
     #[test]
     fn subagent_mismatch_and_unclosed_are_format_errors() {
         assert!(matches!(
-            parse("<subagent start 5>\nx\n<subagent end 6>\n<memory>\nfigured out\n<memory>"),
+            parse("<subagent start 5>\nx\n<subagent end 6>"),
             Reply::FormatError(_)
         ));
         assert!(matches!(
-            parse("<subagent start 5>\nx\n<memory>\nfigured out\n<memory>"),
+            parse("<subagent start 5>\nx"),
             Reply::FormatError(_)
         ));
         assert!(matches!(
-            parse("<subagent start 5>\n\n<subagent end 5>\n<memory>\nfigured out\n<memory>"),
+            parse("<subagent start 5>\n\n<subagent end 5>"),
             Reply::FormatError(_)
         ));
     }
 
     #[test]
     fn deliberate_replies_are_pulled_out_and_stripped() {
-        let reply = "done\n<memory>\nfigured out\n<memory>\n<deliberate reply>\nfor the parent\n<deliberate reply>\nmore text";
+        let reply = "done\n<deliberate reply>\nfor the parent\n<deliberate reply>\nmore text";
         assert_eq!(
             deliberate_replies(reply),
             vec!["for the parent".to_string()]
         );
-        let rest = strip_deliberate(&strip_memory(reply));
+        let rest = strip_deliberate(reply);
         assert_eq!(rest.trim(), "done\nmore text");
-        let odd = "done\n<memory>\nfigured out\n<memory>\n<deliberate reply>\nno end";
+        let odd = "done\n<deliberate reply>\nno end";
         assert!(matches!(parse(odd), Reply::FormatError(_)));
     }
 
     #[test]
     fn plain_code_block_stays_text() {
         let s = "```rust\nfn foo() {}\n```";
-        assert_eq!(
-            parse(&format!("{s}\n<memory>\nfigured out\n<memory>")),
-            Reply::Text(s.into())
-        );
+        assert_eq!(parse(s), Reply::Text(s.into()));
     }
 }

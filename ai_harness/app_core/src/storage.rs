@@ -9,6 +9,7 @@ use crate::chat::{sort_key, Chat, ChatSummary};
 
 const APP_DIR: &str = "ai_harness";
 const CHATS_DIR: &str = "chats";
+const MEMORY_DIR: &str = "memory";
 
 pub fn chats_dir() -> Option<PathBuf> {
     if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
@@ -24,6 +25,53 @@ pub fn chats_dir() -> Option<PathBuf> {
             .join(APP_DIR)
             .join(CHATS_DIR),
     )
+}
+
+/// `<data>/ai_harness/memory`, where the per-chat memory files live. A
+/// subagent shares the file of the chat at the top of its tree.
+pub fn memory_dir() -> Option<PathBuf> {
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+        if !xdg.is_empty() {
+            return Some(PathBuf::from(xdg).join(APP_DIR).join(MEMORY_DIR));
+        }
+    }
+    let home = std::env::var_os("HOME")?;
+    Some(
+        PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join(APP_DIR)
+            .join(MEMORY_DIR),
+    )
+}
+
+/// The memory file for the chat tree rooted at `root_id`. One markdown
+/// file per top-level chat, shared with its subagents.
+pub fn memory_path(root_id: &str) -> Result<PathBuf, String> {
+    let valid = !root_id.is_empty()
+        && root_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !valid {
+        return Err(format!("bad chat id: {root_id}"));
+    }
+    let dir = memory_dir().ok_or("could not find the data folder (HOME is not set)")?;
+    Ok(dir.join(format!("{root_id}.md")))
+}
+
+/// The memory file, created empty when it isn't there yet, so the model's
+/// first read finds a file. An existing file is left alone.
+pub fn ensure_memory_file(root_id: &str) -> Result<PathBuf, String> {
+    let path = memory_path(root_id)?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)
+            .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    }
+    match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(_) => Ok(path),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(path),
+        Err(e) => Err(format!("could not create {}: {e}", path.display())),
+    }
 }
 
 fn chat_path(id: &str) -> Result<PathBuf, String> {

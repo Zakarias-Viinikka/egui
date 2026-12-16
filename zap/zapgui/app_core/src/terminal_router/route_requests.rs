@@ -257,7 +257,7 @@ fn handle_overwrite(rest: &str) -> (ReplyKind, String) {
     };
     // The bare overwrite form is a one-step chain, so it goes through the
     // same "steps that need eyes" test as a full chain.
-    let folders = crate::chain::whitelist::load();
+    let folders = crate::chain::whitelist::load_with_hardcoded();
     let needing = crate::chain::play::steps_that_need_eyes_protected(
         &chain,
         &folders,
@@ -530,7 +530,11 @@ pub fn handle_chain(stream: &mut UnixStream, text: &str) {
                 )),
             };
             let statuses = vec![crate::chain::StepStatus::Failed; steps.len()];
-            crate::terminal_router::retry::save_from_steps(steps, statuses);
+            let retry_id = crate::terminal_router::retry::save_from_steps(steps, statuses);
+            let sentence = match retry_id {
+                Some(id) => crate::chain::report::with_retry_trailer(sentence, &id),
+                None => sentence,
+            };
             crate::chain::popup::show("Edit failed");
             let _ = crate::clipboard::copy_to_clipboard(&sentence);
             let body = match fix_idx {
@@ -554,14 +558,18 @@ pub fn handle_chain(stream: &mut UnixStream, text: &str) {
                 clashes.join("; ")
             ));
             let statuses = vec![crate::chain::StepStatus::Failed; chain.steps.len()];
-            crate::terminal_router::retry::save_from_chain(&chain, &statuses);
+            let retry_id = crate::terminal_router::retry::save_from_chain(&chain, &statuses);
+            let sentence = match retry_id {
+                Some(id) => crate::chain::report::with_retry_trailer(sentence, &id),
+                None => sentence,
+            };
             crate::chain::popup::show("Edit failed");
             let _ = crate::clipboard::copy_to_clipboard(&sentence);
             send_report(stream, ReplyKind::Failed, "chain", &sentence);
             return;
         }
     }
-    let folders = crate::chain::whitelist::load();
+    let folders = crate::chain::whitelist::load_with_hardcoded();
     let needing = crate::chain::play::steps_that_need_eyes_protected(
         &chain,
         &folders,
@@ -592,7 +600,11 @@ pub fn handle_chain(stream: &mut UnixStream, text: &str) {
                 ));
                 let statuses =
                     vec![crate::chain::StepStatus::Failed; chain.steps.len()];
-                crate::terminal_router::retry::save_from_chain(&chain, &statuses);
+                let retry_id = crate::terminal_router::retry::save_from_chain(&chain, &statuses);
+                let sentence = match retry_id {
+                    Some(id) => crate::chain::report::with_retry_trailer(sentence, &id),
+                    None => sentence,
+                };
                 crate::chain::popup::show("Edit failed");
                 let _ = crate::clipboard::copy_to_clipboard(&sentence);
                 send_report(stream, ReplyKind::Failed, "chain", &sentence);
@@ -732,10 +744,13 @@ fn stash_and_report(
                 .position(|s| matches!(s.step.verb, Verb::Cargo | Verb::Run));
             if let Some(ri) = run_idx {
                 if !wanted.get(ri).copied().unwrap_or(false) {
-                    let sentence = crate::chain::report::with_note(
+                    let mut sentence = crate::chain::report::with_note(
                         "zap: applied, run denied".to_string(),
                         &mine.reviewer_note(),
                     );
+                    if let Some(id) = mine.retry_id() {
+                        sentence = crate::chain::report::with_retry_trailer(sentence, &id);
+                    }
                     send_report(stream, ReplyKind::Partial, "chain", &sentence);
                     return;
                 }
@@ -774,8 +789,11 @@ fn stash_and_report(
                         }
                     })
                     .collect();
-                let rep = crate::chain::report::build(&mine, &statuses, None);
-                let rep = crate::chain::report::with_note(rep, &mine.reviewer_note());
+                let mut rep = crate::chain::report::build(&mine, &statuses, None);
+                rep = crate::chain::report::with_note(rep, &mine.reviewer_note());
+                if let Some(id) = mine.retry_id() {
+                    rep = crate::chain::report::with_retry_trailer(rep, &id);
+                }
                 let kind = if wanted.iter().all(|w| *w) {
                     ReplyKind::Applied
                 } else {
@@ -785,10 +803,13 @@ fn stash_and_report(
             }
         }
         crate::chain::ChainOutcome::AllDenied => {
-            let sentence = crate::chain::report::with_note(
+            let mut sentence = crate::chain::report::with_note(
                 "zap: all steps denied. retry is possible.".to_string(),
                 &mine.reviewer_note(),
             );
+            if let Some(id) = mine.retry_id() {
+                sentence = crate::chain::report::with_retry_trailer(sentence, &id);
+            }
             send_report(stream, ReplyKind::Denied, "chain", &sentence);
         }
         crate::chain::ChainOutcome::Replaced => {
@@ -803,6 +824,9 @@ fn stash_and_report(
 /// Parsed retry arguments: which steps to keep, which to drop, and the
 /// optional replacement body.
 struct RetryArgs {
+    /// Which stored record to retry. `None` means the one record when
+    /// exactly one exists, the old single-record behaviour.
+    id: Option<zap_wire::retry_id::RetryId>,
     only: Option<Vec<usize>>,
     exclude: Option<Vec<usize>>,
     body: Option<String>,
@@ -812,13 +836,19 @@ struct RetryArgs {
 /// than in route() because the streaming handler and the old text route
 /// must agree on what a retry means.
 fn parse_retry_args(rest: &str) -> Result<RetryArgs, (ReplyKind, String)> {
+    // A leading `@<id>` names the record; everything after it is the
+    // same step numbers / drops / body as before.
+    let (id, rest) = match zap_wire::retry_id::split_request(rest) {
+        Ok(split) => split,
+        Err(msg) => return Err(retry_arg_error(msg)),
+    };
     let (nums_part, body) = match rest.find('\n') {
         Some(nl) => (&rest[..nl], Some(rest[nl + 1..].to_string())),
         None => (rest, None),
     };
     let tokens: Vec<&str> = nums_part.split_whitespace().collect();
     if tokens.is_empty() {
-        return Ok(RetryArgs { only: None, exclude: None, body });
+        return Ok(RetryArgs { id, only: None, exclude: None, body });
     }
     let had_body = body.as_deref().map(|b| !b.trim().is_empty()).unwrap_or(false);
     let any_drop = tokens.iter().any(|t| t.starts_with('-'));
@@ -854,12 +884,12 @@ fn parse_retry_args(rest: &str) -> Result<RetryArgs, (ReplyKind, String)> {
         ));
     }
     if any_drop && any_keep {
-        return Ok(RetryArgs { only: Some(keeps), exclude: Some(drops), body });
+        return Ok(RetryArgs { id, only: Some(keeps), exclude: Some(drops), body });
     }
     if any_drop {
-        return Ok(RetryArgs { only: None, exclude: Some(drops), body });
+        return Ok(RetryArgs { id, only: None, exclude: Some(drops), body });
     }
-    Ok(RetryArgs { only: Some(keeps), exclude: None, body })
+    Ok(RetryArgs { id, only: Some(keeps), exclude: None, body })
 }
 
 /// Handle a retry request on an open stream. A retry puts a chain in front
@@ -883,13 +913,19 @@ pub fn handle_retry_stream(stream: &mut UnixStream, request: &str) {
     crate::log::note(
         "retry",
         &format!(
-            "args ok: only={:?} exclude={:?} has_body={}",
+            "args ok: id={:?} only={:?} exclude={:?} has_body={}",
+            args.id.as_ref().map(|i| i.as_str()),
             args.only,
             args.exclude,
             args.body.as_deref().map(|b| !b.trim().is_empty()).unwrap_or(false)
         ),
     );
-    let chain = match build_retry(args.only.as_deref(), args.exclude.as_deref(), args.body.as_deref()) {
+    let chain = match build_retry(
+        args.id.as_ref(),
+        args.only.as_deref(),
+        args.exclude.as_deref(),
+        args.body.as_deref(),
+    ) {
         Ok(c) => c,
         Err((kind, msg)) => {
             crate::log::note("retry", &format!("build error: {msg}"));
@@ -912,12 +948,14 @@ pub fn handle_retry_stream(stream: &mut UnixStream, request: &str) {
 /// (kind, message) pair the old text handler produced so the streaming path
 /// reports failures identically.
 fn build_retry(
+    id: Option<&zap_wire::retry_id::RetryId>,
     only: Option<&[usize]>,
     exclude: Option<&[usize]>,
     body: Option<&str>,
 ) -> Result<crate::chain::Chain, (ReplyKind, String)> {
-    let Some(rec) = crate::terminal_router::retry::current() else {
-        return Err((ReplyKind::Error, "zapgui: nothing to retry".to_string()));
+    let rec = match crate::terminal_router::retry::lookup(id) {
+        Ok(rec) => rec,
+        Err(msg) => return Err((ReplyKind::Error, msg)),
     };
     if let Some(ex) = exclude {
         for &i in ex {

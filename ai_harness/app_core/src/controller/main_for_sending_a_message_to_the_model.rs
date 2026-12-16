@@ -174,6 +174,10 @@ impl Controller {
                     super::poll::EMPTY_REPLY_CAP
                 ));
             });
+            self.handle_subagent_stuck(
+                chat_id,
+                &format!("{} failed outputs in a row.", super::poll::EMPTY_REPLY_CAP),
+            );
             return;
         }
         // Taken before the send: every send clears the reasoning trace, so the
@@ -212,8 +216,23 @@ impl Controller {
         else {
             return;
         };
+        // The memory file is shared by the whole chat tree, so it is keyed
+        // by the top chat and made sure to exist before the model reads it.
+        let memory_root = self.root_chat_id(chat_id);
+        let memory_path = match crate::storage::ensure_memory_file(&memory_root) {
+            Ok(path) => Some(path),
+            Err(e) => {
+                crate::log::note(
+                    "start_stream",
+                    &format!("could not prepare the memory file: {e}"),
+                );
+                None
+            }
+        };
         let messages = match self.session(chat_id) {
-            Some(session) => build_api_messages(&session.chat, &system_prompt),
+            Some(session) => {
+                build_api_messages(&session.chat, &system_prompt, memory_path.as_deref())
+            }
             None => return,
         };
         crate::log::note(
@@ -263,14 +282,27 @@ fn now_local() -> Option<String> {
 /// deliberate replies, so a subagent that writes ordinary text thinks it
 /// answered while the orchestrator waits. This says which channel is
 /// which, the same way the prompt file explains it to the parent.
-const SUBAGENT_PROMPT: &str = "## You are a subagent\n\nThis chat was started by another chat, the orchestrator, with a subagent start block, and everything you receive comes from it as user messages. Your reasoning is never sent to it and ordinary text outside a block is not shown to it either. Whatever the orchestrator should know must go inside a deliberate reply block: the literal tag <deliberate reply> alone on its own line, the text, then the tag again on its own line. Put one in the reply that finishes a task or reaches a point the orchestrator needs to hear about, keep it brief, and then stop and wait for its next message.";
+const SUBAGENT_PROMPT: &str = "## You are a subagent\n\nThis chat was started by another chat, the orchestrator, with a subagent start block, and everything you receive comes from it as user messages. Your reasoning is never sent to it and ordinary text outside a block is not shown to it either. Whatever the orchestrator should know must go inside a deliberate reply block: the literal tag <deliberate reply> alone on its own line, the text, then the tag again on its own line. Put one in the reply that finishes a task or reaches a point the orchestrator needs to hear about, keep it brief, and then stop and wait for its next message. Be professional and patient with the orchestrator, not excessively warm.";
 
-fn build_api_messages(chat: &Chat, system_prompt: &str) -> Vec<ApiMessage> {
+/// Told to every chat, subagents included, since a subagent shares the
+/// memory file of the chat at the top of its tree. {path} is replaced with
+/// the file's path.
+const MEMORY_PROMPT: &str = "## Memory\n\nYour notes live in a markdown file at {path}. Read it with a zap read block whenever you want to recall something; it starts empty. Update it with a zap edit block (overwrite, append or replace) when you figure something out worth keeping for later. Writing to it is auto-approved, so the user is never asked about it. Subagents you start share the same file.";
+
+fn build_api_messages(
+    chat: &Chat,
+    system_prompt: &str,
+    memory_path: Option<&std::path::Path>,
+) -> Vec<ApiMessage> {
     let mut out = Vec::with_capacity(chat.turns.len() * 2 + 2);
     let mut system = match now_local() {
         Some(now) => format!("today is: {now}\n\n{system_prompt}"),
         None => system_prompt.to_string(),
     };
+    if let Some(path) = memory_path {
+        system.push_str("\n\n");
+        system.push_str(&MEMORY_PROMPT.replace("{path}", &path.display().to_string()));
+    }
     if chat.parent.is_some() {
         system.push_str("\n\n");
         system.push_str(SUBAGENT_PROMPT);

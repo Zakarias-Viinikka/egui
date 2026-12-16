@@ -65,7 +65,13 @@ pub fn chain_verdict(block: &str) -> ChainVerdict {
     if steps.is_empty() {
         return ChainVerdict::Ask;
     }
-    let folders = load_whitelist();
+    // The memory folder is whitelisted in code: the model writes its notes
+    // there from inside a chat, and that should never need a click. zapgui
+    // has the same hardcoded entry, so it applies these writes the same way.
+    let mut folders = load_whitelist();
+    if let Some(memory) = crate::storage::memory_dir() {
+        folders.push(memory);
+    }
     if folders.is_empty() {
         return ChainVerdict::Ask;
     }

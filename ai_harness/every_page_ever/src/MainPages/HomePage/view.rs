@@ -31,7 +31,7 @@ use super::sidebar::draw_chat_list;
 use super::tabs::draw_tab_bar;
 use super::turn_list::draw_turn_list;
 use super::windows::{
-    draw_chip_preview, draw_commands, draw_memory_popup, draw_thinking_popup, draw_triggers,
+    draw_chip_preview, draw_commands, draw_thinking_popup, draw_triggers,
 };
 use super::history::draw_history_turn;
 use crate::ReusableComponents::theme;
@@ -127,7 +127,6 @@ pub fn draw(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Contr
     draw_triggers(ui.ctx(), state, controller);
     draw_commands(ui.ctx(), state, controller);
     draw_thinking_popup(ui.ctx(), state);
-    draw_memory_popup(ui.ctx(), state);
     draw_chip_preview(ui.ctx(), state);
 }
 

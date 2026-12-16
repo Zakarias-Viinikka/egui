@@ -5,9 +5,6 @@ use super::super::types::Status;
 use crate::reply::{self, ParsedReply, Reply};
 
 const FORMAT_ERROR_CAP: u32 = 3;
-/// Memory errors before the chain stops. The count is of errors, not
-/// retries: the first one is retried, the second stops.
-const MEMORY_ERROR_CAP: u32 = 2;
 const READ_CHAIN_CAP: u32 = 35;
 pub(crate) const EMPTY_REPLY_CAP: u32 = 2;
 
@@ -31,7 +28,6 @@ impl Controller {
                 self.clear_pending(&chat_id);
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
-                    session.memory_error_count = 0;
                 });
                 let at_cap = self
                     .session(&chat_id)
@@ -56,12 +52,15 @@ impl Controller {
                         ));
                     });
                     self.bump_error(crate::error_stats::READ_CHAIN_CAP);
+                    self.handle_subagent_stuck(
+                        &chat_id,
+                        &format!("{READ_CHAIN_CAP} reads in a row."),
+                    );
                 }
             }
             Reply::Zap(mut block) => {
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
-                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 let after_error = self
@@ -171,7 +170,6 @@ impl Controller {
             Reply::Shell(block) => {
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
-                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 let trimmed = block.trim();
@@ -212,7 +210,6 @@ impl Controller {
                 self.clear_pending(&chat_id);
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
-                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 if !is_reasoning_only && !self.is_subagent_chat(&chat_id) {
@@ -258,6 +255,10 @@ impl Controller {
                                 "{EMPTY_REPLY_CAP} empty replies in a row. Waiting for you."
                             ));
                         });
+                        self.handle_subagent_stuck(
+                            &chat_id,
+                            &format!("{EMPTY_REPLY_CAP} empty replies in a row."),
+                        );
                     }
                 }
             }
@@ -286,45 +287,18 @@ impl Controller {
                             "{FORMAT_ERROR_CAP} format errors in a row. Waiting for you."
                         ));
                     });
-                }
-            }
-            Reply::MemoryError(e) => {
-                self.clear_pending(&chat_id);
-                self.bump_error(crate::error_stats::MEMORY_ERROR);
-                let count = self
-                    .with_session(&chat_id, |session| {
-                        session.memory_error_count += 1;
-                        session.memory_error_count
-                    })
-                    .unwrap_or(0);
-                if count < MEMORY_ERROR_CAP {
-                    // The reply itself was fine, only its memory section was
-                    // rejected, so the model is just told to try again. The
-                    // format correction would instead ask for a text-only
-                    // reply and throw the work away.
-                    let correction = format!(
-                        "Format error: {e}. Try again with the same reply, adding a valid memory section; you do not need to reuse the memory text from the rejected reply."
-                    );
-                    self.send_internal(
+                    self.handle_subagent_stuck(
                         &chat_id,
-                        correction,
-                        Some("memory correction".to_string()),
-                        Vec::new(),
+                        &format!(
+                            "{FORMAT_ERROR_CAP} format errors in a row. Last one: {e}"
+                        ),
                     );
-                } else {
-                    self.with_session(&chat_id, |session| {
-                        session.status = Status::Failed(
-                            "the reply had no usable memory section again after one retry. Waiting for you."
-                                .to_string(),
-                        );
-                    });
                 }
             }
             Reply::SubagentStart(id, text) => {
                 self.clear_pending(&chat_id);
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
-                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 self.start_subagent(&chat_id, &id, text);
@@ -333,7 +307,6 @@ impl Controller {
                 self.clear_pending(&chat_id);
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
-                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 self.talk_to_subagent(&chat_id, &id, text);
@@ -341,7 +314,6 @@ impl Controller {
             Reply::WebSearch(prompt) => {
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
-                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 self.put_pending(&chat_id, Reply::WebSearch(prompt), header, footer);
@@ -350,7 +322,6 @@ impl Controller {
                 self.put_pending(&chat_id, Reply::ProposePreApprove(command), header, footer);
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
-                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
             }
@@ -358,7 +329,6 @@ impl Controller {
                 self.clear_pending(&chat_id);
                 self.with_session(&chat_id, |session| {
                     session.format_error_count = 0;
-                    session.memory_error_count = 0;
                     session.read_count = 0;
                 });
                 let list = self

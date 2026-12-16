@@ -23,7 +23,7 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 | `zap_client` | Socket client to zapgui (see `zap_integration.md`). Carries `ChainKind` and handles three request frame kinds: request (0x01, plain text), chain_run (0x05), rg_run (0x06), plus reply frame decoding for 0x17 and 0x20-0x29. |
 | `shell` | Shell block runner (see `zap_integration.md`) |
 | `settings` | API key, system prompt, font size and last-open chat: load and save |
-| `error_stats` | Counters of the model's slips, one per kind (format, memory, zap, unreadable block, retry gate, empty reply, failed output, read cap, shell, search, missing subagent), saved in the config folder as error_stats.json and shown in the stats window in settings. |
+| `error_stats` | Counters of the model's slips, one per kind (format, zap, unreadable block, retry gate, empty reply, failed output, read cap, shell, search, missing subagent), saved in the config folder as error_stats.json and shown in the stats window in settings. |
 | `popup` | Spawns the fading_popup bin, which tells the user the harness is waiting. When it fires is in turn_flow.md. |
 
 Every file in app_core and every_page_ever is mapped in controller_files.md and

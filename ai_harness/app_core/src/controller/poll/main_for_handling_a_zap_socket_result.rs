@@ -102,6 +102,9 @@ impl Controller {
                 })
                 .unwrap_or(0);
             if count >= ZAP_ERROR_CAP {
+                let reason = format!(
+                    "{ZAP_ERROR_CAP} zap errors in a row. Last report: {text}"
+                );
                 self.with_session(chat_id, |session| {
                     session.status = Status::Failed(format!(
                         "{ZAP_ERROR_CAP} zap errors in a row. Waiting for you."
@@ -112,6 +115,7 @@ impl Controller {
                     "handle_zap_socket_result",
                     &format!("{ZAP_ERROR_CAP} errors in a row, holding the report"),
                 );
+                self.handle_subagent_stuck(chat_id, &reason);
                 return;
             }
         } else {

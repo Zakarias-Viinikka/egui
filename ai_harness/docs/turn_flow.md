@@ -155,22 +155,31 @@ message. A subagent runs the same turn flow as any chat: blocks it writes wait
 for the user's approval like any other, reads auto-run, and its replies are saved
 on its own chat file. The parent model reaches it only with talk blocks, and the
 user reaches it through its sidebar row; a subagent a parent starts can start
-subagents of its own. A talk block that arrives while the subagent is mid-turn
+subagents of its own. After a start or talk block is sent the parent is told
+as an app message (labelled "subagent N started" or "subagent N sent") that the
+message went out, so its turn carries on automatically instead of ending on
+the block and waiting for the user. A talk block that arrives while the subagent is mid-turn
 waits in the controller queue and is sent when its turn ends. While a parent
 is waiting on a subagent's deliberate reply, the bottom panel shows a running
 "waiting for subagent N" card. If the subagent ends a turn with plain text and
 no deliberate reply, it is told once that the orchestrator is still waiting;
 if it does it again, the parent is nudged automatically with what the subagent
-replied in place of a deliberate reply (its plain text, memory section stripped,
-or a note that the response was empty), so the parent decides what to do next.
+replied in place of a deliberate reply (its plain text, or a note that the response
+was empty), so the parent decides what to do next.
 A subagent awaited by its parent gets no waiting-on-the-user mark on its tab.
+The same goes for a subagent that hits any cap (format errors,
+empty replies, failed output, read chain, zap errors) and would otherwise say
+it is waiting for the user: the parent is sent an app message naming the
+reason and telling it to decide what to do, and the parent can send the
+subagent another talk block or carry on without it. A subagent is never the
+user's to unstick.
 
 A subagent talks back only through deliberate replies (see reply_format.md).
 Each one reaches the parent as a user message labelled "subagent N". If the
 parent is still streaming, they wait in the controller's inbox and go out, one
 after another, as soon as its stream ends. Only a reply that parsed delivers
-them: a memory or format error is asked for again, and its deliberate replies
-wait for the retry.
+them: a format error is asked for again, and its deliberate replies wait for the
+retry.
 
 Ctrl+S stops the tab in front and every subagent under it, however deep. Closing
 or deleting a chat that has a working subagent is refused, the same as a working
@@ -194,17 +203,15 @@ Nothing runs. The app sends "Format error: <reason>. One block per message, and 
 alongside a block. Resend." **Cap: 3 in a row**, then a red message and the chain waits.
 Resets on any valid reply and any user message.
 
-## Memory errors
-A reply whose only fault is its memory section (missing, unclosed, empty or doubled) does
-not go down the format-error path. The reason is auto-sent as a plain user message,
-labelled "memory correction": "Format error: <reason>. Try again with the same reply,
-adding a valid memory section; you do not need to reuse the memory text from the rejected
-reply." It asks for the same reply again rather than for a text-only one, so the work
-isn't thrown away.
+## Memory file
+Each chat tree has one markdown file, `<data>/ai_harness/memory/<root chat id>.md`, shared
+by the chat and all its subagents. The app tells the model its path in an app-appended
+section of the system prompt ("## Memory"): read it with a zap read block, write it with a
+zap edit block. The file is created empty when a chat's first request is built. The memory
+folder is whitelisted in code, in both the harness's chain verdict and zapgui, so writes to
+it auto-run with no approval window. The model is expected to update it as it works;
+nothing forces or checks that it does.
 
-**One retry.** A second memory error in a row sends no correction; a red message shows
-and the chain waits. It counts on its own counter, so memory errors and format errors
-don't eat into each other's caps. Resets on any valid reply and any user message.
 ## Failed output
 A reply that carries the opener of the model's tool-call syntax is not an answer. It is
 the model's own plumbing leaking into the text, and nothing of it is kept: the reply is
@@ -243,11 +250,11 @@ The Context handover button in the main pane's top row sends one app-written use
 message labelled "context handover request": it asks the model for a handover to paste
 into a fresh chat — what work is left, what is hard to learn by itself, and which files
 the fresh chat should read first. The ask is plain text only. The reply is saved as a
-turn like any other and carries its memory section as usual. When a plain-text reply
-comes back (not a memory or format error), the app opens a new chat named after the
+turn like any other. When a plain-text reply
+comes back (not a format error), the app opens a new chat named after the
 current one with " - new" on the end, in a tab of its own in front, and sends the
-handover there as its first message, labelled "context handover", with the memory
-section stripped. The ask's own turn stays in the old chat. It does nothing while the
+handover there as its first message, labelled "context handover". The ask's own turn
+stays in the old chat. It does nothing while the
 app is busy and when there are no turns. A held note, if any, rides along with the ask
 like with any send.
 
@@ -259,7 +266,6 @@ Sends "continue" and resets every counter.
 | Reads in a row | 20 | non-read reply, any user message, chat change |
 | Zap errors in a row | 3 *(default)* | successful report, any user message |
 | Format errors in a row | 3 | any valid reply, any user message |
-| Memory errors in a row | 2 (one retry) | any valid reply, any user message |
 
 ## Subagent chats on disk
 

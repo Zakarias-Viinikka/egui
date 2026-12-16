@@ -26,6 +26,18 @@ impl Controller {
             }
         };
         self.send_to_subagent(&child_id, text);
+        // The block was the parent's whole reply, so without a message back
+        // the parent's turn ends on it and the user has to prompt it again.
+        // This app message starts the next turn straight away, so the parent
+        // carries on with whatever else it had in flight.
+        self.send_internal(
+            parent_id,
+            format!(
+                "subagent {subagent_id} received your message and is working on it. Carry on with what you were doing; its deliberate reply will reach you as a message."
+            ),
+            Some(format!("subagent {subagent_id} started")),
+            Vec::new(),
+        );
     }
 
     /// Sends subagent `subagent_id` a message, or tells the parent there is
@@ -34,7 +46,18 @@ impl Controller {
         match self.find_subagent(parent_id, subagent_id) {
             Some(id) => {
                 self.mark_awaiting(parent_id, &id);
-                self.send_to_subagent(&id, text)
+                self.send_to_subagent(&id, text);
+                // Same as a start block: the parent's turn would otherwise
+                // end on this block, so it is told the message went out and
+                // gets another turn to carry on in.
+                self.send_internal(
+                    parent_id,
+                    format!(
+                        "subagent {subagent_id} received your message and is working on it. Carry on with what you were doing; its deliberate reply will reach you as a message."
+                    ),
+                    Some(format!("subagent {subagent_id} sent")),
+                    Vec::new(),
+                );
             }
             None => {
                 self.bump_error(crate::error_stats::MISSING_SUBAGENT);
@@ -141,7 +164,7 @@ impl Controller {
             // do next instead of the subagent waiting on the user.
             let child_reply = self
                 .session(child_id)
-                .map(|s| reply::strip_memory(&s.reply))
+                .map(|s| s.reply.clone())
                 .unwrap_or_default();
             let text = if child_reply.trim().is_empty() {
                 format!("subagent {subagent_id} gave an empty response and no deliberate reply to you.")
@@ -158,6 +181,35 @@ impl Controller {
             } else {
                 self.subagent_inbox.push((parent, subagent_id, text));
             }
+        }
+    }
+
+    /// A subagent stopped at a cap with a red status that says it is waiting
+    /// on the user. Its parent handles it instead: the parent is sent the
+    /// reason as an app message and decides what to do next, so the
+    /// subagent never sits waiting on the user.
+    pub(crate) fn handle_subagent_stuck(&mut self, chat_id: &str, reason: &str) {
+        let Some((parent, subagent_id)) = self.session(chat_id).and_then(|s| {
+            s.chat
+                .parent
+                .clone()
+                .map(|p| (p, s.chat.subagent_id.clone().unwrap_or_default()))
+        }) else {
+            return;
+        };
+        self.subagent_awaiting.retain(|(_, child, _)| child != chat_id);
+        let text = format!(
+            "subagent {subagent_id} stopped and needs your decision, not the user's: {reason} Send it another message with a subagent talk block to tell it what to do, or carry on without it."
+        );
+        if self.session(&parent).is_some_and(|s| !s.streaming) {
+            self.send_internal(
+                &parent,
+                text,
+                Some(format!("subagent {subagent_id} stuck")),
+                Vec::new(),
+            );
+        } else {
+            self.subagent_inbox.push((parent, subagent_id, text));
         }
     }
 

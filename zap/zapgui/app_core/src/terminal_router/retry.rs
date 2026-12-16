@@ -1,48 +1,149 @@
-//! The last finished review, with per-step status, so a `retry` request
-//! can rebuild a fresh chain from only the steps that didn't apply.
+//! Finished reviews, with per-step status, so a `retry` request can
+//! rebuild a fresh chain from only the steps that didn't apply.
+//!
+//! Each record gets a `zap_wire::retry_id::RetryId` when it is saved. The
+//! id rides at the end of the failure report (`zap-retry:<id>`) so a
+//! client can name the record with `retry @<id> ...`. Several chains can
+//! be unfinished at once, so records live in a small map keyed by id;
+//! the newest few are kept.
 //!
 //! Written by the UI thread when a chain finishes (Confirm, Deny All, or
-//! a writer failure). Read by `handle_retry` in route_requests.rs.
+//! a writer failure) and by handle_chain for failures before review. Read
+//! by `handle_retry_stream` in route_requests.rs.
 
 use crate::chain::{Chain, Step, StepStatus};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
+use zap_wire::retry_id::RetryId;
 
 pub struct RetryRecord {
     pub steps: Vec<Step>,
     pub statuses: Vec<StepStatus>,
 }
 
-static LAST: OnceLock<Mutex<Option<Arc<RetryRecord>>>> = OnceLock::new();
-
-fn cell() -> &'static Mutex<Option<Arc<RetryRecord>>> {
-    LAST.get_or_init(|| Mutex::new(None))
+/// One saved chain. The id is minted when the record is saved.
+struct Entry {
+    id: RetryId,
+    record: Arc<RetryRecord>,
 }
 
-pub fn save_from_chain(chain: &Chain, statuses: &[StepStatus]) {
+/// How many finished chains stay retryable. Enough for a few chains in
+/// flight; old ones fall off the front.
+const MAX_RECORDS: usize = 32;
+
+static RECORDS: OnceLock<Mutex<Vec<Entry>>> = OnceLock::new();
+
+fn cell() -> &'static Mutex<Vec<Entry>> {
+    RECORDS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Save a record from a finished chain and return the id it can be
+/// retried by. None when the record couldn't be stored. The id is also
+/// stamped on the chain, so the report that is sent for this chain can
+/// carry the trailer.
+pub fn save_from_chain(chain: &Chain, statuses: &[StepStatus]) -> Option<RetryId> {
     let steps: Vec<Step> = chain.steps.iter().map(|s| s.step.clone()).collect();
-    save_from_steps(steps, statuses.to_vec());
+    let id = save_from_steps(steps, statuses.to_vec())?;
+    chain.set_retry_id(&id);
+    Some(id)
 }
 
-/// Save a record from raw steps. Used when a chain fails before a Chain
-/// exists: the parse succeeded but play_forward refused it, so there's
-/// nothing to stash for review, but a retry should still be possible.
-pub fn save_from_steps(steps: Vec<Step>, statuses: Vec<StepStatus>) {
+/// Save a record from raw steps and return its id. None when the record
+/// couldn't be stored, so callers put no retry trailer on the report.
+/// Used when a chain fails before a Chain exists: the parse succeeded
+/// but play_forward refused it, so there's nothing to stash for review,
+/// but a retry should still be possible.
+pub fn save_from_steps(steps: Vec<Step>, statuses: Vec<StepStatus>) -> Option<RetryId> {
     let statuses = if statuses.len() == steps.len() {
         statuses
     } else {
         vec![StepStatus::Pending; steps.len()]
     };
-    *cell().lock().unwrap() = Some(Arc::new(RetryRecord { steps, statuses }));
+    let id = RetryId::next();
+    let entry = Entry { id: id.clone(), record: Arc::new(RetryRecord { steps, statuses }) };
+    match cell().lock() {
+        Ok(mut list) => {
+            list.push(entry);
+            if list.len() > MAX_RECORDS {
+                let overflow = list.len() - MAX_RECORDS;
+                list.drain(..overflow);
+            }
+            Some(id)
+        }
+        Err(e) => {
+            crate::log::note(
+                "retry::save",
+                &format!("{e} [file: app_core/src/terminal_router/retry.rs]"),
+            );
+            None
+        }
+    }
 }
 
-/// Drop the stored record. Used by tests.
+/// Drop every stored record. Used by tests.
 pub fn clear() {
-    *cell().lock().unwrap() = None;
+    match cell().lock() {
+        Ok(mut list) => list.clear(),
+        Err(e) => crate::log::note(
+            "retry::clear",
+            &format!("{e} [file: app_core/src/terminal_router/retry.rs]"),
+        ),
+    }
 }
 
-pub fn current() -> Option<Arc<RetryRecord>> {
-    cell().lock().unwrap().clone()
+/// Look up a record for a retry request. With an id, that exact record.
+/// Without an id, the one record when exactly one exists — the old
+/// single-record behaviour. Several records and no id is refused so a
+/// retry can't land on the wrong chain; no records is "nothing to retry".
+pub fn lookup(id: Option<&RetryId>) -> Result<Arc<RetryRecord>, String> {
+    let list = match cell().lock() {
+        Ok(l) => l,
+        Err(e) => {
+            let msg = format!("{e} [file: app_core/src/terminal_router/retry.rs]");
+            crate::log::note("retry::lookup", &msg);
+            return Err(format!("zapgui: retry records unavailable: {e}"));
+        }
+    };
+    match id {
+        Some(want) => list
+            .iter()
+            .rev()
+            .find(|e| &e.id == want)
+            .map(|e| e.record.clone())
+            .ok_or_else(|| {
+                format!(
+                    "zapgui: no retry record with id {} (it may have been replaced by a newer chain)",
+                    want.as_str()
+                )
+            }),
+        None => match list.len() {
+            0 => Err("zapgui: nothing to retry".to_string()),
+            1 => Ok(list[0].record.clone()),
+            n => {
+                let ids: Vec<&str> = list.iter().rev().take(4).map(|e| e.id.as_str()).collect();
+                Err(format!(
+                    "zapgui: {} retry records exist; say which one with `retry @<id>` (newest ids: {})",
+                    n,
+                    ids.join(", ")
+                ))
+            }
+        },
+    }
+}
+
+
+/// Ids of every stored record, oldest first. Used by tests.
+pub fn ids() -> Vec<RetryId> {
+    match cell().lock() {
+        Ok(list) => list.iter().map(|e| e.id.clone()).collect(),
+        Err(e) => {
+            crate::log::note(
+                "retry::ids",
+                &format!("{e} [file: app_core/src/terminal_router/retry.rs]"),
+            );
+            Vec::new()
+        }
+    }
 }
 
 /// Steps that didn't apply. If `only` is set, take exactly those indices
@@ -183,6 +284,39 @@ mod tests {
     use crate::chain::Verb;
     use std::fs;
 
+    /// Chain has no Debug (it holds a Sender), so tests unwrap by hand
+    /// instead of expect/expect_err.
+    fn built(res: Result<Chain, String>) -> Chain {
+        match res {
+            Ok(c) => c,
+            Err(e) => panic!("build failed: {e}"),
+        }
+    }
+    fn build_err(res: Result<Chain, String>) -> String {
+        match res {
+            Ok(_) => panic!("expected build error"),
+            Err(e) => e,
+        }
+    }
+    fn found(res: Result<Arc<RetryRecord>, String>) -> Arc<RetryRecord> {
+        match res {
+            Ok(r) => r,
+            Err(e) => panic!("lookup failed: {e}"),
+        }
+    }
+    fn lookup_err(res: Result<Arc<RetryRecord>, String>) -> String {
+        match res {
+            Ok(_) => panic!("expected lookup error"),
+            Err(e) => e,
+        }
+    }
+    fn saved(res: Option<RetryId>) -> RetryId {
+        match res {
+            Some(id) => id,
+            None => panic!("record was not saved"),
+        }
+    }
+
     fn tmp() -> PathBuf {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -268,7 +402,7 @@ mod tests {
             ],
             statuses: vec![StepStatus::Failed, StepStatus::Failed],
         };
-        let chain = build_retry_chain(&rec, None, Some(&[1]), None).expect("build");
+        let chain = built(build_retry_chain(&rec, None, Some(&[1]), None));
         assert_eq!(chain.steps.len(), 1);
         assert_eq!(chain.steps[0].after, "ONE\n");
         let _ = fs::remove_dir_all(&dir);
@@ -280,8 +414,7 @@ mod tests {
             steps: vec![make_step(Verb::Create, "/tmp/a")],
             statuses: vec![StepStatus::Failed],
         };
-        let err = build_retry_chain(&rec, Some(&[0]), Some(&[0]), None)
-            .expect_err("both");
+        let err = build_err(build_retry_chain(&rec, Some(&[0]), Some(&[0]), None));
         assert!(err.contains("include") || err.contains("combine"), "got: {err}");
     }
 
@@ -291,13 +424,12 @@ mod tests {
             steps: vec![make_step(Verb::Create, "/tmp/a")],
             statuses: vec![StepStatus::Failed],
         };
-        let err = build_retry_chain(
+        let err = build_err(build_retry_chain(
             &rec,
             None,
             Some(&[0]),
             Some(&[make_step(Verb::Create, "/tmp/a")]),
-        )
-        .expect_err("exclude+body");
+        ));
         assert!(err.contains("doesn't take replacement bodies"), "got: {err}");
     }
 
@@ -323,8 +455,7 @@ mod tests {
             ],
         };
         let fixed = replace_step(&b, "two", "TWO");
-        let chain = build_retry_chain(&rec, Some(&[1]), Some(&[2]), Some(&[fixed]))
-            .expect("build");
+        let chain = built(build_retry_chain(&rec, Some(&[1]), Some(&[2]), Some(&[fixed])));
         assert_eq!(chain.steps.len(), 2);
         assert_eq!(chain.steps[0].after, "ONE\n");
         assert_eq!(chain.steps[1].after, "TWO\n");
@@ -393,7 +524,7 @@ mod tests {
             steps: vec![],
             statuses: vec![],
         };
-        let e = build_retry_chain(&rec, None, None, None).expect_err("empty");
+        let e = build_err(build_retry_chain(&rec, None, None, None));
         assert!(e.contains("nothing to retry"), "got: {e}");
     }
 
@@ -403,7 +534,7 @@ mod tests {
             steps: vec![make_step(Verb::Create, "/tmp/a")],
             statuses: vec![StepStatus::Applied],
         };
-        let e = build_retry_chain(&rec, None, None, None).expect_err("all applied");
+        let e = build_err(build_retry_chain(&rec, None, None, None));
         assert!(e.contains("nothing to retry"), "got: {e}");
     }
 
@@ -416,7 +547,7 @@ mod tests {
             steps: vec![cargo],
             statuses: vec![StepStatus::Failed],
         };
-        let e = build_retry_chain(&rec, None, None, None).expect_err("run");
+        let e = build_err(build_retry_chain(&rec, None, None, None));
         assert!(e.contains("run"), "got: {e}");
     }
 
@@ -429,7 +560,7 @@ mod tests {
             steps: vec![replace_step(&file, "hello", "world")],
             statuses: vec![StepStatus::Failed],
         };
-        let chain = build_retry_chain(&rec, None, None, None).expect("build");
+        let chain = built(build_retry_chain(&rec, None, None, None));
         assert_eq!(chain.steps.len(), 1);
         assert_eq!(chain.steps[0].after, "world\n");
         let _ = fs::remove_dir_all(&dir);
@@ -449,39 +580,97 @@ mod tests {
             ],
             statuses: vec![StepStatus::Failed, StepStatus::Failed],
         };
-        let chain = build_retry_chain(&rec, Some(&[1]), None, None).expect("build");
+        let chain = built(build_retry_chain(&rec, Some(&[1]), None, None));
         assert_eq!(chain.steps.len(), 1);
         assert_eq!(chain.steps[0].after, "TWO\n");
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn global_record_saves_and_clears() {
-        clear();
-        assert!(current().is_none());
-
-        save_from_steps(
+    fn records_saves_and_clears() {
+        // Records are process-global, so this test only checks the shape
+        // of the record it saves. Other tests may have saved records too,
+        // so lookup goes by id.
+        let id = saved(save_from_steps(
             vec![
                 make_step(Verb::Create, "/tmp/a"),
                 make_step(Verb::Create, "/tmp/b"),
             ],
             vec![StepStatus::Failed],
-        );
-        let got = current().expect("record");
+        ));
+        let got = found(lookup(Some(&id)));
         assert_eq!(got.steps.len(), 2);
         assert_eq!(got.statuses.len(), 2);
         assert_eq!(got.statuses[0], StepStatus::Failed);
         assert_eq!(got.statuses[1], StepStatus::Pending);
 
-        save_from_steps(
+        let id2 = saved(save_from_steps(
             vec![make_step(Verb::Create, "/tmp/a")],
             vec![StepStatus::Marked],
-        );
-        let got = current().expect("record");
+        ));
+        let got = found(lookup(Some(&id2)));
         assert_eq!(got.statuses, vec![StepStatus::Marked]);
+        assert_ne!(id, id2);
 
         clear();
-        assert!(current().is_none());
+        assert!(ids().is_empty());
+    }
+
+    #[test]
+    fn lookup_without_id_needs_exactly_one_record() {
+        clear();
+        let err = lookup_err(lookup(None));
+        assert!(err.contains("nothing to retry"), "got: {err}");
+
+        let only = saved(save_from_steps(
+            vec![make_step(Verb::Create, "/tmp/a")],
+            vec![StepStatus::Failed],
+        ));
+        assert!(lookup(None).is_ok(), "one record should be picked");
+
+        let _second = saved(save_from_steps(
+            vec![make_step(Verb::Create, "/tmp/b")],
+            vec![StepStatus::Failed],
+        ));
+        let err = lookup_err(lookup(None));
+        assert!(err.contains("say which one"), "got: {err}");
+        assert!(err.contains(only.as_str()), "error should name the ids: {err}");
+
+        // Naming one still works with several saved.
+        assert!(lookup(Some(&only)).is_ok());
+        clear();
+    }
+
+    #[test]
+    fn lookup_with_unknown_id_fails_clearly() {
+        clear();
+        let id = saved(save_from_steps(
+            vec![make_step(Verb::Create, "/tmp/a")],
+            vec![StepStatus::Failed],
+        ));
+        let other = zap_wire::retry_id::RetryId::next();
+        let err = lookup_err(lookup(Some(&other)));
+        assert!(err.contains("no retry record with id"), "got: {err}");
+        assert!(lookup(Some(&id)).is_ok());
+        clear();
+    }
+
+    #[test]
+    fn registry_keeps_the_newest_records() {
+        clear();
+        let mut last = None;
+        for i in 0..MAX_RECORDS + 5 {
+            last = Some(saved(save_from_steps(
+                vec![make_step(Verb::Create, &format!("/tmp/{i}"))],
+                vec![StepStatus::Failed],
+            )));
+        }
+        let all = ids();
+        assert_eq!(all.len(), MAX_RECORDS);
+        let newest = last.expect("saved");
+        assert!(lookup(Some(&newest)).is_ok());
+        assert!(all.contains(&newest));
+        clear();
     }
 
     #[test]
@@ -494,8 +683,7 @@ mod tests {
             statuses: vec![StepStatus::Failed],
         };
         let new_step = replace_step(&file, "hello", "goodbye");
-        let chain = build_retry_chain(&rec, Some(&[0]), None, Some(&[new_step]))
-            .expect("build");
+        let chain = built(build_retry_chain(&rec, Some(&[0]), None, Some(&[new_step])));
         assert_eq!(chain.steps.len(), 1);
         assert_eq!(chain.steps[0].after, "goodbye\n");
         let _ = fs::remove_dir_all(&dir);
@@ -507,7 +695,7 @@ mod tests {
             steps: vec![make_step(Verb::Create, "/tmp/a")],
             statuses: vec![StepStatus::Failed],
         };
-        let err = build_retry_chain(
+        let err = build_err(build_retry_chain(
             &rec,
             Some(&[0]),
             None,
@@ -515,8 +703,7 @@ mod tests {
                 make_step(Verb::Create, "/tmp/a"),
                 make_step(Verb::Create, "/tmp/b"),
             ]),
-        )
-        .expect_err("mismatch");
+        ));
         assert!(err.contains("step number"), "got: {err}");
     }
 
@@ -542,8 +729,7 @@ mod tests {
             ],
         };
         let fixed = replace_step(&b, "two\n", "two-fixed");
-        let chain = build_retry_chain(&rec, Some(&[1]), None, Some(&[fixed]))
-            .expect("build");
+        let chain = built(build_retry_chain(&rec, Some(&[1]), None, Some(&[fixed])));
         assert_eq!(chain.steps.len(), 3, "all steps should be retried");
         assert_eq!(chain.steps[0].after, "ONE\n");
         assert_eq!(chain.steps[1].after, "two-fixed");
@@ -566,8 +752,7 @@ mod tests {
             statuses: vec![StepStatus::Applied, StepStatus::Failed],
         };
         let fixed = replace_step(&b, "two\n", "two-fixed");
-        let chain = build_retry_chain(&rec, Some(&[1]), None, Some(&[fixed]))
-            .expect("build");
+        let chain = built(build_retry_chain(&rec, Some(&[1]), None, Some(&[fixed])));
         assert_eq!(chain.steps.len(), 1, "applied step is not resent");
         assert_eq!(chain.steps[0].after, "two-fixed");
         let _ = fs::remove_dir_all(&dir);
@@ -579,13 +764,12 @@ mod tests {
             steps: vec![make_step(Verb::Create, "/tmp/a")],
             statuses: vec![StepStatus::Applied],
         };
-        let err = build_retry_chain(
+        let err = build_err(build_retry_chain(
             &rec,
             Some(&[0]),
             None,
             Some(&[make_step(Verb::Create, "/tmp/a")]),
-        )
-        .expect_err("should fail");
+        ));
         assert!(err.contains("already applied"), "got: {err}");
     }
 }

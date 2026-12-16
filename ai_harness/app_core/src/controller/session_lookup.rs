@@ -30,6 +30,33 @@ impl Controller {
             .is_some_and(|s| s.chat.parent.is_some())
     }
 
+    /// The chat at the top of this chat's tree: the chat itself for a
+    /// top-level chat, the root ancestor for a subagent. Used to pick the
+    /// memory file a chat tree shares.
+    pub(crate) fn root_chat_id(&self, id: &str) -> String {
+        let mut current = id.to_string();
+        for _ in 0..32 {
+            let parent = match self.session(&current) {
+                Some(s) => s.chat.parent.clone(),
+                None => match crate::storage::load(&current) {
+                    Ok(c) => c.parent,
+                    Err(e) => {
+                        crate::log::note(
+                            "root_chat_id",
+                            &format!("could not load chat {current}: {e}"),
+                        );
+                        None
+                    }
+                },
+            };
+            match parent {
+                Some(p) => current = p,
+                None => break,
+            }
+        }
+        current
+    }
+
     /// Runs `f` against one session. `None` when no tab has that id, which
     /// a stream that outlived its tab can produce.
     pub(crate) fn with_session<R>(
@@ -205,15 +232,10 @@ impl Controller {
     }
 }
 
-/// A subagent that ended its turn with a deliberate reply has handed its
-/// work back to the parent, so it is waiting on the parent, not the user;
-/// its tab takes no red mark for that.
+/// A subagent is always waiting on its parent, not the user: a deliberate
+/// reply hands the work back, and anything else is the parent's to handle
+/// (a stuck subagent is reported to its parent). Its tab takes no red
+/// waiting-on-the-user mark.
 fn subagent_waiting_on_parent(s: &Session) -> bool {
-    if s.chat.parent.is_none() {
-        return false;
-    }
-    s.chat
-        .turns
-        .last()
-        .is_some_and(|t| !crate::reply::deliberate_replies(&t.reply).is_empty())
+    s.chat.parent.is_some()
 }

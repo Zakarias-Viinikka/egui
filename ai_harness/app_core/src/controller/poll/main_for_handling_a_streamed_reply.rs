@@ -78,24 +78,18 @@ impl Controller {
                 let parsed = crate::reply::parse_with_header(&reply);
                 // A subagent's deliberate replies go to the chat that
                 // started it, whether or not the rest of the reply is text
-                // or a block. Only from a reply that parsed: a memory or
-                // format error is asked to try again, and its deliberate
-                // replies would otherwise arrive, and arrive twice, once
-                // for the rejected reply and once for the retry.
-                if !matches!(
-                    parsed.reply,
-                    crate::reply::Reply::MemoryError(_) | crate::reply::Reply::FormatError(_)
-                ) {
+                // or a block. Only from a reply that parsed: a format
+                // error is asked to try again, and its deliberate replies
+                // would otherwise arrive, and arrive twice, once for the
+                // rejected reply and once for the retry.
+                if !matches!(parsed.reply, crate::reply::Reply::FormatError(_)) {
                     self.deliver_deliberate_replies(chat_id);
                 }
                 let is_final_text = matches!(&parsed.reply, crate::reply::Reply::Text(_));
                 let handover_pending = self
                     .session(chat_id)
                     .is_some_and(|s| s.handover_pending);
-                let rejected = matches!(
-                    parsed.reply,
-                    crate::reply::Reply::MemoryError(_) | crate::reply::Reply::FormatError(_)
-                );
+                let rejected = matches!(parsed.reply, crate::reply::Reply::FormatError(_));
                 self.dispatch_parsed_reply(chat_id, parsed);
                 if is_final_text {
                     self.after_subagent_turn_end(chat_id);
@@ -108,7 +102,7 @@ impl Controller {
                         session.handover_pending = false;
                     });
                     if is_final_text {
-                        self.start_handover_chat(crate::reply::strip_memory(&reply));
+                        self.start_handover_chat(reply);
                     }
                 }
             }

@@ -50,10 +50,6 @@ pub struct Session {
     pub search_handle: Option<tokio::task::JoinHandle<()>>,
 
     pub format_error_count: u32,
-    /// Replies rejected for their memory section. Separate from the format
-    /// errors, since a memory error gets a retry of its own instead of the
-    /// format correction.
-    pub memory_error_count: u32,
     pub read_count: u32,
     pub zap_error_count: u32,
     pub empty_reply_count: u32,
@@ -93,7 +89,6 @@ impl Session {
             search_handle: None,
 
             format_error_count: 0,
-            memory_error_count: 0,
             read_count: 0,
             zap_error_count: 0,
             empty_reply_count: 0,
@@ -113,7 +108,6 @@ impl Session {
 
     pub(crate) fn reset_chain_counters(&mut self) {
         self.format_error_count = 0;
-        self.memory_error_count = 0;
         self.read_count = 0;
         self.zap_error_count = 0;
         self.empty_reply_count = 0;

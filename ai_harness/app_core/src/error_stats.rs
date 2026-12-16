@@ -10,7 +10,6 @@ const STATS_FILE: &str = "error_stats.json";
 
 /// The counter names. Adding one is adding a constant and a bump call.
 pub const FORMAT_ERROR: &str = "format error";
-pub const MEMORY_ERROR: &str = "memory error";
 pub const ZAP_ERROR: &str = "zap error";
 pub const UNREADABLE_BLOCK: &str = "unreadable block";
 pub const RETRY_GATE_REFUSED: &str = "retry gate refused";

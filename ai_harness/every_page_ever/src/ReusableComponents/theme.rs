@@ -173,6 +173,21 @@ pub fn dot(ui: &mut egui::Ui, color: egui::Color32) {
     ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, color);
 }
 
+/// The card's own fill pushed slightly toward an accent colour, for a block
+/// that wants to read as its own kind without calling attention: a tenth of
+/// the accent mixed into CARD.
+pub fn tint(accent: egui::Color32) -> egui::Color32 {
+    const MIX: f32 = 0.10;
+    let mix = |base: u8, a: u8| -> u8 {
+        (base as f32 + (a as f32 - base as f32) * MIX).round().clamp(0.0, 255.0) as u8
+    };
+    egui::Color32::from_rgb(
+        mix(CARD.r(), accent.r()),
+        mix(CARD.g(), accent.g()),
+        mix(CARD.b(), accent.b()),
+    )
+}
+
 /// A block: hairline edge, its own fill, nothing inside the border.
 pub fn card() -> egui::Frame {
     egui::Frame::NONE
@@ -194,8 +209,20 @@ pub fn card_head_with(
     color: egui::Color32,
     right: impl FnOnce(&mut egui::Ui),
 ) {
+    card_head_with_fill(ui, title, color, CARD, right);
+}
+
+/// The same strip on a fill of the caller's choosing, for a card whose own
+/// fill is tinted and would otherwise show a seam under its head.
+pub fn card_head_with_fill(
+    ui: &mut egui::Ui,
+    title: &str,
+    color: egui::Color32,
+    fill: egui::Color32,
+    right: impl FnOnce(&mut egui::Ui),
+) {
     egui::Frame::NONE
-        .fill(CARD)
+        .fill(fill)
         .inner_margin(egui::Margin::symmetric(8, 5))
         .show(ui, |ui| {
             // The width is read inside the frame, after its inset has been
@@ -297,12 +324,8 @@ pub fn dashed_rect(ui: &egui::Ui, rect: egui::Rect, stroke: egui::Stroke) {
 }
 /// The tint behind an inline code span, a shade above the reply's own ground.
 pub const CODE: egui::Color32 = egui::Color32::from_rgb(0x24, 0x28, 0x2d);
-/// The card a reply's memory section is drawn in when the reply has no other
-/// text: the block's own fill, pushed slightly blue.
-pub const MEMORY_BG: egui::Color32 = egui::Color32::from_rgb(0x1a, 0x20, 0x29);
-/// The memory link and the memory card's head word: a dark blue-grey, a
-/// touch blue and not bright, so it reads as its own thing without calling
-/// attention.
+/// The list special block's accent: a dark blue-grey, a touch blue and not
+/// bright, so it reads as its own thing without calling attention.
 pub const MEMORY: egui::Color32 = egui::Color32::from_rgb(0x6f, 0x86, 0x96);
 /// A confirmation that something was saved. Muted, like everything else, but
 /// still readable as a good message rather than a grey one.

@@ -89,6 +89,10 @@ pub struct Chain {
     /// a reason without the reviewer leaving the window. Interior
     /// mutability because the window only holds an Arc.
     pub reviewer_note: Mutex<String>,
+    /// The id this chain's retry record was saved under, once it has
+    /// finished and been saved. `None` until then. Lets the report sent
+    /// for the chain carry the `zap-retry:<id>` trailer.
+    pub retry_id: Mutex<Option<zap_wire::retry_id::RetryId>>,
 }
 
 /// An Arc<Chain> in a shape that can derive Debug without Chain having
@@ -367,10 +371,36 @@ pub fn play_forward_detailed_with_hidden(
         overrides: Vec::new(),
         merges,
         reviewer_note: Mutex::new(String::new()),
+        retry_id: Mutex::new(None),
     })
 }
 
 impl Chain {
+    /// Stamp the id its retry record was saved under.
+    pub fn set_retry_id(&self, id: &zap_wire::retry_id::RetryId) {
+        match self.retry_id.lock() {
+            Ok(mut slot) => *slot = Some(id.clone()),
+            Err(e) => crate::log::note(
+                "set_retry_id",
+                &format!("{e} [file: app_core/src/chain/play.rs]"),
+            ),
+        }
+    }
+
+    /// The retry id, once the chain's record has been saved.
+    pub fn retry_id(&self) -> Option<zap_wire::retry_id::RetryId> {
+        match self.retry_id.lock() {
+            Ok(slot) => slot.clone(),
+            Err(e) => {
+                crate::log::note(
+                    "retry_id",
+                    &format!("{e} [file: app_core/src/chain/play.rs]"),
+                );
+                None
+            }
+        }
+    }
+
     /// Store the note the reviewer typed. Trimmed; an empty note stays
     /// empty, so an untouched box adds nothing anywhere.
     pub fn set_reviewer_note(&self, text: &str) {

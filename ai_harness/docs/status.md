@@ -1,6 +1,70 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-16: The memory section is replaced by a per-chat memory markdown file
+
+- Done: no reply has to carry <memory> any more. reply.rs lost
+  MEMORY_MARKER, Reply::MemoryError, memory_error, memory_section and
+  strip_memory and the parse check; the dispatcher lost the MemoryError arm
+  and MEMORY_ERROR_CAP; session.rs lost memory_error_count; error_stats.rs
+  lost MEMORY_ERROR; the streamed-reply handler, the subagent idle nudge
+  and deepseek's fake model no longer strip or append a section.
+- Done: each chat tree gets one file, <data>/ai_harness/memory/<root chat
+  id>.md, shared with its subagents (storage::memory_dir/memory_path/
+  ensure_memory_file, controller::root_chat_id). start_stream ensures the
+  file exists and build_api_messages appends a "## Memory" section to the
+  system prompt giving the path, read with a zap read block and written
+  with a zap edit block. The memory folder is whitelisted in code in
+  chain_verdict (harness) and in zapgui's route_requests.rs
+  (whitelist::load_with_hardcoded), so writes there need no approval
+  window. reply_format.md, turn_flow.md, testing.md, architecture.md
+  updated.
+- Left: not compiled or run. system_prompt.md still has the old "Summarize
+  what you figured out" section.
+
+### 2026-12-16: Memory-section UI removed
+
+- Done: the UI no longer refers to the reply's memory section. reply_text.rs:
+  draw_assistant_head is draw_assistant_head(ui, label) with the [memory]
+  link, its bar and hover text gone; draw_reply_text no longer calls
+  app_core::reply::memory_section or strip_memory and no longer draws the
+  memory-only card (draw_memory_block deleted); history.rs and reply_area.rs
+  call sites updated. state.rs: memory_popup removed from HomePageState,
+  SavedTabUi and sync_active. windows.rs: draw_memory_popup deleted.
+  view.rs: its import and call removed. theme.rs: MEMORY_BG dropped; MEMORY
+  kept for the list special block's tint. ui.md (Memory link section
+  removed, tint line reworded) and ui_files.md updated. app_core untouched,
+  so the workspace does not compile until the app_core side lands.
+- Left: not compiled or run.
+
+### 2026-12-16: Special blocks draw as titled, tinted code cards; a subagent block lets the parent carry on
+
+- Done: reply text now recognises special blocks in the reply (zap, shell,
+  propose, list, websearch, subagent start/talk, deliberate reply), bare
+  markers or fenced, as app_core::code_blocks::Segment::Special with a
+  SpecialKind whose title() names the block; reply::subagent_tag is
+  pub(crate). reply_text.rs draws them through draw_code_card with the
+  kind's accent from theme (ZAP, SHELL, MEMORY, WEB, SUBAGENT) and
+  theme::tint puts a tenth of it into the card fill; the head strip shares
+  the tint via theme::card_head_with_fill. Plain fenced blocks use the same
+  helper unchanged. After a subagent start or talk block the parent gets an
+  app message (start_subagent/talk_to_subagent in main_for_running_subagents.rs)
+  so it continues working automatically. ui.md, turn_flow.md updated.
+- Left: not compiled or run.
+
+### 2026-12-15: A subagent that hits a cap hands the decision to its parent
+
+- Done: handle_subagent_stuck in main_for_running_subagents.rs sends the
+  parent an app message (labelled "subagent N stuck") naming why the
+  subagent stopped and asking the parent to decide: tell it what to do
+  with a talk block or carry on without it. Sent straight away or parked in
+  subagent_inbox if the parent streams. Called at every cap site: format,
+  memory, empty reply, read chain (dispatcher), zap errors (socket result
+  handler) and failed output (send file). subagent_waiting_on_parent is
+  now true for every subagent chat, so no subagent tab shows the red
+  waiting-on-the-user mark. turn_flow.md updated.
+- Left: not compiled or run.
+
 ### 2026-12-15: A subagent waiting on approval is red in the sidebar
 
 - Done: SidebarEntry gained a pending flag (true for an open session whose

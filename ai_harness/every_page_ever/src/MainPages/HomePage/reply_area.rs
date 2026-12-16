@@ -219,7 +219,7 @@ fn draw_stage(
     }
     draw_thinking(ui, state, controller);
     ui.add_space(2.0);
-    draw_assistant_head(ui, state, "assistant", controller.reply());
+    draw_assistant_head(ui, "assistant");
     ui.add_space(6.0);
     draw_reply_text(ui, controller.reply());
 }
