@@ -654,6 +654,12 @@ Known gaps:
 - Left over: theme::body_size falls back to FONT_SIZE_DEFAULT when the style has no body
   entry. The style always has one, so the fallback is the right value and stays.
 - Note: compiled clean with cargo check -p every_page_ever after the last change.
+### 2026-12-19: Ctrl+N works while the tab in front is busy
+- Done: the busy check on Ctrl+N is gone. new_chat never refused a busy tab (running
+  work is what tabs are for) but the shortcut was consumed before new_chat was called,
+  so the key looked dead whenever a stream or shell was running. shortcuts.rs; ui.md
+  updated.
+- Left: not compiled or seen running.
 ### 2026-12-19: A reply carrying the tool-call token is thrown away
 - Done: a finished reply whose text carries the opener of the model's tool-call
   syntax is dropped before the parser sees it. The reply is cleared from the turn and

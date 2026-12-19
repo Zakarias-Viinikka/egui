@@ -228,7 +228,7 @@ background and text highlight on hover, and the cursor switches to a pointing ha
 | Ctrl+W | Send [rephrase]: the model redoes its last reply in plainer words |
 | Ctrl+E | Send [one thing at a time]: the model says one thing at a time from then on |
 | Ctrl+R | Send [context]: tells the model the user doesn't have context for what it's talking about |
-| Ctrl+N | New chat |
+| Ctrl+N | New chat, on any tab and while it is busy |
 | Ctrl+1 to Ctrl+5 | Bring the tab in that position forward, when there is one |
 ## Scroll areas
 Every scroll area has an explicit id_salt (egui's debug-build ID-clash warning otherwise)

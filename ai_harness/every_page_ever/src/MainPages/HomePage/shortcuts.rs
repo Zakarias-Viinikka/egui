@@ -10,9 +10,7 @@ use super::state::{HomePageState, RenameState};
 /// Runs the shortcuts that act on their own: new chat, tab selection, Stop.
 /// Called before the main pane knows whether a chat is open.
 pub(super) fn handle_global_keys(ui: &mut egui::Ui, state: &mut HomePageState, controller: &mut Controller) {
-    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N))
-        && !controller.is_busy()
-    {
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) {
         state.renaming = None;
         state.focus_chatbox = true;
         state.viewing_turn = None;
