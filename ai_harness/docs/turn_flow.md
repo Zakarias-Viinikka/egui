@@ -174,7 +174,10 @@ when the subagent's reply reaches the parent, the subagent hits a cap, or the
 subagent is stopped. When a parent that is still waiting on a subagent replies
 with plain text, the app does not take it as the final answer: it auto-sends the
 model the message "do you want to continue work? if yes continue otherwise just
-answer no" (labelled "continue check"). An answer starting with no means the
+answer no", followed by a blank line and the tag AUTOMATIC RESPONSE SO YOU CAN
+CONTINUE WORK AFTER SUBAGENT TALKS TO YOU so the model knows the message is the
+app's and not the user speaking (labelled "continue check" in the turn list). An
+answer starting with no means the
 text before the question is the answer: the question turn is dropped so the
 earlier text stays on screen, the parent stops counting as waiting on the
 subagent, and its tab waits on the user with the usual red mark and popup. Any

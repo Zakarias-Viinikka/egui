@@ -1,6 +1,12 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-19: The continue check carries an AUTOMATIC RESPONSE tag
+- Done: the continue check sent to a parent waiting on a subagent now ends with a
+  blank line and the tag AUTOMATIC RESPONSE SO YOU CAN CONTINUE WORK AFTER SUBAGENT
+  TALKS TO YOU, so the model can tell the message is the app's. The text lives in
+  CONTINUE_CHECK in main_for_dispatching_a_parsed_reply.rs. turn_flow.md updated.
+- Left: not compiled or run.
 ### 2026-12-19: Thinking display: amber letters, clock above, one click area
 - Done: the thinking box lost the blinking square and the running dots. The label is
   laid out by hand (thinking_label_job in reply_area.rs) at the same size and faint grey

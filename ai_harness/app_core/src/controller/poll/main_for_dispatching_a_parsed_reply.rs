@@ -7,6 +7,9 @@ use crate::reply::{self, ParsedReply, Reply};
 
 const FORMAT_ERROR_CAP: u32 = 3;
 const READ_CHAIN_CAP: u32 = 35;
+/// The continue check a parent waiting on a subagent is asked. The tag line
+/// tells the model the message is the app's, not the user speaking.
+const CONTINUE_CHECK: &str = "do you want to continue work? if yes continue otherwise just answer no\n\nAUTOMATIC RESPONSE SO YOU CAN CONTINUE WORK AFTER SUBAGENT TALKS TO YOU";
 pub(crate) const EMPTY_REPLY_CAP: u32 = 2;
 
 impl Controller {
@@ -251,8 +254,7 @@ impl Controller {
                     if !asked {
                         self.send_internal(
                             &chat_id,
-                            "do you want to continue work? if yes continue otherwise just answer no"
-                                .to_string(),
+                            CONTINUE_CHECK.to_string(),
                             Some("continue check".to_string()),
                             Vec::new(),
                         );
