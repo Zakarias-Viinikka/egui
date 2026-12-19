@@ -11,3 +11,4 @@ every_page_ever = { path = "../every_page_ever" }
 app_core = { path = "../app_core" }
 x11rb = { version = "0.13", features = ["shape"] }
 fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }
