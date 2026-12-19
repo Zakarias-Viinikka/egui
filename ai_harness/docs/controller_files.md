@@ -15,8 +15,9 @@ actions_on_ file rather than growing an existing one.
 | types.rs | Status, SidebarEntry, TabEntry. |
 | pending_block.rs | put_pending, clear_pending, send_held_zap_report. The pending block itself lives on the chat; this is only the putting and taking. |
 | held_note.rs | Everything about text and chips held to ride along with a result: hold, take, clear, and append_approval_note which is the one place a send picks them up. |
-| main_for_sending_a_message_to_the_model.rs | send, send_with_chips, send_internal, regenerate_last_reply, start_stream, and build_api_messages. Every send goes through send_internal. |
+| main_for_sending_a_message_to_the_model.rs | send, send_with_chips, send_internal, regenerate_last_reply, auto_regenerate_last_reply, start_stream, and build_api_messages. Every send goes through send_internal. |
 | main_for_context_handover.rs | The context handover: request_context_handover sends the ask, start_handover_chat opens the new "<old> - new" chat, moves the old chat's subagents under it (adopt_subagents) and sends the handover as its first message. |
+| main_for_handling_a_model_failure.rs | The one entry point for model-output failures: on_model_failure logs and, when allowed, re-streams the reply (see failures.md). |
 | main_for_handling_pending_approvals.rs | approve_pending, approve_pending_with_auto_send, deny_pending_with_reason. |
 | main_for_managing_chats.rs | new_chat, select_chat, close_tab, rename, delete, reset_chat_to_turn, the sidebar list and save_session. |
 | main_for_running_a_zap_chain.rs | Routing a zap block to zapgui, starting a chain, the socket queue. |
@@ -38,4 +39,5 @@ chat.rs (Chat, Turn), storage.rs (one JSON file per chat), reply.rs (the parser,
 markers, is_read), deepseek.rs (the streaming client and the fake model), tavily.rs (the
 websearch client), shell.rs, zap_client.rs, zap_read_copied_from_zapcli/,
 zap_whitelist_copied_from_zapgui/, settings.rs, log.rs, popup.rs,
-code_blocks.rs. The module map is in architecture.md.
+code_blocks.rs, failure_log.rs (the append-only model-output failure log). The module
+map is in architecture.md.

@@ -203,6 +203,11 @@ Nothing runs. The app sends "Format error: <reason>. One block per message, and 
 alongside a block. Resend." **Cap: 3 in a row**, then a red message and the chain waits.
 Resets on any valid reply and any user message.
 
+## Model-output failures
+Format errors, failed outputs and unparseable zap blocks are logged and, when the reply
+took under 10 seconds, re-streamed instead of corrected. Empty replies are only logged
+and still reasoning-forwarded. Details in failures.md.
+
 ## Memory file
 Each chat tree has one markdown file, `<data>/ai_harness/memory/<root chat id>.md`, shared
 by the chat and all its subagents. The app tells the model its path in an app-appended

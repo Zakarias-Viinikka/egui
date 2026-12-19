@@ -19,6 +19,7 @@ mod actions_on_shell_output;
 mod controller_state;
 mod held_note;
 mod main_for_context_handover;
+mod main_for_handling_a_model_failure;
 mod main_for_handling_pending_approvals;
 mod main_for_managing_chats;
 mod main_for_running_a_web_search;

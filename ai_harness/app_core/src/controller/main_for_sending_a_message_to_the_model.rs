@@ -128,6 +128,9 @@ impl Controller {
                 session.held_zap_report = None;
                 session.shell_output = None;
                 session.zap_result = None;
+                // A manual regenerate re-arms the once-per-turn auto-regen
+                // budget.
+                session.auto_regen_turn = None;
                 let turn = session.chat.turns.last_mut()?;
                 turn.reply.clear();
                 turn.interrupted = false;
@@ -146,6 +149,41 @@ impl Controller {
         self.start_stream(&chat_id, api_key);
     }
 
+    /// The failure handlers' regenerate. Unlike the user's button it takes the
+    /// chat id (the failing chat may be a background tab or a subagent), keeps
+    /// the turn's auto/auto_sent (the zap gate reads auto_sent), leaves the cap
+    /// counters alone (they are the backstop), and drops the failed reply's
+    /// reasoning. False means nothing was started and the caller should do its
+    /// usual correction.
+    pub(crate) fn auto_regenerate_last_reply(&mut self, chat_id: &str) -> bool {
+        if self.session(chat_id).is_none_or(|s| s.streaming) {
+            return false;
+        }
+        let key = self.api_key.clone();
+        if !deepseek::USE_FAKE_RESPONSES && key.is_none() {
+            return false;
+        }
+        let api_key = key.unwrap_or_default();
+        self.stop_web_search_of(chat_id);
+        self.clear_pending(chat_id);
+        let cleared = self
+            .with_session(chat_id, |session| {
+                let turn = session.chat.turns.last_mut()?;
+                turn.reply.clear();
+                turn.interrupted = false;
+                Some(())
+            })
+            .flatten()
+            .is_some();
+        if !cleared {
+            return false;
+        }
+        self.reset_thinking(chat_id);
+        self.save_session(chat_id);
+        self.start_stream(chat_id, api_key);
+        true
+    }
+
     /// A reply that carried the model's tool-call token instead of an answer
     /// is thrown away, and the reasoning behind it is sent back so the thought
     /// isn't lost with the garbage. Nothing of the failed reply reaches the
@@ -155,6 +193,19 @@ impl Controller {
     /// stops after the same cap instead of looping forever.
     pub(crate) fn handle_failed_output(&mut self, chat_id: &str) {
         self.bump_error(crate::error_stats::FAILED_OUTPUT);
+        let raw = self
+            .session(chat_id)
+            .map(|s| s.reply.clone())
+            .unwrap_or_default();
+        if self.on_model_failure(
+            chat_id,
+            crate::failure_log::FailureKind::FailedOutput,
+            &raw,
+            "reply contained the model's tool-call token",
+            true,
+        ) {
+            return;
+        }
         let count = self
             .with_session(chat_id, |session| {
                 session.empty_reply_count += 1;
@@ -209,6 +260,8 @@ impl Controller {
                 session.reply.clear();
                 session.status = Status::Streaming;
                 session.streaming = true;
+                session.request_started_at = Some(std::time::Instant::now());
+                session.last_reply_elapsed = None;
                 // A straggler from a cancelled task carries the old epoch.
                 session.stream_epoch += 1;
                 session.stream_epoch

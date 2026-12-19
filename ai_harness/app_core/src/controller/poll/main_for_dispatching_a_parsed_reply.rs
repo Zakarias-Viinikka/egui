@@ -2,6 +2,7 @@
 
 use super::super::controller_state::Controller;
 use super::super::types::Status;
+use crate::failure_log::FailureKind;
 use crate::reply::{self, ParsedReply, Reply};
 
 const FORMAT_ERROR_CAP: u32 = 3;
@@ -153,6 +154,26 @@ impl Controller {
                         // the harness could not read, so this goes back to
                         // the model the same way a socket error does: same
                         // label, same cap.
+                        let raw = self
+                            .session(&chat_id)
+                            .map(|s| s.reply.clone())
+                            .unwrap_or_default();
+                        // Deliberate replies were already delivered to the
+                        // parent for this reply; a regenerated copy would
+                        // deliver them again, so no regen then.
+                        let delivered = !reply::deliberate_replies(&raw).is_empty();
+                        if self.on_model_failure(
+                            &chat_id,
+                            FailureKind::UnreadableBlock,
+                            &raw,
+                            &e,
+                            !delivered,
+                        ) {
+                            // The bump normally happens in
+                            // handle_zap_result_inner, which regen skips.
+                            self.bump_error(crate::error_stats::UNREADABLE_BLOCK);
+                            return;
+                        }
                         let epoch = self
                             .session(&chat_id)
                             .map(|s| s.zap_epoch)
@@ -222,6 +243,19 @@ impl Controller {
                 }
                 if is_reasoning_only {
                     self.bump_error(crate::error_stats::EMPTY_REPLY);
+                    let (raw, reasoning) = self
+                        .session(&chat_id)
+                        .map(|s| (s.reply.clone(), s.thinking_full.clone()))
+                        .unwrap_or_default();
+                    // Logged only: an empty reply always takes the
+                    // reasoning-forward path, never a regeneration.
+                    self.on_model_failure(
+                        &chat_id,
+                        FailureKind::EmptyReply,
+                        &raw,
+                        &reasoning,
+                        false,
+                    );
                     let count = self
                         .with_session(&chat_id, |session| {
                             session.empty_reply_count += 1;
@@ -265,6 +299,13 @@ impl Controller {
             Reply::FormatError(e) => {
                 self.clear_pending(&chat_id);
                 self.bump_error(crate::error_stats::FORMAT_ERROR);
+                let raw = self
+                    .session(&chat_id)
+                    .map(|s| s.reply.clone())
+                    .unwrap_or_default();
+                if self.on_model_failure(&chat_id, FailureKind::FormatError, &raw, &e, true) {
+                    return;
+                }
                 let count = self
                     .with_session(&chat_id, |session| {
                         session.format_error_count += 1;

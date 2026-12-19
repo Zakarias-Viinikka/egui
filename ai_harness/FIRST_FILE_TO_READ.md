@@ -17,6 +17,7 @@ with the user's prompt, not from a file in this project.
 | Which crate or module owns something, data shapes, history sent to the API | architecture.md |
 | Reply parser, markers, format errors, read vs edit | reply_format.md |
 | Controller, approvals, auto-reads, retries, caps, deny, stop, continue | turn_flow.md |
+| Model-output failure log and auto-regenerate | failures.md |
 | zapgui socket, zap error detection, shell runner | zap_integration.md |
 | UI layout, chatbox, pending block, shortcuts, scroll caps | ui.md |
 | Which UI file holds what | ui_files.md |

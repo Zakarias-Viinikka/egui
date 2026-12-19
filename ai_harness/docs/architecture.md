@@ -24,6 +24,7 @@ UI talks to the controller through state and method calls. UI code does no I/O.
 | `shell` | Shell block runner (see `zap_integration.md`) |
 | `settings` | API key, system prompt, font size and last-open chat: load and save |
 | `error_stats` | Counters of the model's slips, one per kind (format, zap, unreadable block, retry gate, empty reply, failed output, read cap, shell, search, missing subagent), saved in the config folder as error_stats.json and shown in the stats window in settings. |
+| `failure_log` | Append-only model-output failure log and the auto-regenerate gate (see failures.md). |
 | `popup` | Spawns the fading_popup bin, which tells the user the harness is waiting. When it fires is in turn_flow.md. |
 
 Every file in app_core and every_page_ever is mapped in controller_files.md and

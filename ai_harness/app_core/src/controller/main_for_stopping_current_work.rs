@@ -27,6 +27,7 @@ impl Controller {
                 handle.abort();
             }
             session.streaming = false;
+            session.request_started_at = None;
             // Any chunk still in the channel belongs to the request that was
             // just cancelled, so bumping the epoch throws it away.
             session.stream_epoch += 1;

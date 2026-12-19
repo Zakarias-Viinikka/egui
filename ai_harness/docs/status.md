@@ -1,6 +1,15 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-19: Model-output failures are logged, and fast ones re-stream the reply
+- Done: format errors, failed outputs and unparseable zap blocks append one line
+  each to failures.jsonl in the config folder; under 10 s and first time on the
+  turn, the reply is re-streamed instead of corrected. Empty reply is logged and
+  still reasoning-forwarded. Details in failures.md.
+- Done: Ctrl+R sends [context]; the prompt has a [context] section and ui.md has
+  the row.
+- Left: cargo test -p app_core passes (78 tests). No fake-model run of the regen
+  paths yet.
 ### 2026-12-16: The chatbox fades left to right inside its rounded corners
 - Done: the chatbox carries a subtle horizontal fade, theme::BG on the left to an
   opaque shade with each channel scaled by CHATBOX_FADE_END (0.8) on the right.

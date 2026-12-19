@@ -19,3 +19,4 @@ pub mod zap_whitelist_copied_from_zapgui;
 pub mod shell;
 pub mod tavily;
 pub mod error_stats;
+pub mod failure_log;

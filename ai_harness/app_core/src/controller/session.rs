@@ -56,6 +56,18 @@ pub struct Session {
     /// The context handover ask went out and no plain-text reply has come
     /// back yet. While set, the reply that answers it opens the new chat.
     pub handover_pending: bool,
+    /// When the request now streaming was started. Set in `start_stream`,
+    /// taken in the Done handler before dispatch, because dispatch can
+    /// start a new stream (regenerate, correction send) and overwrite it.
+    /// Restart events inside a stream do not reset it.
+    pub(crate) request_started_at: Option<std::time::Instant>,
+    /// Time the last finished reply took, from `start_stream` to Done.
+    pub(crate) last_reply_elapsed: Option<std::time::Duration>,
+    /// The turn index that was already auto-regenerated after a fast
+    /// model-output failure. Once per turn: a second failure on the same
+    /// turn takes today's correction path. Self-clears on a fresh send
+    /// because the turn index changes.
+    pub(crate) auto_regen_turn: Option<usize>,
 }
 
 impl Session {
@@ -93,6 +105,9 @@ impl Session {
             zap_error_count: 0,
             empty_reply_count: 0,
             handover_pending: false,
+            request_started_at: None,
+            last_reply_elapsed: None,
+            auto_regen_turn: None,
         };
         session.show_latest_turn();
         session

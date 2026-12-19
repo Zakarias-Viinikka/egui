@@ -59,6 +59,8 @@ impl Controller {
                         session.flush_thinking();
                         session.streaming = false;
                         session.stream_handle = None;
+                        session.last_reply_elapsed =
+                            session.request_started_at.take().map(|t| t.elapsed());
                         let reply = session.reply.clone();
                         if let Some(turn) = session.chat.turns.last_mut() {
                             turn.reply = reply.clone();
@@ -111,6 +113,8 @@ impl Controller {
                     session.thinking_done = true;
                     session.streaming = false;
                     session.stream_handle = None;
+                    session.request_started_at = None;
+                    session.last_reply_elapsed = None;
                     session.status = Status::Failed(message);
                 });
             }
