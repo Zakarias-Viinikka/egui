@@ -285,22 +285,6 @@ fn draw_thinking(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Cont
     }
     let size = theme::small_size(ui);
     let running = !controller.thinking_done();
-    // How long it has been thinking, above the box: counting up while the
-    // reasoning arrives, the final figure once it is over.
-    if let Some(elapsed) = controller.thinking_elapsed() {
-        let secs = elapsed.as_secs();
-        let text = if running {
-            format!("thinking for {}", format_elapsed(secs))
-        } else {
-            format!("thought for {}", format_elapsed(secs))
-        };
-        ui.label(
-            egui::RichText::new(text)
-                .size(theme::tiny_size(ui))
-                .color(theme::FAINT),
-        );
-        ui.add_space(4.0);
-    }
     // The label is laid out by hand instead of being a Button: a clickable
     // widget inside the box and the box's own click area race in egui's hit
     // test, so there is one click area, the box itself. The galley is painted
@@ -312,8 +296,11 @@ fn draw_thinking(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Cont
         .get(&egui::TextStyle::Body)
         .map(|font| font.family.clone())
         .unwrap_or(egui::FontFamily::Monospace);
-    let font = egui::FontId::new(size * 0.92, family);
-    let spacing = size * 0.1;
+    // Same size and grey as the clock beside it, so the two read as one
+    // line and only the amber letters stand out.
+    let label_size = theme::tiny_size(ui);
+    let font = egui::FontId::new(label_size, family);
+    let spacing = label_size * 0.1;
     let mut label_at: Option<egui::Pos2> = None;
     let box_response = egui::Frame::NONE
         .inner_margin(egui::Margin::symmetric(9, 5))
@@ -322,10 +309,22 @@ fn draw_thinking(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Cont
             ui.horizontal(|ui| {
                 let galley = ui
                     .painter()
-                    .layout_job(thinking_label_job(&font, spacing, running, theme::DIM, ui.ctx()));
+                    .layout_job(thinking_label_job(&font, spacing, running, theme::FAINT, ui.ctx()));
                 let (rect, _) =
                     ui.allocate_exact_size(galley.size(), egui::Sense::hover());
                 label_at = Some(rect.left_top());
+                // How long it has been thinking, beside the label inside the
+                // box: counting up while the reasoning arrives, the final
+                // figure once it is over. It carries no verb of its own,
+                // since the label beside it already says thinking.
+                if let Some(elapsed) = controller.thinking_elapsed() {
+                    let secs = elapsed.as_secs();
+                    ui.label(
+                        egui::RichText::new(format!("for {}", format_elapsed(secs)))
+                            .size(theme::tiny_size(ui))
+                            .color(theme::FAINT),
+                    );
+                }
             });
             // The snippet is the model's own words, so it sits on its own
             // line under the label instead of trailing after it.
@@ -348,7 +347,7 @@ fn draw_thinking(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Cont
         let color = if response.hovered() {
             theme::FG
         } else {
-            theme::DIM
+            theme::FAINT
         };
         let galley = ui
             .painter()
@@ -381,6 +380,7 @@ fn thinking_label_job(
         None
     };
     let mut job = egui::text::LayoutJob::default();
+    let last = TEXT.chars().count() - 1;
     for (i, ch) in TEXT.chars().enumerate() {
         let mut buf = [0u8; 4];
         job.append(
@@ -389,7 +389,9 @@ fn thinking_label_job(
             egui::TextFormat {
                 font_id: font.clone(),
                 color: if Some(i) == lit { theme::AMBER } else { color },
-                extra_letter_spacing: spacing,
+                // No trailing spacing after the last letter: it would push
+                // the clock beside the label away from it.
+                extra_letter_spacing: if i == last { 0.0 } else { spacing },
                 ..Default::default()
             },
         );

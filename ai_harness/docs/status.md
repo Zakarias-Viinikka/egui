@@ -3,9 +3,10 @@ AI-maintained. Newest log entry on top, kept short. When the log passes about 12
 move the oldest to status_archive.md.
 ### 2026-12-19: Thinking display: amber letters, clock above, one click area
 - Done: the thinking box lost the blinking square and the running dots. The label is
-  laid out by hand (thinking_label_job in reply_area.rs) and, while reasoning arrives,
-  one letter at a time is lit amber, walking along the word. The elapsed line now sits
-  above the box.
+  laid out by hand (thinking_label_job in reply_area.rs) at the same size and faint grey
+  as the clock, and while reasoning arrives one letter at a time is lit amber, walking
+  along the word. The clock sits inside the box, to the right of the label, reading
+  for 12s so the word thinking is not on screen twice.
 - Done: the box has one click area. The inner Button is gone, so nothing races with
   the box's interact, and the label brightens under the pointer instead.
 - Done: a subagent's tab draws its name in the colours its sidebar row uses: red

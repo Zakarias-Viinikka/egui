@@ -217,14 +217,14 @@ Reasoning chunks arrive on the stream before the answer. They collect in a buffe
 the display shows one snippet at a time, replaced about every 1.5 s regardless of network
 speed. Once the answer starts arriving, the buffer is flushed so the final snippet is
 visible even if the timer had not fired. Cleared on every send, Stop, and chat change.
-Shown above the reply, as a dashed box. It holds a small spaced "thinking" label, and
-while reasoning is coming in the current snippet sits under the label in dim italic.
-The label's letters light amber one at a time in turn while reasoning is still
-arriving, so the word itself says the stream is alive; once reasoning is over (content
-started, Stop, or a failed stream) the label is plain. Above the box a faint line shows
-how long it has been thinking: thinking for 12s while it runs, updated live, and
-thought for 12s once it is over (minutes and hours read 2m 05s, 1h 02m). The clock
-starts at the first reasoning chunk. The whole box is one click area: clicking it opens
+Shown above the reply, as a dashed box. It holds a spaced "thinking" label at the same
+small size and faint grey as the clock beside it, and while reasoning is coming in the
+current snippet sits under the label in dim italic. The label's letters light amber one at a time in turn while reasoning
+is still arriving, so the word itself says the stream is alive; once reasoning is over
+(content started, Stop, or a failed stream) the label is plain. Inside the box, beside
+the label, a faint line shows how long it has been thinking, reading for 12s and
+updated live (minutes and hours read 2m 05s, 1h 02m). The clock starts at the first
+reasoning chunk. The whole box is one click area: clicking it opens
 a window with a frozen snapshot of the full reasoning trace as it stood at the moment
 of the click; the model keeps thinking in the background, the snapshot does not
 update. On hover the label brightens and the cursor switches to a pointing hand. The
