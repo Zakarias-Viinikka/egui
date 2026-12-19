@@ -40,6 +40,18 @@ pub(super) fn handle_global_keys(ui: &mut egui::Ui, state: &mut HomePageState, c
             }
         }
     }
+    // Ctrl+Esc closes the tab in front, the same as its x. A tab that is
+    // still working is refused inside the controller.
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Escape)) {
+        let id = controller
+            .tabs()
+            .into_iter()
+            .find(|tab| tab.is_active)
+            .map(|tab| tab.id);
+        if let Some(id) = id {
+            controller.close_tab(&id);
+        }
+    }
     // Checked before plain Ctrl+S: consume_key ignores an extra Shift, so
     // this has to claim Ctrl+Shift+S first or the plain shortcut would eat
     // it and stop the shell as well as the reply.

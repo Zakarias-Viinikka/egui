@@ -220,6 +220,7 @@ background and text highlight on hover, and the cursor switches to a pointing ha
 | Ctrl+Space | On a held zap report: send it with the reason. In the deny reason box: send the deny. Else approve the pending block; else send pending shell output; else send continue |
 | Esc | In the deny reason box: cancel. On a held zap report: send it without a reason. Else a pending block: open the reason box. Else a running shell: interrupt. Else dismiss shell output |
 | Ctrl+S | Stop (interrupts streaming, a running shell, or a running zap chain) |
+| Ctrl+Esc | Close the tab in front, the same as its x. A tab that is still working stays open |
 | Ctrl+F | Focus the chatbox (leaves an old-turn view) |
 | F2 | Rename the chat in front, in its sidebar row, the same field a double-click opens. Ignored while a rename is already open |
 | Ctrl+W | Send [rephrase]: the model redoes its last reply in plainer words |
