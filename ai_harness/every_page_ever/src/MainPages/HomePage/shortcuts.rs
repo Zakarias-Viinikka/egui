@@ -40,9 +40,16 @@ pub(super) fn handle_global_keys(ui: &mut egui::Ui, state: &mut HomePageState, c
             }
         }
     }
-    // Ctrl+Esc closes the tab in front, the same as its x. A tab that is
-    // still working is refused inside the controller.
-    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Escape)) {
+    // Ctrl+Alt+Space closes the tab in front, the same as its x. A tab that
+    // is still working is refused inside the controller. Claimed here, in
+    // the global pass, so plain Ctrl+Space never sees it: consume_key
+    // ignores an extra modifier.
+    if ui.input_mut(|i| {
+        i.consume_key(
+            egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+            egui::Key::Space,
+        )
+    }) {
         let id = controller
             .tabs()
             .into_iter()

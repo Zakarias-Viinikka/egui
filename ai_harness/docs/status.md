@@ -1,7 +1,7 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
-### 2026-12-19: Ctrl+Esc closes the tab in front
+### 2026-12-19: Ctrl+Alt+Space closes the tab in front
 - Done: shortcuts.rs closes the active tab through the same close_tab the tab's x
   uses, so a tab still working stays open. ui.md has the row.
 - Left: not built here; the user checks it.
