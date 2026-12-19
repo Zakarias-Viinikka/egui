@@ -75,7 +75,7 @@ pub(super) fn draw_turn_list(
                 // so it reads quieter: faint, italic, and marked by a dashed
                 // edge down its left side.
                 if is_auto {
-                    let stroke = egui::Stroke::new(1.0, theme::FAINT);
+                    let stroke = egui::Stroke::new(1.0, theme::FAINT.gamma_multiply(0.1));
                     let x = rect.left() + 0.5;
                     let painter = ui.painter();
                     painter.extend(egui::Shape::dashed_line(

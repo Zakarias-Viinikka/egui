@@ -351,7 +351,7 @@ pub(super) fn chatbox(
                 |ui| {
                     let send_size = theme::tiny_size(ui);
                     let send = egui::Button::new(
-                        egui::RichText::new("send ⏎").size(send_size).color(theme::DIM),
+                        egui::RichText::new("enter ⏎").size(send_size).color(theme::DIM),
                     )
                     .stroke(egui::Stroke::new(1.0, theme::LINE2))
                     .corner_radius(egui::CornerRadius::from(5))

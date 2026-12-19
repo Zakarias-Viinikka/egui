@@ -116,7 +116,8 @@ is drawn for a subagent under the live reply.
 
 ## Auto turns
 - Reply that was an auto-run read: right-column row reads N (dot) read, dimmed, with a thin
-  grey dashed border; the history view heading is "Assistant (auto-run read, no approval)".
+  grey dashed border down its left edge, at a tenth of the faint colour's opacity; the
+  history view heading is "Assistant (auto-run read, no approval)".
 - User message written by the app: amber line "auto-sent by the app: label" above it in
   the main pane, N (dot) auto-sent in the right column, and in the history view a folded
   row reading "App, auto-sent (label) — click to show" that opens and folds the message on
@@ -133,7 +134,7 @@ is drawn for a subagent under the live reply.
   Capped at 450 pt, then scrolls. The box is four fifths of the dock's width, centred,
   filled with a left-to-right fade from the page background to a slightly darker shade,
   clipped to its rounded corners, with no border in any state.
-  The send button sits at the bottom-right of the field. A soft drop shadow behind the
+  The button at the bottom-right of the field reads enter with the return arrow. A soft drop shadow behind the
   box, offset left and down, marks its edge at rest: it shows along the left and the
   bottom, and not on the right.
 - A single paste of 1000 characters or more becomes a chip instead of going into the

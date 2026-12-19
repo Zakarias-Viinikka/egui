@@ -1,6 +1,11 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-19: Chatbox send button says enter, auto turn dashed edge much fainter
+- Done: the chatbox button reads enter with the return arrow instead of send. The
+  dashed edge down the left of an auto turn is theme::FAINT at 0.1, down from full
+  opacity. ui.md updated for both.
+- Left: not built here; the user checks it visually.
 ### 2026-12-19: Model-output failures are logged, and fast ones re-stream the reply
 - Done: format errors, failed outputs and unparseable zap blocks append one line
   each to failures.jsonl in the config folder; under 10 s and first time on the
