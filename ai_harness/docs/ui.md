@@ -61,8 +61,10 @@ no saved chats the main pane is empty and there is no chatbox until New chat + o
   scroll that takes its text out of view.
 - **Right column:** one row per turn, scrolled to the newest. An interrupted turn shows a x
   after its number. Clicking a row shows that turn read-only with a Go back button and the
-  same context label; the chatbox is hidden meanwhile. The newest turn is the exception:
-  clicking it leaves the history view, since the main pane already shows it.
+  same context label; the chatbox is hidden meanwhile. The top strip reads go back,
+  regenerate, then reset convo to here, regenerate second as in the main pane's top row.
+  The newest turn is the exception: clicking it leaves the history view, since the main
+  pane already shows it.
 ### Main pane bottom panel
 The panel re-runs the frame when the height it was given no longer matches the height it
 drew at, so a change in its content never shows a stale size for a frame.
