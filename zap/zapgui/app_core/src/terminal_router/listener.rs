@@ -29,6 +29,10 @@ pub fn spawn(socket_path: &'static str) -> thread::JoinHandle<()> {
 
 fn handle_one(mut stream: UnixStream) {
     crate::log::note("listener", "connection accepted");
+    if !peer_is_zapcli(&stream) {
+        crate::clipboard::suppress_for_thread();
+        crate::log::note("listener", "peer is not zapcli; clipboard copies are off");
+    }
     let frame = match read_frame(&mut stream) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return,
@@ -88,4 +92,41 @@ fn handle_one(mut stream: UnixStream) {
     }
     let (kind, reply) = crate::terminal_router::route_requests::route(&request);
     let _ = write_frame(&mut stream, &Frame::reply_classified(kind, reply));
+}
+
+/// True when the process on the other end of the socket is zapcli.
+/// SO_PEERCRED gives the pid; /proc/<pid>/exe names the binary. Any
+/// failure or unknown name counts as "not zapcli", which turns the
+/// clipboard off for that connection.
+fn peer_is_zapcli(stream: &UnixStream) -> bool {
+    use std::os::unix::io::AsRawFd;
+    let mut cred: libc::ucred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let rc = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            &mut cred as *mut _ as *mut libc::c_void,
+            &mut len,
+        )
+    };
+    if rc != 0 {
+        return false;
+    }
+    match std::fs::read_link(format!("/proc/{}/exe", cred.pid)) {
+        Ok(exe) => exe.file_name().map(|n| n == "zapcli").unwrap_or(false),
+        Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_non_zapcli_peer_is_not_zapcli() {
+        let (a, _b) = UnixStream::pair().expect("socketpair");
+        assert!(!peer_is_zapcli(&a));
+    }
 }

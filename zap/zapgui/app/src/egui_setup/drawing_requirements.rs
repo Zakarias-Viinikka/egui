@@ -1466,7 +1466,9 @@ impl LiterallyDrawThePage for NecessaryStructForEgui {
                     None => rep,
                 };
                 popup::show("Denied all");
-                let _ = app_core::clipboard::copy_to_clipboard(&rep);
+                if !c.no_clipboard {
+                    let _ = app_core::clipboard::copy_to_clipboard(&rep);
+                }
                 app_core::terminal_router::clear_pending(&c);
                 c.finish(ChainOutcome::AllDenied);
                 self.shown = None;
@@ -1698,7 +1700,9 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
             };
             let applied = wanted.iter().filter(|w| **w).count();
             popup::show(&format!("Applied {} step(s)", applied));
-            let _ = app_core::clipboard::copy_to_clipboard(&rep);
+            if !c.no_clipboard {
+                let _ = app_core::clipboard::copy_to_clipboard(&rep);
+            }
             app_core::terminal_router::clear_pending(c);
             c.finish(ChainOutcome::Applied(wanted.clone()));
             this.shown = None;
@@ -1741,7 +1745,9 @@ fn try_confirm(this: &mut NecessaryStructForEgui, ui: &mut egui::Ui, c: &Arc<Cha
                 Some(reason.as_str()),
             ));
             popup::show("Edit failed");
-            let _ = app_core::clipboard::copy_to_clipboard(&rep);
+            if !c.no_clipboard {
+                let _ = app_core::clipboard::copy_to_clipboard(&rep);
+            }
             // Jump to the failing block so the user can see what went
             // stale. A merged pair shows as its delete, so map the failed
             // index through display_index.

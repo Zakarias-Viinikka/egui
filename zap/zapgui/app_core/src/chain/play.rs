@@ -93,6 +93,9 @@ pub struct Chain {
     /// finished and been saved. `None` until then. Lets the report sent
     /// for the chain carry the `zap-retry:<id>` trailer.
     pub retry_id: Mutex<Option<zap_wire::retry_id::RetryId>>,
+    /// True when the client that sent this chain is not zapcli. The
+    /// outcome report must not go on the clipboard then.
+    pub no_clipboard: bool,
 }
 
 /// An Arc<Chain> in a shape that can derive Debug without Chain having
@@ -372,6 +375,7 @@ pub fn play_forward_detailed_with_hidden(
         merges,
         reviewer_note: Mutex::new(String::new()),
         retry_id: Mutex::new(None),
+        no_clipboard: false,
     })
 }
 
@@ -580,6 +584,7 @@ pub fn replan_with_target(old: &Chain, step_index: usize, text: &str) -> Result<
 
     let mut chain = play_forward(steps, cwd)?;
     chain.review_indices = old.review_indices.clone();
+    chain.no_clipboard = old.no_clipboard;
     if let Some(m) = &old.notify {
         if let Ok(g) = m.lock() {
             chain.notify = Some(Mutex::new(g.clone()));

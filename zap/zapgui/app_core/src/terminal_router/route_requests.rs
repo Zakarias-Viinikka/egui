@@ -289,6 +289,7 @@ fn handle_overwrite(rest: &str) -> (ReplyKind, String) {
     if needing.len() < chain.steps.len() {
         chain.review_indices = needing;
     }
+    chain.no_clipboard = crate::clipboard::is_suppressed();
     super::stash_pending_chain(chain);
     (ReplyKind::Ok, String::new())
 }
@@ -690,6 +691,7 @@ fn stash_and_report(
     let (tx, rx) = mpsc::channel();
     let mut chain = chain;
     chain.notify = Some(std::sync::Mutex::new(tx));
+    chain.no_clipboard = crate::clipboard::is_suppressed();
     let mut mine = Arc::new(chain);
     crate::log::note("stash", &format!("stashing {} step(s)", mine.steps.len()));
     if let Some(displaced) = crate::terminal_router::stash_pending_arc(mine.clone()) {

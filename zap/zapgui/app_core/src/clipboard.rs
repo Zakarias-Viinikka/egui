@@ -48,9 +48,28 @@ struct PendingCopy {
 
 static PENDING_COPY: Mutex<Option<PendingCopy>> = Mutex::new(None);
 
+thread_local! {
+    static SUPPRESSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Mark this thread as belonging to a client whose requests must not
+/// touch the clipboard. The listener calls this when the socket peer is
+/// not zapcli. Copies made on this thread become no-ops.
+pub fn suppress_for_thread() {
+    SUPPRESSED.with(|c| c.set(true));
+}
+
+/// True when clipboard writes are suppressed on this thread.
+pub fn is_suppressed() -> bool {
+    SUPPRESSED.with(|c| c.get())
+}
+
 /// Write `text` to the clipboard under the given mode. Failed writes retain
 /// their final payload so the `error` command can retry them later.
 pub fn write(text: &str, kind: RecordKind, mode: WriteMode) -> Result<(), String> {
+    if is_suppressed() {
+        return Ok(());
+    }
     let final_text = match mode {
         WriteMode::Replace => text.to_string(),
         WriteMode::Append => append_or_replace(text),
@@ -95,6 +114,9 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
 /// Retry copying the payload from the most recent failed clipboard write.
 /// The retained payload is cleared only after the write succeeds.
 pub fn retry_pending_error() -> Result<(), String> {
+    if is_suppressed() {
+        return Err("clipboard is off for this client".to_string());
+    }
     let pending = {
         let guard = PENDING_COPY
             .lock()
@@ -292,5 +314,12 @@ mod tests {
         });
         assert_eq!(append_or_replace("new"), "new");
         *LAST_WRITE.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn suppressed_thread_skips_the_write() {
+        suppress_for_thread();
+        assert!(is_suppressed());
+        assert!(write("x", RecordKind::Report, WriteMode::Replace).is_ok());
     }
 }

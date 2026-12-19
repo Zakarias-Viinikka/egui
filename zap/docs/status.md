@@ -1,5 +1,5 @@
 # status
-Last updated: 2026-11-30
+Last updated: 2026-12-19
 
 ## Current state
 zap's main shape is built. Chains parse and play forward in memory,
@@ -21,6 +21,20 @@ running retry ID" so retries are not gated to the last review; and
 CSS class rename via astgrep does not reach HTML class attributes.
 
 ## Log
+
+### 2026-12-19 - no clipboard copy for non-zapcli clients
+zapgui now asks the kernel who connected: SO_PEERCRED on the
+accepted socket gives the pid, /proc/<pid>/exe names the binary.
+If the peer is not zapcli, the connection thread is marked, and
+clipboard::write returns Ok without calling xclip. That covers every
+error sentence, whitelisted report, retry message and run summary
+written on the handler thread. The three copies in the review
+window's confirm, deny and failure paths happen later on the UI
+thread, so Chain carries a no_clipboard flag set from the mark when
+it is stashed and kept across an edit-title replan; those sites skip
+the copy when it is set. The retry-failure popup drops its copied
+suffix when the thread is marked, so it does not claim a copy that
+did not happen. A peer check failure counts as not zapcli.
 
 ### 2026-11-30 - the note field moves into the button row
 The review window's note field had a strip of its own between the diff

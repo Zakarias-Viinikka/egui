@@ -24,6 +24,9 @@
   watcher holds a clone of the socket open.
 - `run_chain` blocks, so the controller runs it on `spawn_blocking`. The result comes back
   through a channel tagged with an epoch, so Stop can orphan a running chain.
+- zapgui does not copy its reports to the clipboard for a client whose peer process is not
+  zapcli (it checks SO_PEERCRED). Since the harness connects directly, nothing it triggers
+  lands on the clipboard; the result only comes back over the socket.
 
 ## Read or edit
 

@@ -1,5 +1,5 @@
 # spec
-Last updated: 2026-11-28
+Last updated: 2026-12-19
 
 zap lets an AI edit code and run commands while you review every write
 before it lands.
@@ -43,8 +43,10 @@ or fails with a message.
   a step. Deny All writes nothing and makes the whole chain the retry
   payload.
 - What you decided lands on the clipboard as a plain sentence, so the
-  AI sees it when you paste back. The classification underneath it is
-  for code, not for reading; see docs/reply_format.md.
+  AI sees it when you paste back. A chain sent by a client other than
+  zapcli (ai_harness connects directly) gets no clipboard copy; the
+  report only goes back over the socket. The classification underneath
+  it is for code, not for reading; see docs/reply_format.md.
 
 ## What zap does not do
 - Execute arbitrary shell commands. Only cargo (allow-listed

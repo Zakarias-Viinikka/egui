@@ -67,6 +67,10 @@ pub fn show(text: &str) {
 /// whether the copy worked. Every call site uses this, so the suffix is
 /// always the same.
 pub fn notify_copied(headline: &str, clipboard_text: &str) {
+    if crate::clipboard::is_suppressed() {
+        show(headline);
+        return;
+    }
     let ok = crate::clipboard::copy_to_clipboard(clipboard_text).is_ok();
     let line = if ok {
         format!("{headline} \u{00b7} copied")

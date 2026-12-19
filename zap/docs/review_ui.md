@@ -1,5 +1,5 @@
 # review_ui
-Last updated: 2026-11-15
+Last updated: 2026-12-19
 
 The chain review window lives in
 zapgui/app/src/egui_setup/drawing_requirements.rs. Every frame it reads
@@ -127,6 +127,17 @@ the monitor in use, sits at the top of the work area so a review can
 stay open underneath, and lasts two seconds total (1.5 hold, 0.5 fade).
 A newer popup replaces the previous one. Text ends with " - copied" or
 " - copy failed".
+
+## No clipboard for other clients
+When the socket peer is not zapcli (for example ai_harness), zapgui
+skips every clipboard write for that connection. The listener marks
+the handler thread from SO_PEERCRED and /proc/<pid>/exe, and
+clipboard::write becomes a no-op there; the review window's Confirm,
+Deny All and failure copies run on the UI thread instead, so Chain
+carries a no_clipboard flag set when the chain is stashed and kept
+across a replan. In that case notify_copied shows the plain headline
+with no " - copied" suffix, and the error and whitelist sentences
+still go back over the socket and into the report.
 
 ## Edit-title pen
 A 22 px pen sits just left of the full-file pill when the shown step's
