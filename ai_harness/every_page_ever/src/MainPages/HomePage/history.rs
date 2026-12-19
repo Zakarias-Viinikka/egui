@@ -64,6 +64,29 @@ fn draw_top_strip(
                             .size(theme::small_size(ui))
                             .color(theme::FAINT),
                     );
+                    // Regenerate sits second, where it sits in the main
+                    // pane's top row, ahead of the reset link.
+                    let busy = controller.is_busy();
+                    let regenerated = ui
+                        .add_enabled_ui(!busy, |ui| {
+                            theme::link(ui, "regenerate").on_hover_text(
+                                "Drops every turn after this one, then asks for this turn's reply again.",
+                            )
+                        })
+                        .inner
+                        .clicked();
+                    if regenerated {
+                        controller.reset_chat_to_turn(index);
+                        controller.regenerate_last_reply();
+                        state.viewing_turn = None;
+                        state.reset_confirm = false;
+                        state.focus_chatbox = true;
+                    }
+                    ui.label(
+                        egui::RichText::new("|")
+                            .size(theme::small_size(ui))
+                            .color(theme::FAINT),
+                    );
                     if state.reset_confirm {
                         let size = theme::small_size(ui);
                         ui.label(
@@ -96,30 +119,6 @@ fn draw_top_strip(
                         .clicked()
                     {
                         state.reset_confirm = true;
-                    }
-                    // The same reset, then this turn's reply is asked for
-                    // again straight away instead of leaving the user to
-                    // click Regenerate afterwards.
-                    ui.label(
-                        egui::RichText::new("|")
-                            .size(theme::small_size(ui))
-                            .color(theme::FAINT),
-                    );
-                    let busy = controller.is_busy();
-                    let regenerated = ui
-                        .add_enabled_ui(!busy, |ui| {
-                            theme::link(ui, "regenerate").on_hover_text(
-                                "Drops every turn after this one, then asks for this turn's reply again.",
-                            )
-                        })
-                        .inner
-                        .clicked();
-                    if regenerated {
-                        controller.reset_chat_to_turn(index);
-                        controller.regenerate_last_reply();
-                        state.viewing_turn = None;
-                        state.reset_confirm = false;
-                        state.focus_chatbox = true;
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

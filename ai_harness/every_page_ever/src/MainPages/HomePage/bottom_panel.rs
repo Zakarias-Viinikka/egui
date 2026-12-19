@@ -205,6 +205,10 @@ pub(super) fn draw_bottom_panel(
                             controller.hold_approval_chips(&chat_id, chips);
                         }
                     }
+                    ChatboxAction::SendHeld => {
+                        chatbox_was_none = false;
+                        controller.send_held_note();
+                    }
                     ChatboxAction::Send(text) => {
                         chatbox_was_none = false;
                         let chips = std::mem::take(&mut state.pending_chips);

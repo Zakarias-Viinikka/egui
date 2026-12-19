@@ -1,6 +1,16 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-19: Enter on an empty chatbox sends the held note
+- Done: Enter or the send button on an empty chatbox while the tab in front is idle
+  sends the held note and its chips as the message itself, through
+  Controller::send_held_note. It refuses and keeps the note held while the chat is busy
+  or a pending block, finished shell output or held zap report is waiting.
+  append_approval_note no longer puts two line breaks in front of the note when the
+  text is empty. Docs: ui.md, turn_flow.md.
+- Done: the history view's top strip now reads go back | regenerate | reset convo to
+  here, so regenerate is the second option as it is in the main pane's top row.
+- Left: not compiled or run.
 ### 2026-12-19: Record error link in the main pane
 - Done: a record error link sits left of context: N turns, separated by a bar. It
   bumps the new recorded by hand counter in error_stats.json, shown in the error

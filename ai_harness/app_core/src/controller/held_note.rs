@@ -105,6 +105,34 @@ impl Controller {
         taken
     }
 
+    /// Sends the held text and chips as the message itself, for when the app
+    /// is idle and no result is coming that they could ride along with. A
+    /// pending block, a finished shell output or a held zap report is a
+    /// result the note rides along with instead, so any of them refuses this
+    /// and the note stays held. Returns true when a send was started.
+    pub fn send_held_note(&mut self) -> bool {
+        if self.is_busy()
+            || self.pending().is_some()
+            || self.shell_output().is_some()
+            || self.held_zap_report().is_some()
+        {
+            return false;
+        }
+        if self.approval_note().is_none() && self.approval_chips().is_empty() {
+            return false;
+        }
+        let Some(chat_id) = self.active.clone() else {
+            return false;
+        };
+        self.reset_chain_counters(&chat_id);
+        // Empty text and no chips of its own: `send_internal` appends the
+        // held note and chips, so what goes out is the note itself. Taking
+        // them happens after its checks, so a send that never starts leaves
+        // them held.
+        self.send_internal(&chat_id, String::new(), None, Vec::new());
+        true
+    }
+
     /// Puts the user's approval note after `text`, the same way chips go
     /// ahead of the message. Consumed, so it can't leak into a later send.
     pub(crate) fn append_approval_note(
@@ -120,9 +148,15 @@ impl Controller {
             })
             .unwrap_or_default();
         self.save_session(chat_id);
-        if note.trim().is_empty() {
+        let note = note.trim();
+        if note.is_empty() {
             return (text, chips);
         }
-        (format!("{text}\n\n{}", note.trim()), chips)
+        // With no text of its own the note is the whole message, so nothing
+        // is put in front of it.
+        if text.trim().is_empty() {
+            return (note.to_string(), chips);
+        }
+        (format!("{text}\n\n{note}"), chips)
     }
 }

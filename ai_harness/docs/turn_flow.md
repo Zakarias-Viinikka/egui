@@ -13,6 +13,14 @@ so the paste and the text go out together. The note is appended to whatever the 
 next, after the result itself. Every send goes through the one place that appends it, so
 a zap report, a zap error report, a shell output, a format correction, a reasoning-forward,
 a read result and a manual send all carry it, and none can add it twice.
+## Held note as a message
+Enter or the send button on an empty chatbox with the tab in front idle sends the held note
+and its chips as the message itself (`Controller::send_held_note`), since nothing is
+coming that they could ride along with. It refuses and leaves the note held while the chat
+is busy or a pending block, a finished shell output or a held zap report is waiting: each
+of those is a result the note rides along with. The send goes through `send_internal`
+like any other, so taking the note happens after its checks and a send that never starts
+leaves it held.
 
 A manual send while a note is held carries it too, since that is whatever gets sent next.
 Denying a block does not carry the note: typing in the reason box goes into the reason.

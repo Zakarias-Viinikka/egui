@@ -58,6 +58,11 @@ pub(super) enum ChatboxAction {
     /// along with the next result. The stream keeps running and no request
     /// starts.
     Hold(String, Vec<String>),
+    /// Enter or the send button on an empty box with the app idle: send the
+    /// held note as the message itself. `Controller::send_held_note` decides
+    /// whether there is one to send and whether anything is waiting that it
+    /// should ride along with instead.
+    SendHeld,
 }
 
 /// The height the chatbox takes at its default size: the rows it asks for, in
@@ -420,6 +425,12 @@ pub(super) fn chatbox(
             );
         }
         return ChatboxAction::Send(std::mem::take(&mut state.input));
+    }
+    // Enter on an empty box sends the held note: the note is what rides
+    // along with a result, so with nothing running and no result coming it
+    // goes as a message of its own.
+    if (enter || send_clicked) && !busy {
+        return ChatboxAction::SendHeld;
     }
     ChatboxAction::None
 }
