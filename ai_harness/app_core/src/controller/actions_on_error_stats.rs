@@ -9,6 +9,11 @@ impl Controller {
         self.error_stats.bump(kind);
     }
 
+    /// The user spotted a slip the app did not catch: counts it by hand.
+    pub fn record_mistake(&mut self) {
+        self.error_stats.bump(crate::error_stats::RECORDED_BY_HAND);
+    }
+
     /// Every counter, highest first, for the stats window.
     pub fn error_stats(&self) -> Vec<(String, u32)> {
         self.error_stats.listed()

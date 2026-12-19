@@ -1,6 +1,11 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-19: Record error link in the main pane
+- Done: a record error link sits left of context: N turns, separated by a bar. It
+  bumps the new recorded by hand counter in error_stats.json, shown in the error
+  stats window with the rest. ui.md updated.
+- Left: not built here; the user checks it.
 ### 2026-12-19: Ctrl+Alt+Space closes the tab in front
 - Done: shortcuts.rs closes the active tab through the same close_tab the tab's x
   uses, so a tab still working stays open. ui.md has the row.

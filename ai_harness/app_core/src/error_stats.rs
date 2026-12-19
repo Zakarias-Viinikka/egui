@@ -19,6 +19,8 @@ pub const READ_CHAIN_CAP: &str = "read chain cap";
 pub const SHELL_ERROR: &str = "shell error";
 pub const WEB_SEARCH_FAILED: &str = "web search failed";
 pub const MISSING_SUBAGENT: &str = "missing subagent";
+/// A mistake the user spotted and counted themselves, from the main pane.
+pub const RECORDED_BY_HAND: &str = "recorded by hand";
 
 pub fn stats_path() -> Option<PathBuf> {
     crate::settings::config_dir().map(|dir| dir.join(STATS_FILE))

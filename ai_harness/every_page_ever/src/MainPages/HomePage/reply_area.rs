@@ -111,6 +111,19 @@ pub(super) fn draw_top_row(ui: &mut egui::Ui, state: &mut HomePageState, control
                         .size(size)
                         .color(theme::FAINT),
                     );
+                    ui.label(
+                        egui::RichText::new("|")
+                            .size(size)
+                            .color(theme::FAINT),
+                    );
+                    if hover_link(ui, "record error", theme::DIM, true)
+                        .on_hover_text(
+                            "Counts a mistake the app missed in the error stats.",
+                        )
+                        .clicked()
+                    {
+                        controller.record_mistake();
+                    }
                 });
             });
         });

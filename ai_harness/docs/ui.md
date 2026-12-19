@@ -45,7 +45,9 @@ no saved chats the main pane is empty and there is no chatbox until New chat + o
   top. The order is saved with the chat (a `sort_order` on the chat file) and survives
   a restart.
 - **Main pane:** shows only the latest turn. Top right: Copy reply, Regenerate, Context
-  handover and a weak label reading context: N turns. Regenerate asks the model to redo its
+  handover, then a weak label reading context: N turns with a record error link to its
+  left, separated by a bar. Record error bumps the recorded by hand counter in the error
+  stats, for a slip the app did not catch itself. Regenerate asks the model to redo its
   last reply: the turn stays and only its reply is streamed again. It is disabled while the
   app is busy and when there are no turns. Context handover asks the model for a handover
   and, when the plain-text reply comes back, opens a new chat named after this one with
@@ -104,7 +106,7 @@ the moving dots, in the subagent blue-grey, beside the zap and search running ca
 The settings window's error stats button opens a small window listing one row per kind
 of model slip (format error, zap error, unreadable block, retry gate
 refused, empty reply, failed output, read chain cap, shell error, web search failed,
-missing subagent), the count at the right of each row, highest first, with the total
+missing subagent, recorded by hand), the count at the right of each row, highest first, with the total
 and the file the counters are saved in under a hairline. Nothing shows until a slip
 has been counted.
 
