@@ -276,51 +276,56 @@ pub(super) fn draw_quote(ui: &mut egui::Ui, text: &str, dashed: bool) {
     }
 }
 
-/// The reasoning trace: a small square and the current snippet while it comes
-/// in, a "stopped thinking" label once it is over. Both open the snapshot
-/// window. The box is dashed and the label spaced out, as in the mock.
+/// The reasoning trace: the spaced "thinking" label and the current snippet
+/// while it comes in, the label alone once it is over. The whole box is one
+/// click area opening the snapshot window. The box is dashed, as in the mock.
 fn draw_thinking(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Controller) {
     if controller.thinking_full().is_empty() {
         return;
     }
     let size = theme::small_size(ui);
     let running = !controller.thinking_done();
+    // How long it has been thinking, above the box: counting up while the
+    // reasoning arrives, the final figure once it is over.
+    if let Some(elapsed) = controller.thinking_elapsed() {
+        let secs = elapsed.as_secs();
+        let text = if running {
+            format!("thinking for {}", format_elapsed(secs))
+        } else {
+            format!("thought for {}", format_elapsed(secs))
+        };
+        ui.label(
+            egui::RichText::new(text)
+                .size(theme::tiny_size(ui))
+                .color(theme::FAINT),
+        );
+        ui.add_space(4.0);
+    }
+    // The label is laid out by hand instead of being a Button: a clickable
+    // widget inside the box and the box's own click area race in egui's hit
+    // test, so there is one click area, the box itself. The galley is painted
+    // after the frame, once the hover state is known, so the word can
+    // brighten under the pointer.
+    let family = ui
+        .style()
+        .text_styles
+        .get(&egui::TextStyle::Body)
+        .map(|font| font.family.clone())
+        .unwrap_or(egui::FontFamily::Monospace);
+    let font = egui::FontId::new(size * 0.92, family);
+    let spacing = size * 0.1;
+    let mut label_at: Option<egui::Pos2> = None;
     let box_response = egui::Frame::NONE
         .inner_margin(egui::Margin::symmetric(9, 5))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
-                // The square blinks between amber and grey while the
-                // reasoning is still arriving: a still square beside a still
-                // word gives no sign that the stream is alive.
-                if running {
-                    let color = if theme::blink_on(ui.ctx()) {
-                        theme::AMBER
-                    } else {
-                        theme::FAINT
-                    };
-                    theme::dot(ui, color);
-                }
-                // While the reasoning is still arriving the word carries the
-                // same running dots a running block's head carries, so the
-                // label keeps moving between snippets too.
-                let text = if running {
-                    format!("thinking {}", theme::running_dots(ui.ctx()))
-                } else {
-                    "thinking".to_string()
-                };
-                let label = egui::RichText::new(text)
-                    .size(size * 0.92)
-                    .extra_letter_spacing(size * 0.1)
-                    .color(theme::DIM);
-                if ui
-                    .add(egui::Button::new(label).frame(false))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("click to view")
-                    .clicked()
-                {
-                    state.thinking_popup = Some(controller.thinking_full().to_string());
-                }
+                let galley = ui
+                    .painter()
+                    .layout_job(thinking_label_job(&font, spacing, running, theme::DIM, ui.ctx()));
+                let (rect, _) =
+                    ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+                label_at = Some(rect.left_top());
             });
             // The snippet is the model's own words, so it sits on its own
             // line under the label instead of trailing after it.
@@ -335,8 +340,70 @@ fn draw_thinking(ui: &mut egui::Ui, state: &mut HomePageState, controller: &Cont
         .response;
     let rect = box_response.rect;
     theme::dashed_rect(ui, rect, egui::Stroke::new(1.0, theme::LINE2));
-    if box_response.interact(egui::Sense::click()).clicked() {
+    let response = box_response
+        .interact(egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("click to view");
+    if let Some(pos) = label_at {
+        let color = if response.hovered() {
+            theme::FG
+        } else {
+            theme::DIM
+        };
+        let galley = ui
+            .painter()
+            .layout_job(thinking_label_job(&font, spacing, running, color, ui.ctx()));
+        ui.painter().galley(pos, galley, color);
+    }
+    if response.clicked() {
         state.thinking_popup = Some(controller.thinking_full().to_string());
     }
     ui.add_space(10.0);
+}
+
+/// The galley for the thinking label: its letters spaced out, and while the
+/// reasoning is still arriving one letter at a time lit amber, walking along
+/// the word, so it says the stream is alive between chunks. Asks for a
+/// repaint, since nothing else wakes the frame between them.
+fn thinking_label_job(
+    font: &egui::FontId,
+    spacing: f32,
+    running: bool,
+    color: egui::Color32,
+    ctx: &egui::Context,
+) -> egui::text::LayoutJob {
+    const TEXT: &str = "thinking";
+    const LETTER_SECS: f64 = 0.12;
+    let lit = if running {
+        ctx.request_repaint_after(std::time::Duration::from_millis(120));
+        Some((ctx.input(|i| i.time) / LETTER_SECS) as usize % TEXT.chars().count())
+    } else {
+        None
+    };
+    let mut job = egui::text::LayoutJob::default();
+    for (i, ch) in TEXT.chars().enumerate() {
+        let mut buf = [0u8; 4];
+        job.append(
+            ch.encode_utf8(&mut buf),
+            0.0,
+            egui::TextFormat {
+                font_id: font.clone(),
+                color: if Some(i) == lit { theme::AMBER } else { color },
+                extra_letter_spacing: spacing,
+                ..Default::default()
+            },
+        );
+    }
+    job
+}
+
+/// A duration in plain words: 45s, 2m 05s, 1h 02m.
+fn format_elapsed(secs: u64) -> String {
+    if secs < 60 {
+        format!("{secs}s")
+    } else if secs < 3600 {
+        format!("{}m {:02}s", secs / 60, secs % 60)
+    } else {
+        format!("{}h {:02}m", secs / 3600, (secs % 3600) / 60)
+    }
 }

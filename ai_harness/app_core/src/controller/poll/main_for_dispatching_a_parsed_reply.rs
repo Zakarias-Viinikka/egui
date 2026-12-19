@@ -233,6 +233,45 @@ impl Controller {
                     session.format_error_count = 0;
                     session.read_count = 0;
                 });
+                // A plain-text reply from a parent that is still waiting on
+                // a subagent is not taken as the final answer: the app asks
+                // the model whether it wants to carry on. Yes leaves the
+                // turn waiting on the subagent (no red mark, no popup). No
+                // makes the text before the question the answer, drops the
+                // question turn, and the chat waits on the user.
+                if !is_reasoning_only
+                    && !self.is_subagent_chat(&chat_id)
+                    && self.is_awaiting_subagent(&chat_id)
+                {
+                    let asked = self
+                        .session(&chat_id)
+                        .and_then(|s| s.chat.turns.last())
+                        .and_then(|t| t.auto_sent.as_deref())
+                        == Some("continue check");
+                    if !asked {
+                        self.send_internal(
+                            &chat_id,
+                            "do you want to continue work? if yes continue otherwise just answer no"
+                                .to_string(),
+                            Some("continue check".to_string()),
+                            Vec::new(),
+                        );
+                        return;
+                    }
+                    let answer = self
+                        .session(&chat_id)
+                        .map(|s| s.reply.trim().to_lowercase())
+                        .unwrap_or_default();
+                    self.drop_continue_check(&chat_id);
+                    if answer.starts_with("no") {
+                        self.subagent_awaiting.retain(|(p, _)| p != &chat_id);
+                        self.notify_if_not_visible(
+                            &chat_id,
+                            "the model is waiting for your reply",
+                        );
+                    }
+                    return;
+                }
                 if !is_reasoning_only && !self.is_subagent_chat(&chat_id) {
                     // The model said its piece and nothing is running, so the
                     // chat now waits on the user. Same rule as a pending
@@ -266,11 +305,7 @@ impl Controller {
                         let reasoning = self
                             .with_session(&chat_id, |session| {
                                 let reasoning = session.thinking_full.clone();
-                                session.thinking.clear();
-                                session.thinking_buffer.clear();
-                                session.thinking_full.clear();
-                                session.thinking_done = false;
-                                session.thinking_tick = std::time::Instant::now();
+                                session.reset_thinking();
                                 reasoning
                             })
                             .unwrap_or_default();
@@ -389,6 +424,27 @@ impl Controller {
                 );
             }
         }
+    }
+}
+
+impl Controller {
+    /// Drops the continue-check question turn (the ask and its yes/no
+    /// answer) and puts the displayed message and reply back on the turn
+    /// before it, which is the text the question was asked about.
+    fn drop_continue_check(&mut self, chat_id: &str) {
+        self.with_session(chat_id, |session| {
+            if session
+                .chat
+                .turns
+                .last()
+                .and_then(|t| t.auto_sent.as_deref())
+                == Some("continue check")
+            {
+                session.chat.turns.pop();
+                session.show_latest_turn();
+            }
+        });
+        self.save_session(chat_id);
     }
 }
 

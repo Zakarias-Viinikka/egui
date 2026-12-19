@@ -95,9 +95,14 @@ impl Controller {
                     name: s.chat.name.clone(),
                     is_active: self.active.as_deref() == Some(s.chat.id.as_str()),
                     busy,
+                    // A chat waiting on a subagent is waiting on work, not
+                    // on the user, so its tab takes no red mark.
                     awaiting_user: !busy
                         && !subagent_waiting_on_parent(s)
-                        && !self.subagent_awaiting.iter().any(|(_, c, _)| c == &s.chat.id),
+                        && !self.is_awaiting_subagent(&s.chat.id)
+                        && !self.subagent_awaiting.iter().any(|(_, c)| c == &s.chat.id),
+                    is_subagent: s.chat.parent.is_some(),
+                    pending: s.chat.pending.is_some(),
                 }
             })
             .collect()
@@ -153,6 +158,17 @@ impl Controller {
 
     pub fn thinking_done(&self) -> bool {
         self.active_session().is_some_and(|s| s.thinking_done)
+    }
+
+    /// How long the reasoning has been going, or took once it ended. None
+    /// while no reasoning has arrived.
+    pub fn thinking_elapsed(&self) -> Option<std::time::Duration> {
+        let session = self.active_session()?;
+        if session.thinking_done {
+            session.thinking_time
+        } else {
+            session.thinking_started.map(|started| started.elapsed())
+        }
     }
 
     pub fn has_chat(&self) -> bool {

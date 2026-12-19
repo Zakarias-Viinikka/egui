@@ -52,8 +52,14 @@ pub(super) fn draw_tab_bar(ui: &mut egui::Ui, state: &mut HomePageState, control
                         ui.horizontal(|ui| {
                             let mut text = egui::RichText::new(shorten(&tab.name))
                                 .size(size)
-                                .color(if tab.is_active {
+                                .color(if tab.is_subagent && tab.pending {
+                                    theme::RED
+                                } else if tab.is_subagent && tab.busy {
+                                    theme::AMBER
+                                } else if tab.is_active {
                                     theme::FG
+                                } else if tab.is_subagent {
+                                    theme::SUBAGENT
                                 } else {
                                     theme::DIM
                                 });

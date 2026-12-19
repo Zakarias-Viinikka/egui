@@ -43,9 +43,9 @@ pub struct Controller {
     /// Messages a parent sent to a subagent that was still busy, in
     /// arrival order: `(subagent chat id, text)`. Sent when its turn ends.
     pub(crate) subagent_queue: Vec<(String, String)>,
-    /// Parents waiting on a subagent's deliberate reply:
-    /// `(parent chat id, subagent chat id, nudged yet)`.
-    pub(crate) subagent_awaiting: Vec<(String, String, bool)>,
+    /// Parents waiting on a subagent's reply:
+    /// `(parent chat id, subagent chat id)`.
+    pub(crate) subagent_awaiting: Vec<(String, String)>,
     /// The id of the tab the user is talking to.
     pub(crate) active: Option<String>,
     pub(crate) chats: Vec<ChatSummary>,

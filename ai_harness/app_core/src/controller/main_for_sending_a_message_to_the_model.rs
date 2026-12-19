@@ -11,6 +11,7 @@ impl Controller {
             return;
         };
         self.reset_chain_counters(&chat_id);
+        self.note_user_said(&chat_id, &text);
         self.send_internal(&chat_id, text, None, Vec::new());
     }
 
@@ -19,6 +20,7 @@ impl Controller {
             return;
         };
         self.reset_chain_counters(&chat_id);
+        self.note_user_said(&chat_id, &text);
         self.send_internal(&chat_id, text, None, chips);
     }
 
@@ -210,7 +212,7 @@ impl Controller {
             .with_session(chat_id, |session| {
                 session.empty_reply_count += 1;
                 session.reply.clear();
-                session.thinking_done = true;
+                session.mark_thinking_done();
                 if let Some(turn) = session.chat.turns.last_mut() {
                     turn.reply.clear();
                 }
@@ -335,7 +337,7 @@ fn now_local() -> Option<String> {
 /// deliberate replies, so a subagent that writes ordinary text thinks it
 /// answered while the orchestrator waits. This says which channel is
 /// which, the same way the prompt file explains it to the parent.
-const SUBAGENT_PROMPT: &str = "## You are a subagent\n\nThis chat was started by another chat, the orchestrator, with a subagent start block, and everything you receive comes from it as user messages. Your reasoning is never sent to it and ordinary text outside a block is not shown to it either. Whatever the orchestrator should know must go inside a deliberate reply block: the literal tag <deliberate reply> alone on its own line, the text, then the tag again on its own line. Put one in the reply that finishes a task or reaches a point the orchestrator needs to hear about, keep it brief, and then stop and wait for its next message. Be professional and patient with the orchestrator, not excessively warm.";
+const SUBAGENT_PROMPT: &str = "## You are a subagent\n\nThis chat was started by another chat, the orchestrator, with a subagent start block, and everything you receive comes from it as user messages. Your reasoning is never sent to it, but your answer text is: a reply that is plain text reaches the orchestrator as a message, and a reply that is a command block sends nothing until you write text. Write the answer as ordinary text, or put only part of it inside a deliberate reply block: the literal tag <deliberate reply> alone on its own line, the text, then the tag again on its own line; when there is one, only that part is sent. Keep it brief, then stop and wait for its next message. Be professional and patient with the orchestrator, not excessively warm.";
 
 /// Told to every chat, subagents included, since a subagent shares the
 /// memory file of the chat at the top of its tree. {path} is replaced with

@@ -25,6 +25,9 @@ impl Controller {
         match event {
             StreamEvent::Reasoning(text) => {
                 self.with_session(chat_id, |session| {
+                    if session.thinking_started.is_none() {
+                        session.thinking_started = Some(std::time::Instant::now());
+                    }
                     session.thinking_buffer.push_str(&text);
                     session.thinking_full.push_str(&text);
                     if session.thinking_tick.elapsed()
@@ -37,7 +40,7 @@ impl Controller {
             }
             StreamEvent::Content(text) => {
                 self.with_session(chat_id, |session| {
-                    session.thinking_done = true;
+                    session.mark_thinking_done();
                     session.flush_thinking();
                     session.reply.push_str(&text);
                 });
@@ -45,6 +48,8 @@ impl Controller {
             StreamEvent::Restart => {
                 self.with_session(chat_id, |session| {
                     session.thinking_done = false;
+                    session.thinking_started = None;
+                    session.thinking_time = None;
                     session.thinking.clear();
                     session.thinking_buffer.clear();
                     session.thinking_full.clear();
@@ -55,7 +60,7 @@ impl Controller {
             StreamEvent::Done => {
                 let reply = self
                     .with_session(chat_id, |session| {
-                        session.thinking_done = true;
+                        session.mark_thinking_done();
                         session.flush_thinking();
                         session.streaming = false;
                         session.stream_handle = None;
@@ -78,24 +83,21 @@ impl Controller {
                     return;
                 }
                 let parsed = crate::reply::parse_with_header(&reply);
-                // A subagent's deliberate replies go to the chat that
-                // started it, whether or not the rest of the reply is text
-                // or a block. Only from a reply that parsed: a format
-                // error is asked to try again, and its deliberate replies
-                // would otherwise arrive, and arrive twice, once for the
-                // rejected reply and once for the retry.
-                if !matches!(parsed.reply, crate::reply::Reply::FormatError(_)) {
-                    self.deliver_deliberate_replies(chat_id);
-                }
                 let is_final_text = matches!(&parsed.reply, crate::reply::Reply::Text(_));
+                // A subagent's reply goes to the chat that started it: the
+                // deliberate reply sections when it wrote any, otherwise its
+                // plain text. Only from a reply that parsed: a format error
+                // is asked to try again, and its text would otherwise arrive,
+                // and arrive twice, once for the rejected reply and once for
+                // the retry.
+                if !matches!(parsed.reply, crate::reply::Reply::FormatError(_)) {
+                    self.deliver_deliberate_replies(chat_id, is_final_text);
+                }
                 let handover_pending = self
                     .session(chat_id)
                     .is_some_and(|s| s.handover_pending);
                 let rejected = matches!(parsed.reply, crate::reply::Reply::FormatError(_));
                 self.dispatch_parsed_reply(chat_id, parsed);
-                if is_final_text {
-                    self.after_subagent_turn_end(chat_id);
-                }
                 // A plain-text reply to the context handover ask opens a new
                 // chat named after this one, with the handover sent there as
                 // its first message.
@@ -110,7 +112,7 @@ impl Controller {
             }
             StreamEvent::Failed(message) => {
                 self.with_session(chat_id, |session| {
-                    session.thinking_done = true;
+                    session.mark_thinking_done();
                     session.streaming = false;
                     session.stream_handle = None;
                     session.request_started_at = None;

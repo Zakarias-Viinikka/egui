@@ -25,6 +25,7 @@ impl Controller {
                 id
             }
         };
+        self.mark_awaiting(parent_id, &child_id);
         self.send_to_subagent(&child_id, text);
         // The block was the parent's whole reply, so without a message back
         // the parent's turn ends on it and the user has to prompt it again.
@@ -123,65 +124,27 @@ impl Controller {
         }
     }
 
-    /// Records that `parent` is waiting on a deliberate reply from `child`.
+    /// Records that `parent` is waiting on a reply from `child`.
     fn mark_awaiting(&mut self, parent: &str, child: &str) {
         self.subagent_awaiting
-            .retain(|(p, c, _)| !(p == parent && c == child));
+            .retain(|(p, c)| !(p == parent && c == child));
         self.subagent_awaiting
-            .push((parent.to_string(), child.to_string(), false));
+            .push((parent.to_string(), child.to_string()));
     }
 
-    /// A subagent's turn ended with a plain text reply. If its parent is
-    /// still waiting on it and no deliberate reply went back, the subagent
-    /// is told once that the orchestrator is still waiting; if it ends
-    /// without a deliberate reply again, the parent is told the subagent is
-    /// idle, so neither side is left hanging.
-    pub(crate) fn after_subagent_turn_end(&mut self, child_id: &str) {
-        let Some(pos) = self
-            .subagent_awaiting
-            .iter()
-            .position(|(_, c, _)| c == child_id)
-        else {
+    /// Remembers what the user typed into a subagent's own tab, so the next
+    /// reply it sends its parent carries it in front. Does nothing for a
+    /// chat that is not a subagent.
+    pub(crate) fn note_user_said(&mut self, chat_id: &str, text: &str) {
+        let text = text.trim();
+        if text.is_empty() {
             return;
-        };
-        let (parent, _, nudged) = self.subagent_awaiting[pos].clone();
-        let subagent_id = self
-            .session(child_id)
-            .and_then(|s| s.chat.subagent_id.clone())
-            .unwrap_or_default();
-        if !nudged {
-            self.subagent_awaiting[pos].2 = true;
-            self.send_internal(
-                child_id,
-                "the orchestrator (the chat that started you) is still waiting for your reply. When you have something for it, answer inside a deliberate reply block: the tag alone on a line, the text, the tag again.".to_string(),
-                Some("orchestrator waiting".to_string()),
-                Vec::new(),
-            );
-        } else {
-            self.subagent_awaiting.remove(pos);
-            // Nudge the parent automatically with what the subagent replied
-            // in place of a deliberate reply, so the parent decides what to
-            // do next instead of the subagent waiting on the user.
-            let child_reply = self
-                .session(child_id)
-                .map(|s| s.reply.clone())
-                .unwrap_or_default();
-            let text = if child_reply.trim().is_empty() {
-                format!("subagent {subagent_id} gave an empty response and no deliberate reply to you.")
-            } else {
-                format!("subagent {subagent_id} replied with no deliberate reply to you. Its response:\n\n{child_reply}")
-            };
-            if self.session(&parent).is_some_and(|s| !s.streaming) {
-                self.send_internal(
-                    &parent,
-                    text,
-                    Some(format!("subagent {subagent_id} idle")),
-                    Vec::new(),
-                );
-            } else {
-                self.subagent_inbox.push((parent, subagent_id, text));
-            }
         }
+        self.with_session(chat_id, |session| {
+            if session.chat.parent.is_some() {
+                session.user_said = Some(text.to_string());
+            }
+        });
     }
 
     /// A subagent stopped at a cap with a red status that says it is waiting
@@ -197,7 +160,7 @@ impl Controller {
         }) else {
             return;
         };
-        self.subagent_awaiting.retain(|(_, child, _)| child != chat_id);
+        self.subagent_awaiting.retain(|(_, child)| child != chat_id);
         let text = format!(
             "subagent {subagent_id} stopped and needs your decision, not the user's: {reason} Send it another message with a subagent talk block to tell it what to do, or carry on without it."
         );
@@ -213,13 +176,18 @@ impl Controller {
         }
     }
 
+    /// True while this chat is waiting on a subagent's reply.
+    pub(crate) fn is_awaiting_subagent(&self, chat_id: &str) -> bool {
+        self.subagent_awaiting.iter().any(|(p, _)| p == chat_id)
+    }
+
     /// "waiting for subagent N" while the chat in front is waiting on one.
     pub fn awaiting_subagent_label(&self) -> Option<String> {
         let parent = self.active.as_deref()?;
         let id = self
             .subagent_awaiting
             .iter()
-            .find(|(p, _, _)| p == parent)?
+            .find(|(p, _)| p == parent)?
             .1
             .clone();
         let num = self
@@ -228,11 +196,13 @@ impl Controller {
         Some(format!("waiting for subagent {num}"))
     }
 
-    /// Pulls the deliberate replies out of a finished reply and sends them
-    /// to the parent chat, or parks them in the inbox when the parent is
-    /// still streaming. A deliberate reply reaches the parent as an app
-    /// user message labelled with the subagent's number.
-    pub(crate) fn deliver_deliberate_replies(&mut self, chat_id: &str) {
+    /// Sends a finished subagent reply to the parent chat, or parks it in
+    /// the inbox when the parent is still streaming. A deliberate reply
+    /// section wins when the reply has one; otherwise a reply that is plain
+    /// text (plain_text) goes as it is, with the markers stripped. A
+    /// command block sends nothing. What the user typed into the subagent's
+    /// own tab, if anything, goes in front of it as "user said: ...", once.
+    pub(crate) fn deliver_deliberate_replies(&mut self, chat_id: &str, plain_text: bool) {
         let (parent, subagent_id, reply_text) = match self.session(chat_id) {
             Some(s) => (
                 s.chat.parent.clone(),
@@ -245,10 +215,28 @@ impl Controller {
             return;
         };
         let texts = reply::deliberate_replies(&reply_text);
-        if texts.is_empty() {
+        let text = if !texts.is_empty() {
+            texts.join("\n\n")
+        } else if plain_text {
+            let rest = reply::strip_deliberate(&reply_text);
+            let rest = rest.trim();
+            if rest.is_empty() {
+                return;
+            }
+            rest.to_string()
+        } else {
             return;
-        }
-        let text = texts.join("\n\n");
+        };
+        let text = match self
+            .session_mut(chat_id)
+            .and_then(|s| s.user_said.take())
+        {
+            Some(what) => format!("user said: {what}\n---\n{text}"),
+            None => text,
+        };
+        // A header so the parent can tell a subagent's message from its own
+        // user's: the text alone looks like an ordinary user message.
+        let text = format!("SUBAGENT {subagent_id}:\n\n{text}");
         let label = format!("subagent {subagent_id}");
         let parent_free = self.session(&parent).is_some_and(|s| !s.streaming);
         if parent_free {
@@ -256,7 +244,7 @@ impl Controller {
         } else {
             self.subagent_inbox.push((parent, subagent_id, text));
         }
-        self.subagent_awaiting.retain(|(_, child, _)| child != chat_id);
+        self.subagent_awaiting.retain(|(_, child)| child != chat_id);
     }
 
     /// Sends the deliberate replies that waited for a busy parent, in the
@@ -370,7 +358,7 @@ impl Controller {
                 *parent = new_parent.to_string();
             }
         }
-        for (parent, _, _) in self.subagent_awaiting.iter_mut() {
+        for (parent, _) in self.subagent_awaiting.iter_mut() {
             if parent == old_parent {
                 *parent = new_parent.to_string();
             }

@@ -22,6 +22,10 @@ pub struct Session {
     pub thinking_buffer: String,
     pub thinking_full: String,
     pub thinking_done: bool,
+    /// When the first reasoning chunk of this reply arrived.
+    pub thinking_started: Option<std::time::Instant>,
+    /// How long the reasoning lasted, recorded when it ended.
+    pub thinking_time: Option<std::time::Duration>,
     pub thinking_tick: std::time::Instant,
     pub zap_running: bool,
     pub zap_epoch: u64,
@@ -68,6 +72,9 @@ pub struct Session {
     /// turn takes today's correction path. Self-clears on a fresh send
     /// because the turn index changes.
     pub(crate) auto_regen_turn: Option<usize>,
+    /// What the user last typed into this subagent's own tab, held so the
+    /// next reply it sends its parent starts with it. Taken when sent.
+    pub user_said: Option<String>,
 }
 
 impl Session {
@@ -85,6 +92,8 @@ impl Session {
             thinking_buffer: String::new(),
             thinking_full: String::new(),
             thinking_done: false,
+            thinking_started: None,
+            thinking_time: None,
             thinking_tick: std::time::Instant::now(),
             zap_running: false,
             zap_epoch: 0,
@@ -108,6 +117,7 @@ impl Session {
             request_started_at: None,
             last_reply_elapsed: None,
             auto_regen_turn: None,
+            user_said: None,
         };
         session.show_latest_turn();
         session
@@ -141,12 +151,24 @@ impl Session {
         self.thinking_buffer.clear();
         self.thinking_full.clear();
         self.thinking_done = false;
+        self.thinking_started = None;
+        self.thinking_time = None;
         self.thinking_tick = std::time::Instant::now();
     }
 
     pub(crate) fn flush_thinking(&mut self) {
         if !self.thinking_buffer.is_empty() {
             self.thinking = std::mem::take(&mut self.thinking_buffer);
+        }
+    }
+
+    /// Marks the reasoning over and records how long it lasted, once.
+    pub(crate) fn mark_thinking_done(&mut self) {
+        self.thinking_done = true;
+        if self.thinking_time.is_none() {
+            if let Some(started) = self.thinking_started {
+                self.thinking_time = Some(started.elapsed());
+            }
         }
     }
 

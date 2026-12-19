@@ -45,7 +45,9 @@ again. It may write several, alongside text or a block, and an odd number of
 tags is a format error. The parser pulls the sections out and strips them before
 looking for blocks, so the rest of the reply parses as usual and the card shows
 only the rest; the saved reply keeps the sections. Each section's text reaches
-the parent as a user message labelled with the subagent's number.
+the parent as a user message labelled with the subagent's number. A subagent
+reply with no section sends its plain text as that message instead; see
+turn_flow.md.
 
 ## Block bodies
 

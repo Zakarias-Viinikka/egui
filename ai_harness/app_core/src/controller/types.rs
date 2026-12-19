@@ -33,4 +33,9 @@ pub struct TabEntry {
     /// rests; a subagent that has just sent a deliberate reply is waiting on
     /// its parent instead, so its tab gets no red mark.
     pub awaiting_user: bool,
+    /// True for a subagent's tab, so the row can draw it in the same
+    /// blue-grey its sidebar row uses.
+    pub is_subagent: bool,
+    /// A block (zap, shell, websearch) is waiting for approval on this chat.
+    pub pending: bool,
 }

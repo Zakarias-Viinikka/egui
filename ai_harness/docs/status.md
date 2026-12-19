@@ -1,6 +1,51 @@
 # Status
 AI-maintained. Newest log entry on top, kept short. When the log passes about 12 entries,
 move the oldest to status_archive.md.
+### 2026-12-19: Thinking display: amber letters, clock above, one click area
+- Done: the thinking box lost the blinking square and the running dots. The label is
+  laid out by hand (thinking_label_job in reply_area.rs) and, while reasoning arrives,
+  one letter at a time is lit amber, walking along the word. The elapsed line now sits
+  above the box.
+- Done: the box has one click area. The inner Button is gone, so nothing races with
+  the box's interact, and the label brightens under the pointer instead.
+- Done: a subagent's tab draws its name in the colours its sidebar row uses: red
+  while a block waits, amber while working, blue-grey otherwise. TabEntry carries
+  is_subagent and pending.
+- Done: theme::blink_on is removed, since nothing blinks any more.
+- Left: not compiled.
+### 2026-12-19: Subagent messages start with a SUBAGENT N header
+- Done: deliver_deliberate_replies puts "SUBAGENT N:" above the text it sends
+  the parent, so the parent can tell a subagent's message from its user's.
+  turn_flow.md updated.
+- Left: not compiled or run.
+### 2026-12-19: A parent waiting on a subagent gets a continue check
+- Done: when a chat that is still awaiting a subagent replies with plain text, the
+  dispatcher auto-sends "do you want to continue work? if yes continue otherwise just
+  answer no" labelled "continue check" instead of treating the text as final. The
+  answer starting with no drops the question turn (the earlier text stays shown),
+  drops the parent from subagent_awaiting, and fires the usual waiting popup; any
+  other answer drops the question turn and keeps it awaiting the subagent with no
+  red mark and no popup (tabs() checks is_awaiting_subagent). stop_chat drops
+  subagent_awaiting entries for a stopped chat. drop_continue_check in
+  main_for_dispatching_a_parsed_reply.rs. turn_flow.md, ui.md updated.
+- Left: not compiled or run.
+### 2026-12-19: Subagent text reaches the parent, pipes break lines, thinking time shows
+- Done: a subagent's finished reply now always reaches its parent as the "subagent N"
+  message: deliberate reply sections when it wrote any, else its whole plain text with
+  the markers stripped; a command-block reply sends nothing. start_subagent now marks
+  the parent awaiting like talk does. If the user typed into the subagent's own tab
+  (send, send_with_chips, send_held_note), the next message it sends up starts
+  "user said: <text>" and a --- line, once. The "orchestrator waiting" child nudge and
+  the "subagent N idle" parent nudge are gone (after_subagent_turn_end removed, the
+  nudged flag dropped from subagent_awaiting); subagent_awaiting still drives the
+  waiting card and tab marks. SUBAGENT_PROMPT updated: plain text is forwarded.
+  turn_flow.md, reply_format.md updated.
+- Done: the pending shell body breaks lines at | and || as well as &&, outside quotes.
+- Done: under the thinking display, a faint line shows how long it has been thinking,
+  counting up live and settling when reasoning ends (Session.thinking_started and
+  thinking_time, set in the Reasoning/Content/Done/Failed/Stop paths via
+  mark_thinking_done; Controller::thinking_elapsed reads it). ui.md updated.
+- Left: not compiled or run.
 ### 2026-12-19: Enter on an empty chatbox sends the held note
 - Done: Enter or the send button on an empty chatbox while the tab in front is idle
   sends the held note and its chips as the message itself, through
@@ -697,4 +742,3 @@ Known gaps:
 - Done: the Gemini search count is no longer drawn. The counter is still kept and
   incremented; only the top-row label went.
 - Left: cargo check --workspace is clean. Nothing exercised in the running app yet.
-

@@ -41,10 +41,11 @@ fn draw_side_note(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-/// Splits a shell command at each `&&` so a chained command draws one step
-/// per line. The `&&` stays at the end of the line it closes, which is how
-/// a shell line continuation reads. A `&&` inside single or double quotes
-/// is part of an argument, not a chain, so it is left alone.
+/// Splits a shell command at each `&&`, `||` and `|` so a chained command
+/// draws one step per line. The operator stays at the end of the line it
+/// closes, which is how a shell line continuation reads. An operator inside
+/// single or double quotes is part of an argument, not a chain, so it is
+/// left alone.
 fn shell_display_lines(body: &str) -> String {
     let chars: Vec<char> = body.chars().collect();
     let mut out = String::with_capacity(body.len() + 8);
@@ -66,11 +67,17 @@ fn shell_display_lines(body: &str) -> String {
             i += 1;
             continue;
         }
-        if c == '&' && chars.get(i + 1) == Some(&'&') {
-            out.push_str("&&");
-            i += 2;
-            // The space after `&&` would indent the next line by one and
-            // read as a mistake once it starts the line.
+        let op: Option<&str> = match (c, chars.get(i + 1)) {
+            ('&', Some('&')) => Some("&&"),
+            ('|', Some('|')) => Some("||"),
+            ('|', _) => Some("|"),
+            _ => None,
+        };
+        if let Some(op) = op {
+            out.push_str(op);
+            i += op.len();
+            // The space after the operator would indent the next line by
+            // one and read as a mistake once it starts the line.
             while i < chars.len() && chars[i] == ' ' {
                 i += 1;
             }
@@ -202,8 +209,8 @@ fn draw_pending_body(
             egui::Frame::NONE.inner_margin(inset).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 let size = theme::small_size(ui);
-                // A shell command split at its `&&` reads as steps, one per
-                // line. What runs is still `body` unchanged.
+                // A shell command split at its `&&`, `||` and `|` reads as
+                // steps, one per line. What runs is still `body` unchanged.
                 let shown = if is_shell {
                     shell_display_lines(body)
                 } else {

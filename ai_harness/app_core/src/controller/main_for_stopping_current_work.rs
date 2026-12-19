@@ -33,7 +33,7 @@ impl Controller {
             session.stream_epoch += 1;
             session.thinking.clear();
             session.thinking_buffer.clear();
-            session.thinking_done = true;
+            session.mark_thinking_done();
             let reply = session.reply.clone();
             if let Some(turn) = session.chat.turns.last_mut() {
                 turn.reply = reply;
@@ -63,6 +63,9 @@ impl Controller {
     /// subagent: its queued chain, its chain, its shell, its search and its
     /// reply.
     pub(crate) fn stop_chat(&mut self, chat_id: &str) {
+        // A subagent that was stopped will not reply, so no parent is still
+        // waiting on it.
+        self.subagent_awaiting.retain(|(_, c)| c != chat_id);
         // A chain of this chat still waiting for the socket will never run.
         self.zap_queue.retain(|(id, _)| id != chat_id);
         self.with_session(chat_id, |session| {

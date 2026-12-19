@@ -7,13 +7,19 @@ drawn as selected and a + at the end that opens a new chat in a new tab. Clickin
 brings it forward; switching does not stop anything, so a background tab keeps streaming,
 keeps its shell running and can put a block in front of the user, which pops up; see
 turn_flow.md. A tab that is working draws in italics and its x is disabled, since closing
-it would orphan its stream, its shell process or a chain waiting in zapgui. A tab with
+it would orphan its stream, its shell process or a chain waiting in zapgui.
+A subagent's tab draws its name in the colours its sidebar row uses: red
+while one of its blocks waits for approval, amber while it is working,
+blue-grey otherwise, and the foreground colour when it is the tab in front. A tab with
 nothing running is waiting on the user and carries a 2 px red line under its name, as
 wide as the name, sitting a few pixels above the tab's bottom line (which the tab in
 front also draws), the tab in front and an empty new chat included; a working tab has no
 mark. A subagent's tab takes no mark either once the subagent has sent its parent a
 deliberate reply, or while its parent is waiting on it: it is waiting on the parent,
-not the user, and the parent decides what to do next. The x closes
+not the user, and the parent decides what to do next. A parent's tab takes no mark
+while the parent is waiting on a subagent's reply either: a plain-text reply from it
+is answered with a continue check first (see turn_flow.md), and a yes keeps it
+waiting on the subagent. No waiting popup fires while it waits on the subagent. The x closes
 the tab and leaves the chat saved; the sidebar still lists it.
 A tab can be dragged left or right along the row to change its place: a press that
 moves past a few pixels becomes a drag, a vertical line marks the slot under the
@@ -182,7 +188,9 @@ tinted to the accent. Zap reads larger than the rest (1.35 times the body size, 
 scale in pending.rs) since it names a block the user acts on. Shell draws the shell.png
 terminal icon alone at 32 pt, with no word beside it. Body
 is monospace, wrapped. Bodies over 12 lines scroll in an area capped at 180 pt; shorter
-ones draw as a plain label.
+ones draw as a plain label. A shell block's body breaks a new line at each &&, ||
+and | outside quotes, with the operator left at the end of the line it closes, so a
+chained command reads one step per line; what runs is the body unchanged.
 Below the body, a right-aligned row has Approve and Deny. Clicking Deny (or pressing Esc
 on the pending block) swaps the buttons for an inline reason box: "Reason (optional):"
 plus a single-line text field. Ctrl+Space or Enter sends denied, not run. reason: <reason>,
@@ -209,15 +217,18 @@ Reasoning chunks arrive on the stream before the answer. They collect in a buffe
 the display shows one snippet at a time, replaced about every 1.5 s regardless of network
 speed. Once the answer starts arriving, the buffer is flushed so the final snippet is
 visible even if the timer had not fired. Cleared on every send, Stop, and chat change.
-Shown above the reply. Two states. While reasoning is coming in: a spinner, a bold
-"Thinking" label carrying the running dots a running block's head carries, and the
-current snippet in dim italic, all clickable. Once reasoning
-is over (content started, Stop, or a failed stream): a smaller "Stopped Thinking" label,
-clickable. Clicking either state opens a window with a frozen snapshot of the full
-reasoning trace as it stood at the moment of the click; the model keeps thinking in the
-background, the snapshot does not update. The section clears on the next send or chat
-change. The clickable pieces use the standard egui selectable-label style, so their
-background and text highlight on hover, and the cursor switches to a pointing hand.
+Shown above the reply, as a dashed box. It holds a small spaced "thinking" label, and
+while reasoning is coming in the current snippet sits under the label in dim italic.
+The label's letters light amber one at a time in turn while reasoning is still
+arriving, so the word itself says the stream is alive; once reasoning is over (content
+started, Stop, or a failed stream) the label is plain. Above the box a faint line shows
+how long it has been thinking: thinking for 12s while it runs, updated live, and
+thought for 12s once it is over (minutes and hours read 2m 05s, 1h 02m). The clock
+starts at the first reasoning chunk. The whole box is one click area: clicking it opens
+a window with a frozen snapshot of the full reasoning trace as it stood at the moment
+of the click; the model keeps thinking in the background, the snapshot does not
+update. On hover the label brightens and the cursor switches to a pointing hand. The
+section clears on the next send or chat change.
 ## Keyboard
 | Key | Action |
 |---|---|

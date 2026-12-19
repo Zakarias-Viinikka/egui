@@ -153,7 +153,7 @@ The key is the Tavily one from the settings window. With no key set, approving s
 A subagent is a chat the model starts and talks to, one of its own with fresh
 history. Its system prompt gets an extra section, appended by the app (not in
 the prompt file), saying that everything it receives comes from the orchestrator
-and that what the orchestrator should know goes inside a deliberate reply block. It shows as an indented row under its parent in the sidebar, and
+and that its plain-text reply is what reaches the orchestrator. It shows as an indented row under its parent in the sidebar, and
 clicking that row opens it as a tab where you type to it like any chat; closing
 that tab returns it to the background. <subagent start N> with the task inside starts
 it, under the chat that wrote the block; starting a number that already exists
@@ -168,12 +168,22 @@ as an app message (labelled "subagent N started" or "subagent N sent") that the
 message went out, so its turn carries on automatically instead of ending on
 the block and waiting for the user. A talk block that arrives while the subagent is mid-turn
 waits in the controller queue and is sent when its turn ends. While a parent
-is waiting on a subagent's deliberate reply, the bottom panel shows a running
-"waiting for subagent N" card. If the subagent ends a turn with plain text and
-no deliberate reply, it is told once that the orchestrator is still waiting;
-if it does it again, the parent is nudged automatically with what the subagent
-replied in place of a deliberate reply (its plain text, or a note that the response
-was empty), so the parent decides what to do next.
+is waiting on a subagent's reply (a start or a talk block puts it there),
+the bottom panel shows a running "waiting for subagent N" card, which clears
+when the subagent's reply reaches the parent, the subagent hits a cap, or the
+subagent is stopped. When a parent that is still waiting on a subagent replies
+with plain text, the app does not take it as the final answer: it auto-sends the
+model the message "do you want to continue work? if yes continue otherwise just
+answer no" (labelled "continue check"). An answer starting with no means the
+text before the question is the answer: the question turn is dropped so the
+earlier text stays on screen, the parent stops counting as waiting on the
+subagent, and its tab waits on the user with the usual red mark and popup. Any
+other answer means carry on: the question turn is dropped, the earlier text
+stays as the displayed reply, and the parent keeps waiting on the subagent, with
+no red mark and no popup. There is no cap on how many times this is asked,
+because each reply gets at most one question and a yes leaves nothing more to
+send. A chat waiting on a subagent is still working: the subagent's reply comes
+back and starts the parent's next turn on its own.
 A subagent awaited by its parent gets no waiting-on-the-user mark on its tab.
 The same goes for a subagent that hits any cap (format errors,
 empty replies, failed output, read chain, zap errors) and would otherwise say
@@ -182,12 +192,18 @@ reason and telling it to decide what to do, and the parent can send the
 subagent another talk block or carry on without it. A subagent is never the
 user's to unstick.
 
-A subagent talks back only through deliberate replies (see reply_format.md).
-Each one reaches the parent as a user message labelled "subagent N". If the
-parent is still streaming, they wait in the controller's inbox and go out, one
-after another, as soon as its stream ends. Only a reply that parsed delivers
-them: a format error is asked for again, and its deliberate replies wait for the
-retry.
+A subagent's finished reply reaches the parent as a user message labelled
+"subagent N": the text of its deliberate reply sections when it wrote any
+(see reply_format.md), otherwise its whole plain text with the markers
+stripped. A reply that is a command block sends nothing, so the parent hears
+from it only when it writes text. If the parent is still streaming, the message
+waits in the controller's inbox and goes out as soon as its stream ends. Only a
+reply that parsed is delivered: a format error is asked for again and nothing
+is sent for it. If the user typed into the subagent's own tab, the next message
+the subagent sends its parent starts with "user said: <what the user typed>"
+and a --- line, once; messages after it are plain. Every message from a
+subagent starts with a SUBAGENT N: header line so the parent can tell it from
+its own user's message.
 
 Ctrl+S stops the tab in front and every subagent under it, however deep. Closing
 or deleting a chat that has a working subagent is refused, the same as a working

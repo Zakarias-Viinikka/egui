@@ -331,14 +331,6 @@ pub const MEMORY: egui::Color32 = egui::Color32::from_rgb(0x6f, 0x86, 0x96);
 /// still readable as a good message rather than a grey one.
 pub const OK: egui::Color32 = egui::Color32::from_rgb(0x8f, 0xae, 0x91);
 
-/// Whether a running marker is lit this instant, for a marker that blinks
-/// rather than moving. Between lighting and darkening nothing else would
-/// wake the frame, so it asks for the next repaint itself.
-pub fn blink_on(ctx: &egui::Context) -> bool {
-    const HALF_SECS: f64 = 0.55;
-    ctx.request_repaint_after(std::time::Duration::from_millis(100));
-    ((ctx.input(|i| i.time) / HALF_SECS) as usize) % 2 == 0
-}
 
 /// The dots after a label whose work is still running: none, then one, then
 /// two, then three, on a slow cycle, so each pass starts from nothing. The

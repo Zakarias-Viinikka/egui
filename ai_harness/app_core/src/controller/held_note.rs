@@ -129,6 +129,9 @@ impl Controller {
         // held note and chips, so what goes out is the note itself. Taking
         // them happens after its checks, so a send that never starts leaves
         // them held.
+        if let Some(note) = self.approval_note().map(str::to_string) {
+            self.note_user_said(&chat_id, &note);
+        }
         self.send_internal(&chat_id, String::new(), None, Vec::new());
         true
     }
