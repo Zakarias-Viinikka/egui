@@ -369,6 +369,11 @@ Works:
   automatic or manual.
 - Regenerate redoes the last reply in place.
 Known gaps:
+- Potential issue, not going to be fixed (2026-12-20): in a chat with an earlier big
+  paste, a later big paste can go out as the earlier one. In chat 18f2ec05fb140368 the
+  turn after "claude finished. thoughts?" stored the earlier task-prompt chip instead of
+  the pasted report, and the same chip went out again with an empty text. The code path
+  (pending_chips, send_with_chips, Turn.chips) looked straight; not diagnosed.
 - Pasting into the chatbox doesn't move the cursor to the end (a big paste becomes a chip
   and does place the caret; a small one may not).
 - A restored zap block is sent to zapgui as a fresh chain, so `retry` has nothing to
