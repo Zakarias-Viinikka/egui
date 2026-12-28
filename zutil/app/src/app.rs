@@ -91,6 +91,8 @@ enum EditorOverlay {
     ViewText(ViewTextState),
     Projects,
     NewPlus,
+    CreateText(CreateTextState),
+    CreateTemplate(CreateTemplateState),
 }
 
 impl App {
@@ -551,6 +553,8 @@ impl App {
         let mut template_save = false;
         let mut view_text_copy = false;
         let mut new_plus: Option<u8> = None;
+        let mut projects_changed = false;
+        let mut create_here = false;
 
         let overlay = match self.editor_overlay.as_mut() {
             Some(o) => o,
@@ -619,6 +623,30 @@ impl App {
                         ViewTextAction::None => {}
                     }
                 }
+                EditorOverlay::CreateText(state) => {
+                    match edit_text::create_text::ui::create_text_ui(
+                        ui,
+                        state,
+                        &self.available_normal_categories,
+                        &self.available_meta_categories,
+                    ) {
+                        CreateTextAction::Back => close = true,
+                        CreateTextAction::Create => create_here = true,
+                        CreateTextAction::None => {}
+                    }
+                }
+                EditorOverlay::CreateTemplate(state) => {
+                    match templates::create_template::ui::create_template_ui(
+                        ui,
+                        state,
+                        &self.available_normal_categories,
+                        &self.available_meta_categories,
+                    ) {
+                        CreateTemplateAction::Back => close = true,
+                        CreateTemplateAction::Create => create_here = true,
+                        CreateTemplateAction::None => {}
+                    }
+                }
                 EditorOverlay::NewPlus => {
                     let rect = ui.available_rect_before_wrap();
                     let btn_w = 260.0_f32;
@@ -640,6 +668,12 @@ impl App {
                 }
                 EditorOverlay::Projects => {
                     let action = projects::ui::projects_ui(ui, &self.db, &mut self.projects_state);
+                    projects_changed = matches!(
+                        action,
+                        ProjectsAction::Create { .. }
+                            | ProjectsAction::Update { .. }
+                            | ProjectsAction::Delete(_)
+                    );
                     match handle_projects_action(&self.db, &mut self.projects_state, action) {
                         Ok(true) => close = true,
                         Ok(false) => {}
@@ -652,6 +686,10 @@ impl App {
             }
             });
         });
+
+        if projects_changed {
+            self.rebuild_menu_stack();
+        }
 
         if text_save {
             let save_result =
@@ -775,6 +813,18 @@ impl App {
             self.rebuild_menu_stack();
         }
 
+        if create_here {
+            let result = match self.editor_overlay.as_ref() {
+                Some(EditorOverlay::CreateText(state)) => self.insert_text(state),
+                Some(EditorOverlay::CreateTemplate(state)) => self.insert_template(state),
+                _ => Ok(()),
+            };
+            unwrap_or_bail!(result, "create_here", "insert");
+            close = true;
+            self.rebuild_menu_stack();
+            self.show_popup(ui, "created", "created");
+        }
+
         if view_text_copy {
             self.show_copied_popup(ui, "view_text");
         }
@@ -795,16 +845,7 @@ impl App {
                     self.history.push(Page::CreateText);
                 }
                 1 => self.history.push(Page::CreateTemplate),
-                2 => {
-                    self.projects_state.reload(&self.db);
-                    self.projects_state.editing_id = None;
-                    self.projects_state.form_title.clear();
-                    self.projects_state.form_path.clear();
-                    self.projects_state.form_launch_zed = false;
-                    self.projects_state.form_launch_adstud = false;
-                    self.projects_state.show_modal = true;
-                    self.editor_overlay = Some(EditorOverlay::Projects);
-                }
+                2 => self.open_new_project_form(),
                 _ => {}
             }
         }
@@ -2063,6 +2104,12 @@ impl eframe::App for App {
                         if crate::components::back_button::ui::back_button_ui(ui, back_center) {
                             self.handle_back(ui);
                         }
+                        let plus_center = back_center
+                            + eframe::egui::vec2(design::numbers::BACK_BUTTON_CLICK_SIZE, 0.0);
+                        if crate::components::plus_button::ui::plus_button_ui(ui, plus_center) {
+                            self.open_create_here();
+                            ui.ctx().request_repaint();
+                        }
                     }
 
                     if self.open_template.is_some() {
@@ -2169,41 +2216,14 @@ impl App {
                             self.history.pop();
                         }
                         CreateTextAction::Create => {
-                            let cat = self.create_text_state.category_picker.current.clone();
-                            let meta = self.create_text_state.meta_category_picker.current.clone();
-                            let category_id = unwrap_or_bail!(
-                                category_id_opt(&self.db, &cat, TYPE_NORMAL)
-                                    .map_err(|e| e.to_string()),
-                                "create_text",
-                                "category_id_opt"
-                            );
-                            let meta_category_id = unwrap_or_bail!(
-                                category_id_opt(&self.db, &meta, TYPE_META)
-                                    .map_err(|e| e.to_string()),
-                                "create_text",
-                                "category_id_opt"
-                            );
-                            let type_of_text = self.create_text_state.type_of_text.clone();
-                            let type_value = if type_of_text.is_empty() {
-                                None
-                            } else {
-                                Some(type_of_text)
-                            };
-                            let result = self.db.insert_data(new_row_text_with_category(
-                                self.create_text_state.title.clone(),
-                                self.create_text_state.body.clone(),
-                                category_id,
-                                meta_category_id,
-                                type_value,
-                                false,
-                            ));
                             unwrap_or_bail!(
-                                result.map_err(|e| e.to_string()),
+                                self.insert_text(&self.create_text_state),
                                 "create_text",
                                 "insert_data"
                             );
                             self.create_text_state = CreateTextState::default();
 
+                            self.rebuild_menu_stack();
                             self.show_popup(ui, "created", "created 1 text");
                         }
                         CreateTextAction::None => {}
@@ -2397,35 +2417,14 @@ impl App {
                             self.history.pop();
                         }
                         CreateTemplateAction::Create => {
-                            let cat = self.create_template_state.category_picker.current.clone();
-                            let meta = self.create_template_state.meta_category_picker.current.clone();
-                            let category_id = unwrap_or_bail!(
-                                category_id_opt(&self.db, &cat, TYPE_NORMAL)
-                                    .map_err(|e| e.to_string()),
-                                "create_template",
-                                "category_id_opt"
-                            );
-                            let meta_category_id = unwrap_or_bail!(
-                                category_id_opt(&self.db, &meta, TYPE_META)
-                                    .map_err(|e| e.to_string()),
-                                "create_template",
-                                "category_id_opt"
-                            );
-                            let result = self.db.insert_data(new_row_template(
-                                self.create_template_state.title.clone(),
-                                self.create_template_state.content.clone(),
-                                self.create_template_state.instructions.clone(),
-                                self.create_template_state.example.clone(),
-                                category_id,
-                                meta_category_id,
-                            ));
                             unwrap_or_bail!(
-                                result.map_err(|e| e.to_string()),
+                                self.insert_template(&self.create_template_state),
                                 "create_template",
                                 "insert_data"
                             );
                             self.create_template_state = CreateTemplateState::default();
                             self.edit_text_state.reload(&self.db);
+                            self.rebuild_menu_stack();
                             self.history.pop();
                         }
                         CreateTemplateAction::None => {}
@@ -2608,4 +2607,133 @@ fn window_icon() -> Option<eframe::egui::IconData> {
         width,
         height,
     })
+}
+
+impl App {
+    // the + on a circle level: where you are decides what gets prefilled
+    fn open_create_here(&mut self) {
+        use crate::globals::RebuildKind;
+        let Some(kind) = crate::globals::current_rebuild_kind() else {
+            return;
+        };
+        match kind {
+            RebuildKind::Root => {}
+            RebuildKind::TemplatesCategories => self.open_create_template_here(None),
+            RebuildKind::TemplatesInCategory(cid) => self.open_create_template_here(Some(cid)),
+            RebuildKind::Prompts => self.open_create_text_here(None, "prompt"),
+            RebuildKind::TextCategories => self.open_create_text_here(None, ""),
+            RebuildKind::TextsInCategory(cid) => self.open_create_text_here(Some(cid), ""),
+            RebuildKind::TerminalCategories => {
+                self.open_create_text_here(None, "terminal command")
+            }
+            RebuildKind::TerminalsInCategory(cid) => {
+                self.open_create_text_here(Some(cid), "terminal command")
+            }
+            RebuildKind::Projects => self.open_new_project_form(),
+        }
+    }
+
+    fn category_name_or_empty(&self, cid: Option<i64>) -> Result<String, String> {
+        match cid {
+            Some(id) => Ok(read_category_name_by_id(&self.db, id)
+                .map_err(|e| e.to_string())?
+                .unwrap_or_default()),
+            None => Ok(String::new()),
+        }
+    }
+
+    fn open_create_text_here(&mut self, cid: Option<i64>, type_of_text: &str) {
+        let category = unwrap_or_bail!(
+            self.category_name_or_empty(cid),
+            "create_text",
+            "read_category_name"
+        );
+        let (normal, meta) = unwrap_or_bail!(
+            load_category_lists(&self.db),
+            "create_text",
+            "load_category_lists"
+        );
+        self.available_normal_categories = normal;
+        self.available_meta_categories = meta;
+
+        let mut state = CreateTextState::default();
+        state.type_of_text = type_of_text.to_string();
+        state.category_picker.current = category;
+        self.editor_overlay = Some(EditorOverlay::CreateText(state));
+    }
+
+    fn open_create_template_here(&mut self, cid: Option<i64>) {
+        let category = unwrap_or_bail!(
+            self.category_name_or_empty(cid),
+            "create_template",
+            "read_category_name"
+        );
+        let (normal, meta) = unwrap_or_bail!(
+            load_category_lists(&self.db),
+            "create_template",
+            "load_category_lists"
+        );
+        self.available_normal_categories = normal;
+        self.available_meta_categories = meta;
+
+        let mut state = CreateTemplateState::default();
+        state.category_picker.current = category;
+        self.editor_overlay = Some(EditorOverlay::CreateTemplate(state));
+    }
+
+    fn open_new_project_form(&mut self) {
+        self.projects_state.reload(&self.db);
+        self.projects_state.editing_id = None;
+        self.projects_state.form_title.clear();
+        self.projects_state.form_path.clear();
+        self.projects_state.form_launch_zed = false;
+        self.projects_state.form_launch_adstud = false;
+        self.projects_state.show_modal = true;
+        self.editor_overlay = Some(EditorOverlay::Projects);
+    }
+}
+
+impl App {
+    fn insert_text(&self, state: &CreateTextState) -> Result<(), String> {
+        let category_id = category_id_opt(&self.db, &state.category_picker.current, TYPE_NORMAL)
+            .map_err(|e| e.to_string())?;
+        let meta_category_id =
+            category_id_opt(&self.db, &state.meta_category_picker.current, TYPE_META)
+                .map_err(|e| e.to_string())?;
+        let type_value = if state.type_of_text.is_empty() {
+            None
+        } else {
+            Some(state.type_of_text.clone())
+        };
+        self.db
+            .insert_data(new_row_text_with_category(
+                state.title.clone(),
+                state.body.clone(),
+                category_id,
+                meta_category_id,
+                type_value,
+                false,
+            ))
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn insert_template(&self, state: &CreateTemplateState) -> Result<(), String> {
+        let category_id = category_id_opt(&self.db, &state.category_picker.current, TYPE_NORMAL)
+            .map_err(|e| e.to_string())?;
+        let meta_category_id =
+            category_id_opt(&self.db, &state.meta_category_picker.current, TYPE_META)
+                .map_err(|e| e.to_string())?;
+        self.db
+            .insert_data(new_row_template(
+                state.title.clone(),
+                state.content.clone(),
+                state.instructions.clone(),
+                state.example.clone(),
+                category_id,
+                meta_category_id,
+            ))
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }

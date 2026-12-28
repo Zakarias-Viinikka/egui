@@ -233,10 +233,20 @@ pub fn circle_menu_ui(
         })
         .collect();
 
+    // the < and + buttons sit in the top left: the mouse there must not pick a box
+    let corner = screen.min
+        + egui::vec2(design::numbers::SCREEN_CORNER, design::numbers::SCREEN_CORNER);
+    let step_x = design::numbers::BACK_BUTTON_CLICK_SIZE;
+    let size = egui::vec2(step_x, step_x);
+    let buttons = egui::Rect::from_center_size(corner, size).union(
+        egui::Rect::from_center_size(corner + egui::vec2(step_x, 0.0), size),
+    );
+
     let mouse = ui
         .ctx()
         .input(|i| i.pointer.latest_pos())
-        .filter(|p| p.x < usable.right());
+        .filter(|p| p.x < usable.right())
+        .filter(|p| !(depth > 1 && buttons.contains(*p)));
 
     let closest = mouse.and_then(|m| {
         let mut best: Option<usize> = None;
